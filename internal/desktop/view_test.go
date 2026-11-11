@@ -110,11 +110,11 @@ func TestNativeWorkspaceForms(t *testing.T) {
 	if a.panel != "变更" {
 		t.Fatal("tab switch failed")
 	}
-	tt.Key(ui.Cmd, ui.KeyB)
+	tt.Key(appMod, ui.KeyB)
 	if !a.focusMode {
 		t.Fatal("focus shortcut failed")
 	}
-	tt.Key(ui.Cmd, ui.KeyB)
+	tt.Key(appMod, ui.KeyB)
 	tt.SetSize(1000, 640)
 	if _, ok := tt.Find("新建终端"); !ok {
 		t.Fatal("compact layout lost controls")

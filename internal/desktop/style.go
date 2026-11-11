@@ -159,14 +159,6 @@ func agentIcon(c *ui.Context, name string, size float32) {
 	ui.Box(c).Size(size, size).Center().Radius(6).Background(bgRaised).Children(func() { icon(c, ic).Size(size-10, size-10).TextColor(col) })
 }
 
-// shortcut names the platform's shortcut for key, as menus show it.
-func shortcut(key string) string {
-	if ui.Cmd == ui.Super {
-		return "⌘" + key
-	}
-	return "Ctrl+" + key
-}
-
 // followTheme picks the palette the setting asks for, or the system's, as
 // the frame starts: before SetTheme, the context has the system's theme.
 func (a *App) followTheme(c *ui.Context) {

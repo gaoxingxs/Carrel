@@ -20,7 +20,7 @@ func TestTwoAgentsSideBySide(t *testing.T) {
 	a.focused = true
 	tt := ui.NewTester(a.view, 1440, 900)
 
-	tt.Key(ui.Cmd, ui.KeyBackslash)
+	tt.Key(appMod, ui.KeyBackslash)
 	if id, _ := a.besideTerminal(); id != second {
 		t.Fatalf("split opened %q", id)
 	}
@@ -44,7 +44,7 @@ func TestTwoAgentsSideBySide(t *testing.T) {
 	if id, _ := a.besideTerminal(); id != "" {
 		t.Fatal("split not closed")
 	}
-	tt.Key(ui.Cmd, ui.KeyBackslash)
+	tt.Key(appMod, ui.KeyBackslash)
 	if id, _ := a.besideTerminal(); id != first {
 		t.Fatalf("reopened with %q", id)
 	}

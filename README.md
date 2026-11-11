@@ -24,16 +24,23 @@ Windows 直接打开 `dist/windows-amd64/AgentDesk.exe`。请保留同目录的 
 
 退出时会保存终端快照。重启应用可查看历史；**重新启动**会启动原先的命令，恢复 Agent 的模型上下文需要该 CLI 的 `resume` 功能。工作台不会把一段终端历史冒充为仍在运行的 Agent 会话。
 
-macOS 上用 ⌘ 代替 Ctrl。
+应用快捷键在 Windows 和 Linux 上是 Ctrl+Shift，在 macOS 上是 ⌘；单独的 Ctrl 键留给终端里的程序（如 Ctrl+R 搜索历史）。
 
-| 快捷键 | 功能 |
-| --- | --- |
-| Ctrl+N | 新建终端 |
-| Ctrl+Shift+N | 添加项目 |
-| Ctrl+B | 专注模式 |
-| Ctrl+R | 刷新文件与 Git |
-| Ctrl+Shift+C / Ctrl+Shift+V | 终端复制 / 粘贴 |
-| Ctrl+鼠标滚轮 | 缩放终端文字 |
+| Windows / Linux | macOS | 功能 |
+| --- | --- | --- |
+| Ctrl+Shift+P | ⌘K | 命令面板：命令、会话、标签和项目 |
+| Ctrl+Shift+T | ⌘T | 新建终端 |
+| Ctrl+Shift+O | ⌘O | 添加项目 |
+| Ctrl+Shift+W | ⌘W | 关闭终端 |
+| Ctrl+Tab / Ctrl+Shift+Tab | 同左 | 切换标签 |
+| Ctrl+Alt+1…9 | ⌘1…9 | 第 N 个标签 |
+| Ctrl+Shift+J | ⌘J | 下一个需要你的 Agent |
+| Ctrl+Shift+\ | ⌘\ | 分屏 |
+| Ctrl+Shift+B | ⌘B | 专注模式 |
+| Ctrl+Shift+R | ⌘R | 刷新文件与 Git |
+| Ctrl+, | ⌘, | 设置 |
+| Ctrl+Shift+C / Ctrl+Shift+V | ⌘C / ⌘V | 终端复制 / 粘贴 |
+| Ctrl+鼠标滚轮 | ⌘+触控板缩放 | 缩放终端文字 |
 
 文件预览为只读。变更面板支持暂存、取消暂存和差异预览；图谱显示所有本地引用的最近 160 个提交，包含真实的分支和合并关系。多个目录可以独立选择 Git 仓库。空仓库和非 Git 目录均可正常作为工作区使用。
 

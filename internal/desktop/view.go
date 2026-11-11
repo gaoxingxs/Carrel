@@ -16,28 +16,7 @@ func (a *App) view(c *ui.Context) {
 	a.markSeen()
 	a.followTheme(c)
 	c.SetTheme(a.theme)
-	if c.Shortcut(ui.Cmd, ui.KeyJ) {
-		a.nextAttention()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyComma) {
-		a.openSettings()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
-		a.toggleSplit()
-	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
-		a.editProject("")
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyN) {
-		a.createTerminal()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyB) {
-		a.focusMode = !a.focusMode
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyR) {
-		a.refreshCatalog()
-		a.refresh()
-	}
+	a.shortcuts(c)
 	ui.Column(c.Key("app")).Fill().Background(bg).Children(func() {
 		a.titleBar(c)
 		if a.focusMode {
@@ -124,10 +103,10 @@ func (a *App) sidebar(c *ui.Context) {
 			ui.PrimaryButton(c.Key("new-session"), "").Height(36).Radius(8).Children(func() {
 				icon(c, "plus")
 				ui.Text(c, "新建终端").Grow(1)
-				ui.Text(c, shortcut("N")).FontSize(10).Opacity(.65)
+				ui.Text(c, shortcut("T")).FontSize(10).Opacity(.65)
 			}).OnClick(a.createTerminal)
 			ui.Row(c).Children(func() {
-				iconButton(c, "settings", "settings", "设置 · "+shortcut(",")).OnClick(a.openSettings)
+				iconButton(c, "settings", "settings", "设置 · "+cmdShortcut(",")).OnClick(a.openSettings)
 				ui.Spacer(c)
 			})
 		})
@@ -333,7 +312,8 @@ func (a *App) welcome(c *ui.Context) {
 			ui.PrimaryButton(c, "打开终端").Height(40).PaddingX(24).Margin(6, 0, 0, 0).OnClick(a.createTerminal)
 		}
 		ui.Row(c).Gap(24).Margin(22, 0, 0, 0).Children(func() {
-			ui.Text(c, shortcut("N")+"   新建终端").FontSize(11).TextColor(muted)
+			ui.Text(c, shortcut("T")+"   新建终端").FontSize(11).TextColor(muted)
+			ui.Text(c, map[bool]string{true: "⌘K", false: "Ctrl+Shift+P"}[mac]+"   命令面板").FontSize(11).TextColor(muted)
 			ui.Text(c, shortcut("B")+"   专注模式").FontSize(11).TextColor(muted)
 		})
 	})

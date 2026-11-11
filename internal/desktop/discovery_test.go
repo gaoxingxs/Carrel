@@ -123,12 +123,12 @@ func TestNativeOrdinaryTerminalTabsNotPersisted(t *testing.T) {
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
 	tt := ui.NewTester(a.view, 1200, 700)
-	tt.Key(ui.Cmd, ui.KeyN)
+	tt.Key(appMod, ui.KeyT)
 	if len(a.terminals) != 1 || len(a.state.Sessions) != 0 {
 		t.Fatal("ordinary terminal became session")
 	}
 	first := a.state.ActiveSession
-	tt.Key(ui.Cmd, ui.KeyN)
+	tt.Key(appMod, ui.KeyT)
 	click(t, tt, "终端标签 终端 1")
 	if a.state.ActiveSession != first {
 		t.Fatal("tab switch failed")

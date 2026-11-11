@@ -148,6 +148,8 @@ type App struct {
 	message              string
 	messageUntil         time.Time
 	settings             settingsForm
+	palette              commandPalette
+	paletteList          ui.ListState
 }
 
 func newApp(store *workspace.Store, state workspace.State) *App {

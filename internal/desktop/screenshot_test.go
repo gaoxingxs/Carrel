@@ -42,6 +42,10 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	if os.Getenv("AGENTDESK_SCREENSHOT_SETTINGS") != "" {
 		a.openSettings()
 	}
+	if q, ok := os.LookupEnv("AGENTDESK_SCREENSHOT_PALETTE"); ok {
+		a.openPalette()
+		a.palette.Query = q
+	}
 	tt.Frame()
 	tt.Frame()
 	f, err := os.Create(out)
