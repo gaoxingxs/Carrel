@@ -128,12 +128,22 @@ func (a *App) ring(id string, l *liveSession, msg string) {
 
 // watching: the terminal is in front of the person now.
 func (a *App) watching(id string) bool {
-	return a.focused && a.state.ActiveSession == id && a.preview == nil
+	if !a.focused || a.preview != nil {
+		return false
+	}
+	beside, _ := a.besideTerminal()
+	return id == a.state.ActiveSession || id == beside
 }
 
 // markSeen runs each frame: a terminal in front of the person has been seen.
 func (a *App) markSeen() {
-	id := a.state.ActiveSession
+	beside, _ := a.besideTerminal()
+	for _, id := range []string{a.state.ActiveSession, beside} {
+		a.markSeenOne(id)
+	}
+}
+
+func (a *App) markSeenOne(id string) {
 	l := a.live[id]
 	if l == nil || l.Status.Seen || l.Status.State == "" || !a.watching(id) {
 		return

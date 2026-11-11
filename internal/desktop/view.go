@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"agentdesk/internal/workspace"
-	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,6 +17,9 @@ func (a *App) view(c *ui.Context) {
 	c.SetTheme(a.theme)
 	if c.Shortcut(ui.Cmd, ui.KeyJ) {
 		a.nextAttention()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
+		a.toggleSplit()
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
 		a.editProject("")
@@ -222,7 +224,15 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session) {
 		agentIcon(c, s.Agent, 27)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, s.Name).SingleLine().FontSize(12)
-			ui.Text(c, humanTime(s.Updated)).FontSize(10).TextColor(muted)
+			// What the agent needs from the person replaces when it last worked.
+			sub, col := humanTime(s.Updated), muted
+			if _, l := a.sessionTerminal(s.ID); l != nil && l.Running && l.Status.needsYou() {
+				sub = l.Status.describe()
+				if c, ok := l.Status.color(); ok {
+					col = c
+				}
+			}
+			ui.Text(c, sub).FontSize(10).TextColor(col).SingleLine()
 		})
 		if _, l := a.sessionTerminal(s.ID); l != nil && l.Running {
 			if _, ok := l.Status.color(); ok {
@@ -259,7 +269,7 @@ func (a *App) center(c *ui.Context) {
 			icon(c, "terminal").TextColor(accent)
 			name := "终端"
 			if s != nil {
-				name = s.Name
+				name = a.terminalTitle(s.ID, s.Name)
 			}
 			ui.Text(c, name).FontSize(12).SingleLine().Grow(1)
 			if s != nil {
@@ -288,16 +298,14 @@ func (a *App) center(c *ui.Context) {
 			return
 		}
 		if l := a.live[s.ID]; l != nil {
-			if l.Lost {
-				ui.Text(c, "正在重新连接 herdr-core…").FontSize(11).TextColor(muted).Padding(7, 20).Background(bg)
-			} else if !l.Running {
-				text := "历史快照"
-				if !l.History {
-					text = fmt.Sprintf("进程已退出 · %d", l.ExitCode)
+			if id, beside := a.besideTerminal(); beside != nil {
+				front := func() {
+					ui.Column(c.Key("front")).Fill().MinWidth(0).MinHeight(0).Children(func() { a.terminalPane(c, s.ID, l, true) })
 				}
-				ui.Text(c, text).FontSize(11).TextColor(muted).Padding(7, 20).Background(bg)
+				ui.SplitPercent(c.Key("terminal-split"), &a.splitPercent, front, func() { a.besidePane(c, id, beside) }).Grow(1).MinHeight(0).SplitReset(50)
+			} else {
+				a.terminalPane(c, s.ID, l, true)
 			}
-			terminal.View(c.Key("term-"+s.ID), l.Term).Grow(1).FillWidth().MinHeight(0).AutoFocus()
 		} else {
 			ui.Column(c).Grow(1).Center().Gap(16).Children(func() {
 				icon(c, "terminal").Size(32, 32).TextColor(muted)

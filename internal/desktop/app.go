@@ -100,6 +100,8 @@ type App struct {
 	alertFn              func(id, title, body string) // nil in tests
 	alertDelay           time.Duration
 	alerting             map[string]bool
+	splitID              string // the terminal beside the one in front
+	splitPercent         float32
 	changeScope          string // "" the working tree, "session" the agent's own changes
 	review               sessionChanges
 	reviewRequest        uint64
@@ -147,6 +149,7 @@ func newApp(store *workspace.Store, state workspace.State) *App {
 	a := &App{state: state, store: store, theme: makeTheme(), ctx: ctx, cancel: cancel, updates: make(chan func(), 128), saves: make(chan workspace.State, 1), saved: make(chan struct{}), live: map[string]*liveSession{}, collapsed: map[string]bool{}, panel: "文件", showRight: true, files: map[string][]workspace.Entry{}, expanded: map[string]bool{}, fileLoading: map[string]bool{}, fileErrors: map[string]string{}}
 	restoreCtrlC()
 	a.alertDelay, a.alerting = 150*time.Millisecond, map[string]bool{}
+	a.splitPercent = 50
 	a.historyJobs = make(chan historyWrite, 32)
 	a.historyPending = map[string][]byte{}
 	a.historyVersion = map[string]uint64{}

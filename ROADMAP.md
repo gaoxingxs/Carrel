@@ -38,7 +38,7 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 - [x] Agent status: working, blocked, done (OSC 7501 via herdr-core; OSC 9/777 and bell locally)
 - [x] Notification and badge when a background agent needs input or finishes
 - [x] Review an agent's changes from its session
-- [ ] Several agents side by side
+- [x] Several agents side by side
 
 ## 3. Polish, UX and interaction
 
