@@ -14,7 +14,11 @@ import (
 
 func (a *App) view(c *ui.Context) {
 	a.drain()
+	a.markSeen()
 	c.SetTheme(a.theme)
+	if c.Shortcut(ui.Cmd, ui.KeyJ) {
+		a.nextAttention()
+	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
 		a.editProject("")
 	}
@@ -63,6 +67,14 @@ func (a *App) titleBar(c *ui.Context) {
 		}
 		ui.Text(c, name).FontSize(12).TextColor(muted).SingleLine()
 		ui.Spacer(c)
+		if n := a.attentionCount(); n > 0 {
+			label := fmt.Sprintf("%d 个需要你", n)
+			e := ui.ButtonBase(c.Key("attention")).Label(label).Tooltip("下一个 · " + shortcut("J")).Height(26).PaddingX(10).Gap(6).Radius(13).Background(bgRaised)
+			e.Children(func() {
+				ui.Box(c).Size(6, 6).Radius(3).Background(yellow)
+				ui.Text(c, label).FontSize(11).TextColor(yellow)
+			}).OnClick(a.nextAttention)
+		}
 		iconButton(c, "focus", "terminal", "专注模式 · "+shortcut("B")).OnClick(func() { a.focusMode = !a.focusMode })
 		iconButton(c, "right", "panel", "显示 / 隐藏文件面板").OnClick(func() { a.showRight = !a.showRight })
 	})
@@ -213,7 +225,11 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session) {
 			ui.Text(c, humanTime(s.Updated)).FontSize(10).TextColor(muted)
 		})
 		if _, l := a.sessionTerminal(s.ID); l != nil && l.Running {
-			ui.Box(c).Size(5, 5).Radius(3).Background(green)
+			if _, ok := l.Status.color(); ok {
+				statusDot(c, l.Status, 7)
+			} else {
+				ui.Box(c).Size(5, 5).Radius(3).Background(green)
+			}
 		}
 	})
 	e.OnClick(func() { a.selectSession(s.ID) })

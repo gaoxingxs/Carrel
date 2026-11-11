@@ -15,6 +15,16 @@ type Foreground struct {
 	Cwd  string   `json:"cwd"`
 }
 
+// Status is a program's own report through OSC 7501.
+type Status struct {
+	State    string `json:"state"` // idle, working, done, blocked or error
+	Kind     string `json:"kind"`  // permission, question or auth, when blocked
+	App      string `json:"app"`
+	Msg      string `json:"msg"`
+	Title    string `json:"title"`
+	Progress *int   `json:"progress"`
+}
+
 type Terminal struct {
 	Address    string            `json:"address"`
 	State      string            `json:"state"`
@@ -27,7 +37,7 @@ type Terminal struct {
 	Reason     *string           `json:"reason"`
 	Labels     map[string]string `json:"labels"`
 	Foreground *Foreground       `json:"foreground"`
-	Status     json.RawMessage   `json:"status"`
+	Status     *Status           `json:"status"`
 }
 
 type RunOptions struct {

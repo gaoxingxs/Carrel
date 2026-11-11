@@ -184,16 +184,7 @@ func (a *App) startCore() {
 			cancel()
 			if err == nil {
 				wait = time.Second
-				_ = c.Subscribe(a.ctx, filter, func(e hc.Event) {
-					if e.Params.Type != "foreground" {
-						return
-					}
-					var f *hc.Foreground
-					if json.Unmarshal(e.Params.Data, &f) == nil && f != nil {
-						address, cwd := e.Params.Terminal, f.Cwd
-						a.post(func() { a.shellMoved(address, cwd) })
-					}
-				})
+				_ = c.Subscribe(a.ctx, filter, a.coreEvent)
 				a.post(func() { a.coreReady(c, terms) })
 				select {
 				case <-c.Done():
@@ -211,6 +202,26 @@ func (a *App) startCore() {
 			wait = min(wait*2, 30*time.Second)
 		}
 	}()
+}
+
+// coreEvent applies an event of the core's subscription, from its goroutine.
+func (a *App) coreEvent(e hc.Event) {
+	address := e.Params.Terminal
+	switch e.Params.Type {
+	case "status":
+		var d struct {
+			Status *hc.Status `json:"status"`
+		}
+		if json.Unmarshal(e.Params.Data, &d) == nil {
+			a.post(func() { a.coreStatus(address, d.Status) })
+		}
+	case "foreground":
+		var f *hc.Foreground
+		if json.Unmarshal(e.Params.Data, &f) == nil && f != nil {
+			cwd := f.Cwd
+			a.post(func() { a.shellMoved(address, cwd) })
+		}
+	}
 }
 
 // coreReady brings back the terminals this data directory left in the core,
@@ -264,6 +275,9 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 		if a.attachCore(id, live, t) != nil {
 			continue
 		}
+		if t.Status != nil {
+			live.Status = agentStatus{State: t.Status.State, Kind: t.Status.Kind, Msg: t.Status.Msg, Since: time.Now()}
+		}
 		a.terminals = append(a.terminals, s)
 		if p.ID == a.state.ActiveProject && (a.state.ActiveSession == "" || a.state.ActiveSession == live.SessionID) {
 			a.state.ActiveSession = id
@@ -276,6 +290,7 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 		}
 	}
 	a.syncProcessTargets()
+	a.updateBadge()
 }
 
 func (a *App) coreLost(c *hc.Client) {

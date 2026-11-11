@@ -49,6 +49,7 @@ type liveSession struct {
 	Address   string
 	Lost      bool
 	labeled   string
+	Status    agentStatus
 	gen       int
 	lastInput time.Time
 }
@@ -93,6 +94,11 @@ type App struct {
 	core                 *hc.Client
 	ending               []*terminal.Terminal // local terminals closed but maybe not yet ended
 	coreVersion          string
+	focused              bool
+	badge                int
+	alertFn              func(id, title, body string) // nil in tests
+	alertDelay           time.Duration
+	alerting             map[string]bool
 	monitorTargets       chan []processTarget
 	search               string
 	collapsed            map[string]bool
@@ -136,6 +142,7 @@ func newApp(store *workspace.Store, state workspace.State) *App {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &App{state: state, store: store, theme: makeTheme(), ctx: ctx, cancel: cancel, updates: make(chan func(), 128), saves: make(chan workspace.State, 1), saved: make(chan struct{}), live: map[string]*liveSession{}, collapsed: map[string]bool{}, panel: "文件", showRight: true, files: map[string][]workspace.Entry{}, expanded: map[string]bool{}, fileLoading: map[string]bool{}, fileErrors: map[string]string{}}
 	restoreCtrlC()
+	a.alertDelay, a.alerting = 150*time.Millisecond, map[string]bool{}
 	a.historyJobs = make(chan historyWrite, 32)
 	a.historyPending = map[string][]byte{}
 	a.historyVersion = map[string]uint64{}
@@ -245,6 +252,11 @@ func Run(data, project, smoke string) error {
 		}
 		a.state.ActiveProject = a.addProject(p)
 	}
+	mygo.App.OnNotificationClick(func(id string) {
+		if tid, ok := strings.CutPrefix(id, "terminal-"); ok {
+			a.post(func() { a.reveal(tid) })
+		}
+	})
 	mygo.App.OnSecondInstance(func(args []string, cwd string) {
 		if a.win != nil {
 			a.win.Show()
@@ -266,6 +278,9 @@ func Run(data, project, smoke string) error {
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AgentDesk", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 48, BackgroundColor: "#14161b", StateKey: "workspace", Content: ui.View(a.view)})
 		a.win.OnClosed(a.shutdown)
+		a.focused = a.win.IsFocused()
+		a.alertFn = a.showAlert
+		a.win.OnBlur(func() { a.focused = false })
 		if smoke != "" {
 			a.discoveryRoots = &agents.Roots{Codex: filepath.Join(a.store.Dir, "fixture-codex"), Claude: filepath.Join(a.store.Dir, "fixture-claude")}
 		}
@@ -277,6 +292,7 @@ func Run(data, project, smoke string) error {
 			a.startCore()
 		}
 		a.win.OnFocus(func() {
+			a.focused = true
 			if time.Since(a.lastRefresh) > 2*time.Second {
 				a.refresh()
 				a.refreshCatalog()

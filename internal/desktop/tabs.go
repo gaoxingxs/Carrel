@@ -36,7 +36,13 @@ func (a *App) terminalTabBar(c *ui.Context) {
 					if a.state.ActiveSession == t.ID {
 						e.TextColor(accent).BorderWidth(0, 0, 2, 0).BorderColor(accent)
 					}
-					e.Children(func() { icon(c, "terminal").Size(13, 13); ui.Text(c, name).FontSize(11).SingleLine().MaxWidth(160) }).OnClick(func() { a.state.ActiveSession = t.ID; a.preview = nil; a.previewRequest++; a.releaseHistories() })
+					e.Children(func() {
+						icon(c, "terminal").Size(13, 13)
+						ui.Text(c, name).FontSize(11).SingleLine().MaxWidth(160)
+						if l != nil {
+							statusDot(c, l.Status, 6)
+						}
+					}).OnClick(func() { a.state.ActiveSession = t.ID; a.preview = nil; a.previewRequest++; a.releaseHistories() })
 					iconButton(c, "close", "close", "关闭终端 "+name).Size(20, 20).OnClick(func() {
 						if l != nil && l.Detected.Name != "" {
 							a.ask("关闭终端并停止正在运行的 Agent？", func() { a.closeTerminal(t.ID) })

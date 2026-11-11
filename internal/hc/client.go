@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 const (
@@ -276,8 +277,15 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 }
 
 // Close ends the connection. Terminals keep running in the core.
+// `hc connect` may outlive the end of its input while streams are open, so it
+// gets a moment to leave and is then ended; the core and its terminals stay.
 func (c *Client) Close() error {
 	_ = c.stdin.Close()
-	<-c.done
+	select {
+	case <-c.done:
+	case <-time.After(time.Second):
+		_ = c.cmd.Process.Kill()
+		<-c.done
+	}
 	return c.cmd.Wait()
 }

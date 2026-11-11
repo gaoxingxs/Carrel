@@ -471,5 +471,6 @@ func (a *App) closeTerminal(id string) {
 		}
 	}
 	a.syncProcessTargets()
+	a.updateBadge()
 	a.save()
 }

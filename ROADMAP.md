@@ -33,8 +33,10 @@ Measured 2026-11-11 on the development machine: redraw with 1000 sessions 0.51â€
 
 ## 2. Agent workflow
 
-- [ ] Agent status: working, blocked, done (OSC 7501 via herdr-core; OSC 9/777 and bell locally)
-- [ ] Notification and badge when a background agent needs input or finishes
+OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the capability query, so Claude Code reports its states there. A local terminal cannot answer that query (MyGo exposes no OSC 7501), so local agents show only bells and desktop notifications.
+
+- [x] Agent status: working, blocked, done (OSC 7501 via herdr-core; OSC 9/777 and bell locally)
+- [x] Notification and badge when a background agent needs input or finishes
 - [ ] Review an agent's changes from its session
 - [ ] Several agents side by side
 

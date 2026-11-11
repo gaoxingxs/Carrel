@@ -1,19 +1,23 @@
 // A local test fixture, never a model client. Build as codex.exe for the native
-// process-discovery smoke test. All files are written under --store.
+// process-discovery tests. All files are written under --store.
 package main
 
 import (
 	"bufio"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 func main() {
 	store := flag.String("store", "", "temporary fixture catalog")
+	status := flag.String("status", "", "report these OSC 7501 states in turn, comma-separated: state[/kind[/message]]")
+	bell := flag.Bool("bell", false, "ring the bell and send an OSC 9 notification once ready")
 	flag.Parse()
 	if *store == "" {
 		os.Exit(2)
@@ -30,6 +34,24 @@ func main() {
 		panic(err)
 	}
 	fmt.Println("AGENTDESK_FIXTURE_READY")
+	for _, s := range strings.Split(*status, ",") {
+		if s == "" {
+			continue
+		}
+		parts := strings.SplitN(s, "/", 3)
+		seq := "state=" + parts[0] + ":app=agentfixture"
+		if len(parts) > 1 && parts[1] != "" {
+			seq += ":kind=" + parts[1]
+		}
+		if len(parts) > 2 {
+			seq += ":msg=" + base64.StdEncoding.EncodeToString([]byte(parts[2]))
+		}
+		fmt.Print("\x1b]7501;" + seq + "\x1b\\")
+		time.Sleep(300 * time.Millisecond)
+	}
+	if *bell {
+		fmt.Print("\x1b]9;AGENTDESK_FIXTURE_NEEDS_YOU\x07\x07")
+	}
 	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 	fmt.Println("AGENTDESK_FIXTURE_EXIT")
 }

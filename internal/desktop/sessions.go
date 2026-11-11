@@ -177,6 +177,21 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 		})
 	}
 	// Typing marks activity; the list reorders when the terminal is left.
+	// Bells and desktop notifications mean the program wants the person.
+	ring := func(msg string) {
+		a.post(func() {
+			if a.live[id] == live && live.gen == gen && live.Running {
+				a.ring(id, live, msg)
+			}
+		})
+	}
+	opts.OnBell = func() { ring("") }
+	opts.OnNotify = func(title, body string) {
+		if body == "" {
+			body = title
+		}
+		ring(body)
+	}
 	opts.OnKey = func(_ ui.Modifiers, _ ui.Key) bool {
 		live.lastInput = time.Now()
 		return false
@@ -186,6 +201,8 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 
 func (a *App) terminalExited(id string, l *liveSession, code int) {
 	l.Running = false
+	l.Status = agentStatus{}
+	defer a.updateBadge()
 	l.Lost = false
 	l.ExitCode = code
 	a.snapshotTerminal(id, l)

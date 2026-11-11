@@ -1,0 +1,193 @@
+package desktop
+
+import (
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+
+	"agentdesk/internal/hc"
+	"agentdesk/internal/workspace"
+	"github.com/egoist/mygo/ui"
+)
+
+type alertLog []string
+
+func recordAlerts(a *App) *alertLog {
+	log := &alertLog{}
+	a.alertFn = func(id, title, body string) { *log = append(*log, id+"|"+body) }
+	return log
+}
+
+func TestStatusAlertsOnlyWhatThePersonIsNotWatching(t *testing.T) {
+	a := testApp(t)
+	alerts := recordAlerts(a)
+	a.alertDelay = 0
+	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	front, back := workspace.ID(), workspace.ID()
+	for _, id := range []string{front, back} {
+		a.terminals = append(a.terminals, workspace.Session{ID: id, ProjectID: p.ID, Agent: "Shell", Name: "终端"})
+		a.live[id] = &liveSession{Running: true}
+	}
+	// These have no view for the app's shutdown to close.
+	t.Cleanup(func() { clear(a.live) })
+	a.state.ActiveSession = front
+	a.focused = true
+
+	a.setStatus(front, a.live[front], agentStatus{State: "blocked", Kind: "permission"})
+	if len(*alerts) != 0 || a.attentionCount() != 1 {
+		t.Fatalf("watched terminal alerted: %v", *alerts)
+	}
+	a.setStatus(back, a.live[back], agentStatus{State: "done"})
+	a.setStatus(back, a.live[back], agentStatus{State: "done"})
+	if len(*alerts) != 1 || !strings.HasPrefix((*alerts)[0], back+"|已完成") || a.attentionCount() != 2 {
+		t.Fatalf("background done: %v, %d", *alerts, a.attentionCount())
+	}
+
+	// Cmd+J: the one that has waited longest, other than the one in front.
+	a.nextAttention()
+	if a.state.ActiveSession != back {
+		t.Fatal("next attention not revealed")
+	}
+	a.markSeen()
+	if a.live[back].Status.needsYou() || a.attentionCount() != 1 {
+		t.Fatal("seen done still needs the person")
+	}
+	// Blocked stays until the program moves on, even once seen.
+	a.state.ActiveSession = front
+	a.markSeen()
+	if !a.live[front].Status.needsYou() {
+		t.Fatal("seen blocked dropped")
+	}
+
+	// A bell never replaces a program's own state; it marks an idle one.
+	a.focused = false
+	a.ring(front, a.live[front], "响铃")
+	if a.live[front].Status.State != "blocked" {
+		t.Fatal("bell replaced 7501 state")
+	}
+	a.ring(back, a.live[back], "")
+	if a.live[back].Status.State != stateAttention || len(*alerts) != 2 {
+		t.Fatalf("bell in background: %+v %v", a.live[back].Status, *alerts)
+	}
+	a.focused = true
+	a.state.ActiveSession = back
+	a.markSeen()
+	if a.live[back].Status.State != "" {
+		t.Fatal("seen bell not cleared")
+	}
+
+	// The core clearing a status clears it here.
+	a.live[front].Address = "t1"
+	a.coreStatus("t1", nil)
+	if a.live[front].Status.State != "" || a.attentionCount() != 0 {
+		t.Fatal("cleared status kept")
+	}
+	a.coreStatus("t1", &hc.Status{State: "error", Msg: "测试失败"})
+	if a.live[front].Status.describe() != "测试失败" || len(*alerts) != 3 {
+		t.Fatalf("core error: %+v %v", a.live[front].Status, *alerts)
+	}
+}
+
+func TestAttentionShownInTheWindow(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	first := fixtureTerminal(t, a, p)
+	second := fixtureTerminal(t, a, p)
+	a.state.ActiveSession = first
+	a.focused = true
+	tt := ui.NewTester(a.view, 1300, 760)
+	a.setStatus(second, a.live[second], agentStatus{State: "blocked", Kind: "question"})
+	tt.Frame()
+	if !tt.HasText("1 个需要你") {
+		t.Fatal("attention count missing")
+	}
+	click(t, tt, "1 个需要你")
+	if a.state.ActiveSession != second {
+		t.Fatal("attention button did not reveal the terminal")
+	}
+	if tt.FramePending() {
+		t.Fatal("status indicators keep requesting frames")
+	}
+}
+
+func TestLocalBellNeedsYou(t *testing.T) {
+	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
+		t.Skip("requires native terminal library")
+	}
+	fixture := buildFixture(t)
+	a := testApp(t)
+	alerts := recordAlerts(a)
+	p := workspace.Project{ID: workspace.ID(), Name: "本地", Root: shellDir(t)}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	tt := ui.NewTester(a.view, 1200, 700)
+	a.createTerminal()
+	id := a.state.ActiveSession
+	term := a.live[id].Term
+	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") || strings.Contains(term.Text(), "$") })
+	a.focused = false
+	if runtime.GOOS == "windows" {
+		tt.Type("& '" + fixture + "' --store '" + t.TempDir() + "' --bell")
+	} else {
+		tt.Type("'" + fixture + "' --store '" + t.TempDir() + "' --bell")
+	}
+	tt.Key(0, ui.KeyEnter)
+	waitUI(t, tt, func() bool { return a.live[id].Status.State == stateAttention })
+	waitUI(t, tt, func() bool { return len(*alerts) > 0 })
+	if len(*alerts) != 1 || !strings.Contains(strings.Join(*alerts, " "), "AGENTDESK_FIXTURE_NEEDS_YOU") {
+		t.Fatalf("notification text not passed on: %v", *alerts)
+	}
+	a.focused = true
+	waitUI(t, tt, func() bool { return a.live[id].Status.State == "" })
+	tt.Key(0, ui.KeyEnter)
+}
+
+func TestCoreAgentReportsStatus(t *testing.T) {
+	if os.Getenv("AGENTDESK_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
+		t.Skip("set AGENTDESK_TEST_HC=1 and MYGO_GHOSTTY_VT")
+	}
+	fixture := buildFixture(t)
+	root := shellDir(t)
+	a, c := coreApp(t, t.TempDir())
+	alerts := recordAlerts(a)
+	filter := a.coreLabels()
+	t.Cleanup(func() {
+		items, _ := c.List(t.Context(), filter, true)
+		for _, item := range items {
+			a.discard(c, item.Address, true)
+		}
+	})
+	if err := c.Subscribe(t.Context(), filter, a.coreEvent); err != nil {
+		t.Fatal(err)
+	}
+	p := workspace.Project{ID: workspace.ID(), Name: "核心", Root: root}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	tt := ui.NewTester(a.view, 1200, 700)
+	a.createTerminal()
+	id := a.state.ActiveSession
+	term := a.live[id].Term
+	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") || strings.Contains(term.Text(), "$") })
+	a.focused = false
+	if runtime.GOOS == "windows" {
+		tt.Type("& '" + fixture + "' --store '" + t.TempDir() + "' --status 'working,blocked/permission/允许写入 main.go？'")
+	} else {
+		tt.Type("'" + fixture + "' --store '" + t.TempDir() + "' --status 'working,blocked/permission/允许写入 main.go？'")
+	}
+	tt.Key(0, ui.KeyEnter)
+	waitUI(t, tt, func() bool { return a.live[id].Status.State == "blocked" })
+	st := a.live[id].Status
+	if st.Kind != "permission" || st.Msg != "允许写入 main.go？" || a.attentionCount() != 1 {
+		t.Fatalf("status: %+v", st)
+	}
+	waitUI(t, tt, func() bool { return len(*alerts) > 0 })
+	if len(*alerts) != 1 || !strings.HasSuffix((*alerts)[0], "允许写入 main.go？") {
+		t.Fatalf("alerts: %v", *alerts)
+	}
+	tt.Key(0, ui.KeyEnter)
+}
