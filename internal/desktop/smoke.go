@@ -49,8 +49,22 @@ func (a *App) startSmoke(dir string) {
 			}
 		}
 		readyMilliseconds := time.Since(started).Milliseconds()
+		// The real alert path: notification, taskbar and badge, then cleared.
+		badge := make(chan int, 1)
+		a.post(func() {
+			a.focused = false
+			a.setStatus(s.ID, a.live[s.ID], agentStatus{State: "blocked", Kind: "question", Msg: "AgentDesk 自检"})
+			badge <- a.badge
+		})
+		attention := -1
+		select {
+		case attention = <-badge:
+		case <-time.After(5 * time.Second):
+		}
+		time.Sleep(time.Second)
+		a.post(func() { a.setStatus(s.ID, a.live[s.ID], agentStatus{}) })
 		a.win.Invalidate()
-		time.Sleep(6 * time.Second)
+		time.Sleep(5 * time.Second)
 		png, err := a.win.CapturePage()
 		if err == nil {
 			_ = os.WriteFile(filepath.Join(dir, "native-window.png"), png, 0600)
@@ -59,6 +73,7 @@ func (a *App) startSmoke(dir string) {
 		runtime.ReadMemStats(&mem)
 		report := map[string]any{"ptyRoundTrip": ok, "nativeWindow": true, "visible": a.win.IsVisible(), "minimized": a.win.IsMinimized(), "webview": a.win.Page() != nil, "goHeapBytes": mem.HeapAlloc, "goroutines": runtime.NumGoroutine(), "terminalText": t.Text()}
 		report["ptyReadyMilliseconds"] = readyMilliseconds
+		report["attentionBadge"] = attention
 		if err != nil {
 			report["captureError"] = err.Error()
 		}
