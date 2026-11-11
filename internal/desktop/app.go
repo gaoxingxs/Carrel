@@ -50,6 +50,7 @@ type liveSession struct {
 	Lost      bool
 	labeled   string
 	Status    agentStatus
+	baseline  baseline
 	gen       int
 	lastInput time.Time
 }
@@ -99,6 +100,9 @@ type App struct {
 	alertFn              func(id, title, body string) // nil in tests
 	alertDelay           time.Duration
 	alerting             map[string]bool
+	changeScope          string // "" the working tree, "session" the agent's own changes
+	review               sessionChanges
+	reviewRequest        uint64
 	monitorTargets       chan []processTarget
 	search               string
 	collapsed            map[string]bool
@@ -483,6 +487,9 @@ func (a *App) refresh() {
 }
 
 func (a *App) loadGit() {
+	if a.changeScope == "session" {
+		a.loadSessionChanges()
+	}
 	a.gitRequest++
 	root, req := a.root, a.gitRequest
 	if a.gitCancel != nil {

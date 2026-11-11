@@ -37,6 +37,11 @@ type Session struct {
 	SourcePath string    `json:"sourcePath,omitempty"`
 	Origin     string    `json:"origin,omitempty"`
 	CustomName bool      `json:"customName,omitempty"`
+	// Baseline is a snapshot of the repository at BaselineRoot taken when
+	// the agent last started, so its own changes can be reviewed apart from
+	// the person's.
+	Baseline     string `json:"baseline,omitempty"`
+	BaselineRoot string `json:"baselineRoot,omitempty"`
 }
 
 type State struct {

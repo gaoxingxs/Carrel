@@ -212,6 +212,7 @@ func (a *App) associateConversation(terminalID string, l *liveSession) bool {
 		a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(x workspace.Session) bool { return x.ID == old })
 		a.forget(old)
 	}
+	a.applyBaseline(l)
 	return true
 }
 
@@ -345,6 +346,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 		a.save()
 		return
 	}
+	a.takeBaseline(id, l, a.terminalCwd(id, l))
 	if a.associateConversation(id, l) {
 		a.save()
 		return
@@ -372,11 +374,35 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 	}
 	a.state.Sessions = append(a.state.Sessions, s)
 	l.SessionID = s.ID
+	a.applyBaseline(l)
 	a.save()
 	select {
 	case a.catalogRefresh <- struct{}{}:
 	default:
 	}
+}
+
+// terminalCwd is the folder a terminal's program works in, as best known.
+func (a *App) terminalCwd(id string, l *liveSession) string {
+	cwd := ""
+	if t := a.terminalInfo(id); t != nil {
+		cwd = t.Cwd
+		if cwd == "" {
+			if p := a.state.Project(t.ProjectID); p != nil {
+				cwd = p.Root
+			}
+		}
+	}
+	if dir := l.Term.Dir(); dir != "" {
+		cwd = dir
+	}
+	if l.ShellCwd != "" {
+		cwd = l.ShellCwd
+	}
+	if l.Detected.Cwd != "" {
+		cwd = l.Detected.Cwd
+	}
+	return cwd
 }
 
 func (a *App) terminalInfo(id string) *workspace.Session {

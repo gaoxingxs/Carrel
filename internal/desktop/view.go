@@ -235,6 +235,9 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session) {
 	e.OnClick(func() { a.selectSession(s.ID) })
 	e.ContextMenu(func(m *ui.Menu) {
 		_, running := a.sessionTerminal(s.ID)
+		if s.Baseline != "" && m.Item("查看改动").Chosen() {
+			a.reviewChanges(s.ID)
+		}
 		if m.Item("重命名").Chosen() {
 			a.renameID = s.ID
 			a.renameText = s.Name

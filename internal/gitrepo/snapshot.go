@@ -1,0 +1,113 @@
+package gitrepo
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Toplevel is the root of the repository containing dir.
+func Toplevel(ctx context.Context, dir string) (string, error) {
+	out, err := Run(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(strings.TrimSpace(out)), nil
+}
+
+// Snapshot records the working tree as it is, untracked files included and
+// ignored ones left out, as a tree object. It works on a copy of the index,
+// so the person's index, branch and files are untouched; the snapshot only
+// adds objects that Git's garbage collection removes once unreferenced.
+func Snapshot(ctx context.Context, root string) (string, error) {
+	gitDir, err := Run(ctx, root, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp("", "agentdesk-index-*")
+	if err != nil {
+		return "", err
+	}
+	index := tmp.Name()
+	defer os.Remove(index)
+	// Starting from the real index reuses its file stat cache: only files
+	// changed since Git last looked are read again.
+	if src, err := os.Open(filepath.Join(strings.TrimSpace(gitDir), "index")); err == nil {
+		_, err = io.Copy(tmp, src)
+		src.Close()
+		if err != nil {
+			tmp.Close()
+			return "", err
+		}
+	}
+	if err = tmp.Close(); err != nil {
+		return "", err
+	}
+	env := []string{"GIT_INDEX_FILE=" + index}
+	if _, err = runEnv(ctx, root, env, "add", "-A", "--", "."); err != nil {
+		return "", err
+	}
+	tree, err := runEnv(ctx, root, env, "write-tree")
+	if err != nil {
+		return "", err
+	}
+	tree = strings.TrimSpace(tree)
+	if tree == "" {
+		return "", errors.New("Git: 未能记录工作区")
+	}
+	return tree, nil
+}
+
+// ChangedSince lists what differs between a snapshot and the working tree
+// now, and returns the current snapshot for DiffSince.
+func ChangedSince(ctx context.Context, root, base string) ([]Change, string, error) {
+	now, err := Snapshot(ctx, root)
+	if err != nil {
+		return nil, "", err
+	}
+	out, err := Run(ctx, root, "diff", "--name-status", "-z", "-M", "--no-ext-diff", base, now)
+	if err != nil {
+		return nil, "", err
+	}
+	return parseNameStatus(out), now, nil
+}
+
+// parseNameStatus reads `git diff --name-status -z`: a status, then one path,
+// or two for a rename or copy.
+func parseNameStatus(text string) []Change {
+	var changes []Change
+	parts := strings.Split(text, "\x00")
+	for i := 0; i+1 < len(parts); i++ {
+		status := parts[i]
+		if status == "" {
+			continue
+		}
+		ch := Change{Index: status[:1], Worktree: " "}
+		if (status[0] == 'R' || status[0] == 'C') && i+2 < len(parts) {
+			ch.Original, ch.Path = parts[i+1], parts[i+2]
+			i += 2
+		} else {
+			ch.Path = parts[i+1]
+			i++
+		}
+		changes = append(changes, ch)
+	}
+	return changes
+}
+
+// DiffSince is the diff of one file between two snapshots.
+func DiffSince(ctx context.Context, root, base, now string, ch Change) (string, error) {
+	paths := []string{ch.Path}
+	if ch.Original != "" {
+		paths = append(paths, ch.Original)
+	}
+	args := append([]string{"diff", "--no-ext-diff", "--no-textconv", "-M", base, now, "--"}, paths...)
+	text, err := Run(ctx, root, args...)
+	if err == nil && text == "" {
+		text = "文件模式或二进制内容发生变化。"
+	}
+	return text, err
+}

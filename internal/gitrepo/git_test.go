@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -123,5 +124,73 @@ func TestPorcelainZeroHandlesNewlines(t *testing.T) {
 	s := ParseStatus("## main\x00R  new\nname\x00old name\x00?? spaced name\x00")
 	if len(s.Changes) != 2 || s.Changes[0].Path != "new\nname" || s.Changes[0].Original != "old name" {
 		t.Fatalf("bad parse: %+v", s)
+	}
+}
+
+func TestSnapshotSeesOnlyLaterChanges(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := Run(ctx, root, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-b", "main")
+	git("config", "user.name", "t")
+	git("config", "user.email", "t@example.invalid")
+	write(".gitignore", "*.log\n")
+	for _, f := range []string{"a.txt", "b.txt", "c.txt", "r.txt"} {
+		write(f, f+" original\n")
+	}
+	git("add", ".")
+	git("commit", "-m", "init")
+	// The person's own work before the agent starts.
+	write("a.txt", "a edited by the person\n")
+	write("mine.txt", "untracked before\n")
+	git("add", "a.txt")
+	status := git("status", "--porcelain")
+	base, err := Snapshot(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := git("status", "--porcelain"); got != status {
+		t.Fatalf("snapshot changed the index or files:\n%s\nvs\n%s", got, status)
+	}
+	// The agent's work.
+	write("b.txt", "b changed by the agent\n")
+	write("new.txt", "created by the agent\n")
+	write("debug.log", "ignored\n")
+	_ = os.Remove(filepath.Join(root, "c.txt"))
+	_ = os.Rename(filepath.Join(root, "r.txt"), filepath.Join(root, "renamed.txt"))
+
+	changes, now, err := ChangedSince(ctx, root, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, ch := range changes {
+		got[ch.Path] = ch.Index + ch.Original
+	}
+	want := map[string]string{"b.txt": "M", "new.txt": "A", "c.txt": "D", "renamed.txt": "Rr.txt"}
+	if len(got) != len(want) {
+		t.Fatalf("changes: %v", got)
+	}
+	for path, w := range want {
+		if got[path] != w {
+			t.Fatalf("%s: %q, all %v", path, got[path], got)
+		}
+	}
+	diff, err := DiffSince(ctx, root, base, now, Change{Path: "b.txt", Index: "M"})
+	if err != nil || !strings.Contains(diff, "+b changed by the agent") || strings.Contains(diff, "a edited") {
+		t.Fatalf("diff: %v\n%s", err, diff)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -35,10 +36,17 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 }
 
 func Run(ctx context.Context, root string, args ...string) (string, error) {
+	return runEnv(ctx, root, nil, args...)
+}
+
+func runEnv(ctx context.Context, root string, env []string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	base := []string{"--no-optional-locks", "-c", "core.quotepath=false", "-c", "color.ui=false", "-C", root}
 	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	hideWindow(cmd)
 	var out limitedBuffer
 	out.max = 4 << 20

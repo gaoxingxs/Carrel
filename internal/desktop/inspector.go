@@ -116,6 +116,16 @@ func fileColor(name string) ui.Color {
 }
 
 func (a *App) changesView(c *ui.Context) {
+	scoped := a.reviewSession()
+	if scoped != nil {
+		a.scopeBar(c, scoped)
+		if a.changeScope == "session" {
+			a.sessionChangesView(c)
+			return
+		}
+	} else {
+		a.changeScope = ""
+	}
 	if a.loading && len(a.git.Changes) == 0 {
 		a.emptyPanel(c, "refresh", "读取变更…")
 		return
@@ -129,37 +139,21 @@ func (a *App) changesView(c *ui.Context) {
 		a.emptyPanel(c, "check", "工作区干净")
 		return
 	}
-	ui.Row(c).Height(38).Padding(0, 14).Children(func() {
-		ui.Text(c, "工作区变更").FontSize(11).TextColor(muted)
-		ui.Spacer(c)
-		ui.Textf(c, "%d", len(a.git.Changes)).FontSize(11).TextColor(accent)
-	})
+	if scoped == nil {
+		ui.Row(c).Height(38).Padding(0, 14).Children(func() {
+			ui.Text(c, "工作区变更").FontSize(11).TextColor(muted)
+			ui.Spacer(c)
+			ui.Textf(c, "%d", len(a.git.Changes)).FontSize(11).TextColor(accent)
+		})
+	}
 	ui.List(c.Key("changes"), nil, len(a.git.Changes), func(i int) {
 		ch := a.git.Changes[i]
 		ui.Row(c.Key(ch.Path)).Height(42).Padding(0, 10).Gap(4).Children(func() {
-			e := ui.ButtonBase(c.Key("diff")).Label("差异 "+ch.Path).Grow(1).MinWidth(0).Padding(5, 4).Gap(8).Radius(5)
-			if e.Hovered() {
-				e.Background(bgRaised)
+			status := ch.Worktree
+			if status == " " {
+				status = ch.Index
 			}
-			e.Children(func() {
-				status := ch.Worktree
-				if status == " " {
-					status = ch.Index
-				}
-				col := yellow
-				if strings.ContainsAny(status, "A?") {
-					col = green
-				} else if status == "D" {
-					col = red
-				}
-				ui.Text(c, status).Width(16).Font(codeFont).Bold().FontSize(12).TextColor(col)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, filepath.Base(ch.Path)).FontSize(12).SingleLine()
-					if dir := filepath.Dir(ch.Path); dir != "." {
-						ui.Text(c, dir).FontSize(9).SingleLine().TextColor(muted)
-					}
-				})
-			}).OnClick(func() { a.openDiff(ch) })
+			a.changeRow(c, ch, status).OnClick(func() { a.openDiff(ch) })
 			if ch.Index != " " && ch.Index != "?" {
 				iconButton(c, "unstage", "arrow", "取消暂存 "+ch.Path).OnClick(func() { a.changeIndex(ch, false) })
 			}
