@@ -8,9 +8,9 @@
 
 Windows 直接打开 `dist/windows-amd64/AgentDesk.exe`。请保留同目录的 `ghostty-vt.dll`，它是原生终端的模拟器。
 
-1. 添加项目，选择主目录；附加目录可以是父目录或其他项目，可添加多个。
-2. 新建会话，选择 Shell、Claude Code、Codex、Gemini CLI、OpenCode 或自定义程序。
-3. 在中间终端正常使用 CLI。右侧可浏览文件、查看差异和提交图谱。
+1. 首次打开按引导添加项目（主目录，可加多个附加目录），并可一键安装 herdr-core。
+2. 新建终端（Ctrl+Shift+T），直接运行 `claude`、`codex` 等；或用“启动 Agent”选择 Claude Code、Codex、Gemini CLI、OpenCode 或自定义程序。
+3. 右侧可浏览文件、查看差异和提交图谱；“此会话”只显示 Agent 启动后的改动。命令面板（Ctrl+Shift+P）可以找到所有命令、会话和项目。
 
 各 Agent 使用本机安装的 CLI 与其已有配置。程序不会安装 Agent、代填登录信息或自动发送模型请求。未安装的 CLI 会显示清晰错误。附加目录会传给 Claude/Codex 的 `--add-dir` 和 Gemini 的 `--include-directories`；所有进程也会收到 `AGENTDESK_PROJECT_ROOT` 与 `AGENTDESK_EXTRA_DIRS` 环境变量。OpenCode 和自定义程序如需更多目录权限，按其 CLI 的配置或启动参数设置。
 

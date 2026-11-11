@@ -333,6 +333,12 @@ func (a *App) attachCore(id string, live *liveSession, t hc.Terminal) error {
 		defer cancel()
 		s, err := c.Attach(ctx, address, cols, rows, 2000)
 		if err != nil {
+			why := err.Error()
+			a.post(func() {
+				if a.live[id] == live && live.Conn == conn {
+					live.StartErr = why
+				}
+			})
 			conn.fail(err)
 			return
 		}
@@ -371,11 +377,16 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 			stream, err = c.Attach(ctx, t.Address, cols, rows, 0)
 		}
 		if err != nil {
+			why := err.Error()
+			a.post(func() {
+				if a.live[id] == live {
+					live.StartErr = why
+				}
+			})
 			conn.fail(err)
 			if t.Address != "" {
 				go a.discard(c, t.Address, true)
 			}
-			a.post(func() { a.notify(err.Error()) })
 			return
 		}
 		conn.attach(stream)

@@ -87,6 +87,15 @@ func terminalTheme() *terminal.Theme {
 	return t
 }
 
+// minContrast keeps program colors chosen for a dark terminal readable on
+// a light one (bright green on white), and dark blue readable on black.
+func minContrast() float32 {
+	if dark {
+		return 1.5
+	}
+	return 3
+}
+
 // isDarkColor: a background dark enough for light text.
 func isDarkColor(c ui.Color) bool {
 	return 0.2126*float64(c.R)+0.7152*float64(c.G)+0.0722*float64(c.B) < 128
@@ -176,5 +185,6 @@ func (a *App) followTheme(c *ui.Context) {
 	a.theme = makeTheme()
 	for _, l := range a.live {
 		l.Term.SetTheme(terminalTheme(), nil)
+		l.Term.SetMinimumContrast(minContrast())
 	}
 }

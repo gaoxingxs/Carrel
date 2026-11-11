@@ -79,6 +79,12 @@ func (a *App) terminalTitle(id, fallback string) string {
 
 // terminalPane is a terminal and the line that says it is not running.
 func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool) {
+	if l.StartErr != "" && !l.Running {
+		a.problemPanel(c, "terminal", "无法启动", l.StartErr, func() {
+			button(c, "relaunch-"+id, "重试").OnClick(func() { a.relaunch(id) })
+		})
+		return
+	}
 	if l.Lost {
 		ui.Text(c, "正在重新连接 herdr-core…").FontSize(11).TextColor(muted).Padding(7, 20).Background(bg)
 	} else if !l.Running {

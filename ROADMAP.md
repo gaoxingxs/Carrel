@@ -46,7 +46,7 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 - [x] Command palette and keyboard-first navigation (tabs, sessions, panels)
 - [x] Settings page: font, theme, shell, agent defaults, terminal backend
 - [x] Light and dark themes
-- [ ] Every empty, loading and error state designed
+- [x] Every empty, loading and error state designed
 
 ## 4. Release
 

@@ -52,6 +52,14 @@ func (a *App) emptyPanel(c *ui.Context, ic, text string) {
 }
 
 func (a *App) filesView(c *ui.Context) {
+	if p := a.state.Project(a.state.ActiveProject); p != nil {
+		if msg := a.fileErrors[treeKey(p.Root, "")]; msg != "" {
+			a.problemPanel(c, "folder", "无法打开主目录", msg, func() {
+				button(c, "fix-root", "编辑项目").OnClick(func() { a.editProject(p.ID) })
+			})
+			return
+		}
+	}
 	a.fileList.Key = func(i int) any { n := a.fileRows[i]; return treeKey(n.Root, n.Path) }
 	ui.List(c.Key("files"), &a.fileList, len(a.fileRows), func(i int) {
 		n := a.fileRows[i]
@@ -131,8 +139,8 @@ func (a *App) changesView(c *ui.Context) {
 		return
 	}
 	if a.gitError != "" {
-		a.emptyPanel(c, "branch", "此目录无法读取 Git 信息")
-		ui.Text(c, a.gitError).FontSize(10).TextColor(muted).Padding(12)
+		title, detail := gitProblem(a.gitError)
+		a.problemPanel(c, "branch", title, detail, nil)
 		return
 	}
 	if len(a.git.Changes) == 0 {
@@ -176,8 +184,8 @@ func (a *App) graphView(c *ui.Context) {
 		return
 	}
 	if a.gitError != "" {
-		a.emptyPanel(c, "branch", "此目录无法读取 Git 信息")
-		ui.Text(c, a.gitError).FontSize(10).TextColor(muted).Padding(12)
+		title, detail := gitProblem(a.gitError)
+		a.problemPanel(c, "branch", title, detail, nil)
 		return
 	}
 	if len(a.graph) == 0 {

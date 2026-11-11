@@ -53,6 +53,7 @@ type liveSession struct {
 	baseline  baseline
 	gen       int
 	lastInput time.Time
+	StartErr  string // why the program could not start
 }
 type projectForm struct {
 	Open                         bool
@@ -786,6 +787,9 @@ func (a *App) statusText() string {
 		return "正在读取 Git…"
 	}
 	if a.gitError != "" {
+		if title, _ := gitProblem(a.gitError); title == "不是 Git 仓库" {
+			return "本地工作区"
+		}
 		return "Git 不可用"
 	}
 	if a.git.Branch != "" {
