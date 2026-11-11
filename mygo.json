@@ -1,0 +1,6 @@
+{
+  "name": "AgentDesk",
+  "identifier": "dev.agentdesk.app",
+  "version": "0.1.0",
+  "macos": { "minimumSystemVersion": "13.0" }
+}

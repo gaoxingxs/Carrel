@@ -1,0 +1,460 @@
+package desktop
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"agentdesk/internal/agentproc"
+	"agentdesk/internal/hc"
+	"agentdesk/internal/workspace"
+	"github.com/egoist/mygo/plugins/terminal"
+)
+
+// Terminals run in herdr-core when it is installed, so they outlive the
+// window and a closed window only detaches them. Without it they run in a
+// local ConPTY owned by this process.
+
+const (
+	labelApp     = "agentdesk" // the data directory's key: several instances may share one core
+	labelID      = "agentdesk.id"
+	labelProject = "agentdesk.project"
+	labelAgent   = "agentdesk.agent"
+	labelName    = "agentdesk.name"
+	labelSession = "agentdesk.session"
+)
+
+var terminalID = regexp.MustCompile(`^[a-f0-9]{32}$`)
+
+func storeKey(dir string) string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	if runtime.GOOS == "windows" {
+		dir = strings.ToLower(dir)
+	}
+	h := sha256.Sum256([]byte(dir))
+	return hex.EncodeToString(h[:8])
+}
+
+func (a *App) coreLabels() map[string]string {
+	return map[string]string{labelApp: storeKey(a.store.Dir)}
+}
+
+// coreConn is a MyGo terminal's Conn before and after its core stream
+// exists: the view opens at once while the core starts the program.
+type coreConn struct {
+	mu         sync.Mutex
+	cond       *sync.Cond
+	stream     *hc.Stream
+	err        error
+	writes     [][]byte
+	cols, rows int
+	closed     bool
+}
+
+func newCoreConn(cols, rows int) *coreConn {
+	c := &coreConn{cols: cols, rows: rows}
+	c.cond = sync.NewCond(&c.mu)
+	return c
+}
+
+func (c *coreConn) attach(s *hc.Stream) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		_ = s.Close()
+		return
+	}
+	c.stream = s
+	for _, w := range c.writes {
+		_, _ = s.Write(w)
+	}
+	c.writes = nil
+	_ = s.Resize(c.cols, c.rows)
+	c.cond.Broadcast()
+}
+
+func (c *coreConn) fail(err error) {
+	c.mu.Lock()
+	c.err = err
+	c.cond.Broadcast()
+	c.mu.Unlock()
+}
+
+func (c *coreConn) Read(p []byte) (int, error) {
+	c.mu.Lock()
+	for c.stream == nil && c.err == nil && !c.closed {
+		c.cond.Wait()
+	}
+	s := c.stream
+	c.mu.Unlock()
+	if s == nil {
+		return 0, io.EOF
+	}
+	return s.Read(p)
+}
+
+func (c *coreConn) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	s := c.stream
+	if s == nil {
+		if !c.closed && c.err == nil {
+			c.writes = append(c.writes, slices.Clone(p))
+		}
+		c.mu.Unlock()
+		return len(p), nil
+	}
+	c.mu.Unlock()
+	return s.Write(p)
+}
+
+func (c *coreConn) Resize(cols, rows int) error {
+	c.mu.Lock()
+	c.cols, c.rows = cols, rows
+	s := c.stream
+	c.mu.Unlock()
+	if s != nil {
+		return s.Resize(cols, rows)
+	}
+	return nil
+}
+
+// Close detaches. The program keeps running in the core.
+func (c *coreConn) Close() error {
+	c.mu.Lock()
+	c.closed = true
+	s := c.stream
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	if s != nil {
+		return s.Close()
+	}
+	return nil
+}
+
+// ended says how the stream ended: lost is a dropped connection while the
+// program may still run; otherwise code is the exit code (-1 if unknown).
+func (c *coreConn) ended() (lost bool, code int) {
+	c.mu.Lock()
+	s, err := c.stream, c.err
+	c.mu.Unlock()
+	if s == nil {
+		return err == nil, -1
+	}
+	reason, exit := s.End()
+	if reason == "" {
+		return true, -1
+	}
+	if exit != nil {
+		return false, *exit
+	}
+	return false, -1
+}
+
+func (a *App) startCore() {
+	path, err := exec.LookPath("hc")
+	if err != nil {
+		return
+	}
+	filter := a.coreLabels()
+	go func() {
+		wait := time.Second
+		for a.ctx.Err() == nil {
+			ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+			c, err := hc.Connect(ctx, path)
+			var terms []hc.Terminal
+			if err == nil {
+				if terms, err = c.List(ctx, filter, true); err != nil {
+					_ = c.Close()
+				}
+			}
+			cancel()
+			if err == nil {
+				wait = time.Second
+				_ = c.Subscribe(a.ctx, filter, func(e hc.Event) {
+					if e.Params.Type != "foreground" {
+						return
+					}
+					var f *hc.Foreground
+					if json.Unmarshal(e.Params.Data, &f) == nil && f != nil {
+						address, cwd := e.Params.Terminal, f.Cwd
+						a.post(func() { a.shellMoved(address, cwd) })
+					}
+				})
+				a.post(func() { a.coreReady(c, terms) })
+				select {
+				case <-c.Done():
+				case <-a.ctx.Done():
+					_ = c.Close()
+					return
+				}
+				a.post(func() { a.coreLost(c) })
+			}
+			select {
+			case <-time.After(wait):
+			case <-a.ctx.Done():
+				return
+			}
+			wait = min(wait*2, 30*time.Second)
+		}
+	}()
+}
+
+// coreReady brings back the terminals this data directory left in the core,
+// and reattaches those whose connection dropped.
+func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
+	a.core = c
+	a.coreVersion = c.Hello.Version
+	slices.SortFunc(terms, func(x, y hc.Terminal) int { return int(x.CreatedMs - y.CreatedMs) })
+	seen := map[string]bool{}
+	for _, t := range terms {
+		id := t.Labels[labelID]
+		if !terminalID.MatchString(id) {
+			continue
+		}
+		seen[t.Address] = true
+		l := a.live[id]
+		if t.State != "live" {
+			if l != nil && l.Address == t.Address && l.Lost {
+				code := -1
+				if t.ExitCode != nil {
+					code = *t.ExitCode
+				}
+				a.terminalExited(id, l, code)
+			}
+			go a.discard(c, t.Address, false)
+			continue
+		}
+		if l != nil {
+			if l.Address == t.Address && l.Lost {
+				a.attachCore(id, l, t)
+			}
+			continue
+		}
+		p := a.state.Project(t.Labels[labelProject])
+		if p == nil {
+			// Its project was removed from this workspace.
+			go a.discard(c, t.Address, true)
+			continue
+		}
+		s := workspace.Session{ID: id, ProjectID: p.ID, Agent: t.Labels[labelAgent], Name: t.Labels[labelName], Cwd: t.Cwd, Created: time.UnixMilli(t.CreatedMs), Updated: time.UnixMilli(t.CreatedMs)}
+		if s.Agent == "" {
+			s.Agent = "Shell"
+		}
+		live := &liveSession{Running: true, Created: s.Created}
+		if sid := t.Labels[labelSession]; a.state.Session(sid) != nil {
+			live.SessionID, live.labeled = sid, sid
+		}
+		if t.Foreground != nil {
+			live.ShellCwd = t.Foreground.Cwd
+		}
+		if a.attachCore(id, live, t) != nil {
+			continue
+		}
+		a.terminals = append(a.terminals, s)
+		if p.ID == a.state.ActiveProject && (a.state.ActiveSession == "" || a.state.ActiveSession == live.SessionID) {
+			a.state.ActiveSession = id
+			a.releaseHistories()
+		}
+	}
+	for id, l := range a.live {
+		if l.Lost && !seen[l.Address] {
+			a.terminalExited(id, l, -1)
+		}
+	}
+	a.syncProcessTargets()
+}
+
+func (a *App) coreLost(c *hc.Client) {
+	if a.core == c {
+		a.core = nil
+	}
+}
+
+// attachCore opens a view on a live core terminal, replacing the view of a
+// dropped connection.
+func (a *App) attachCore(id string, live *liveSession, t hc.Terminal) error {
+	cols, rows := max(t.Cols, 20), max(t.Rows, 5)
+	conn := newCoreConn(cols, rows)
+	old := live.Term
+	live.Conn, live.Address, live.Lost = conn, t.Address, false
+	if t.PID != nil {
+		live.ShellPID = *t.PID
+	}
+	term, err := a.newTerminal(id, live, terminal.Options{Conn: conn})
+	if err != nil {
+		live.Lost = true
+		a.notify(err.Error())
+		return err
+	}
+	live.Term = term
+	a.live[id] = live
+	if old != nil {
+		_ = old.Close()
+	}
+	c, address := a.core, t.Address
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+		defer cancel()
+		s, err := c.Attach(ctx, address, cols, rows, 2000)
+		if err != nil {
+			conn.fail(err)
+			return
+		}
+		conn.attach(s)
+	}()
+	return nil
+}
+
+// runCore starts a program in the core behind an already open view.
+func (a *App) runCore(id string, live *liveSession, s workspace.Session, p workspace.Project, dir string) error {
+	cols, rows := max(s.Cols, 120), max(s.Rows, 32)
+	conn := newCoreConn(cols, rows)
+	live.Conn = conn
+	term, err := a.newTerminal(id, live, terminal.Options{Conn: conn})
+	if err != nil {
+		return err
+	}
+	live.Term = term
+	a.live[id] = live
+	labels := a.coreLabels()
+	labels[labelID] = id
+	labels[labelProject] = p.ID
+	labels[labelAgent] = s.Agent
+	labels[labelName] = s.Name
+	opts := hc.RunOptions{Argv: s.Command, Cwd: dir, Labels: labels, Size: &hc.Size{Cols: cols, Rows: rows}, Env: map[string]string{
+		"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "AgentDesk",
+		"AGENTDESK_PROJECT_ROOT": p.Root, "AGENTDESK_EXTRA_DIRS": strings.Join(p.Extra, string(os.PathListSeparator)),
+	}}
+	c := a.core
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+		defer cancel()
+		t, err := c.Run(ctx, opts)
+		var stream *hc.Stream
+		if err == nil {
+			stream, err = c.Attach(ctx, t.Address, cols, rows, 0)
+		}
+		if err != nil {
+			conn.fail(err)
+			if t.Address != "" {
+				go a.discard(c, t.Address, true)
+			}
+			a.post(func() { a.notify(err.Error()) })
+			return
+		}
+		conn.attach(stream)
+		a.post(func() {
+			if a.live[id] != live {
+				// Closed while it started.
+				go a.discard(c, t.Address, true)
+				return
+			}
+			live.Address = t.Address
+			if t.PID != nil {
+				live.ShellPID = *t.PID
+			}
+			a.syncLabels()
+			a.syncProcessTargets()
+		})
+	}()
+	return nil
+}
+
+// discard ends a core terminal if asked and removes its finished record.
+func (a *App) discard(c *hc.Client, address string, kill bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if kill {
+		_ = c.Kill(ctx, address)
+	}
+	for ctx.Err() == nil {
+		err := c.Remove(ctx, address)
+		var e *hc.Error
+		if err == nil || !errors.As(err, &e) || e.Data.Kind == "not_found" {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// syncLabels records each core terminal's conversation, so a later window
+// shows it bound again.
+func (a *App) syncLabels() {
+	if a.core == nil {
+		return
+	}
+	for _, l := range a.live {
+		if l.Conn == nil || l.Address == "" || !l.Running || l.labeled == l.SessionID {
+			continue
+		}
+		c, address, sid := a.core, l.Address, l.SessionID
+		l.labeled = sid
+		go func() {
+			ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
+			defer cancel()
+			_ = c.Label(ctx, address, map[string]string{labelSession: sid})
+		}()
+	}
+}
+
+func (a *App) shellMoved(address, cwd string) {
+	for _, l := range a.live {
+		if l.Address == address {
+			l.ShellCwd = cwd
+		}
+	}
+}
+
+func (a *App) backendName() string {
+	if a.core != nil {
+		return "herdr-core " + a.coreVersion
+	}
+	return "本地终端"
+}
+
+// shellNames are the executable names a local terminal's own process has.
+func shellNames(command []string) []string {
+	if len(command) > 0 {
+		return []string{filepath.Base(command[0])}
+	}
+	if runtime.GOOS == "windows" {
+		return []string{"pwsh.exe", "powershell.exe", filepath.Base(os.Getenv("COMSPEC")), "cmd.exe"}
+	}
+	return []string{filepath.Base(os.Getenv("SHELL")), "sh", "bash", "zsh", "fish"}
+}
+
+// matchShell finds a local terminal's process: an unclaimed child of this
+// process with the shell's name, the earliest started since the terminal.
+// Terminals are matched in the order they were created.
+func matchShell(self int, procs []agentproc.Process, names []string, claimed map[int]bool, created time.Time, start func(int) time.Time) (int, time.Time) {
+	best, bestStart := 0, time.Time{}
+	for _, p := range procs {
+		if p.Parent != self || claimed[p.PID] || !slices.ContainsFunc(names, func(n string) bool {
+			return n != "" && strings.EqualFold(strings.TrimPrefix(filepath.Base(p.Name), "-"), n)
+		}) {
+			continue
+		}
+		st := start(p.PID)
+		if !st.IsZero() && st.Before(created.Add(-2*time.Second)) {
+			continue
+		}
+		if best == 0 || (!st.IsZero() && st.Before(bestStart)) {
+			best, bestStart = p.PID, st
+		}
+	}
+	return best, bestStart
+}

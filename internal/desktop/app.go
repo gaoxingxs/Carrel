@@ -1,0 +1,773 @@
+package desktop
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"agentdesk/internal/agentproc"
+	"agentdesk/internal/agents"
+	"agentdesk/internal/gitrepo"
+	"agentdesk/internal/hc"
+	"agentdesk/internal/workspace"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
+	"github.com/fsnotify/fsnotify"
+)
+
+type treeNode struct {
+	workspace.Entry
+	Root  string
+	Depth int
+}
+type preview struct {
+	Title string
+	Lines []string
+	Diff  bool
+}
+type liveSession struct {
+	Term       *terminal.Terminal
+	Running    bool
+	History    bool
+	ExitCode   int
+	SessionID  string
+	Detected   agentproc.Agent
+	DetectedAt time.Time
+	Created    time.Time
+	// The process the terminal runs: from the core, or found among this
+	// process's children for a local terminal.
+	ShellPID   int
+	ShellCwd   string
+	shellNames []string
+	// A core terminal: its address, and Lost while the connection is down.
+	Conn      *coreConn
+	Address   string
+	Lost      bool
+	labeled   string
+	gen       int
+	lastInput time.Time
+}
+type projectForm struct {
+	Open                         bool
+	ID, Name, Root, Extra, Error string
+	Saving                       bool
+}
+type sessionForm struct {
+	Open                              bool
+	Name, Agent, Program, Args, Error string
+}
+
+// historyWrite saves a session's terminal snapshot, or deletes it.
+type historyWrite struct {
+	ID      string
+	Data    []byte
+	Version uint64
+	Delete  bool
+}
+
+type App struct {
+	state                workspace.State
+	store                *workspace.Store
+	win                  *mygo.Window
+	theme                *ui.Theme
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	closing              atomic.Bool
+	updates              chan func()
+	saves                chan workspace.State
+	saved                chan struct{}
+	historyJobs          chan historyWrite
+	historyPending       map[string][]byte
+	historyVersion       map[string]uint64
+	live                 map[string]*liveSession
+	terminals            []workspace.Session
+	catalogRecords       []agents.Record
+	catalogLoaded        bool
+	discoveryRoots       *agents.Roots
+	catalogRefresh       chan struct{}
+	core                 *hc.Client
+	ending               []*terminal.Terminal // local terminals closed but maybe not yet ended
+	coreVersion          string
+	monitorTargets       chan []processTarget
+	search               string
+	collapsed            map[string]bool
+	panel                string
+	showRight, focusMode bool
+	root                 string
+	files                map[string][]workspace.Entry
+	expanded             map[string]bool
+	fileLoading          map[string]bool
+	fileErrors           map[string]string
+	fileRows             []treeNode
+	sideList             ui.ListState
+	rows                 []sidebarRow // reused each frame
+	sessionOrder         []int
+	fileList             ui.ListState
+	watch                *fsnotify.Watcher
+	gitCancel            context.CancelFunc
+	lastRefresh          time.Time
+	git                  gitrepo.Status
+	graph                []gitrepo.GraphRow
+	gitError             string
+	loading              bool
+	request              uint64
+	gitRequest           uint64
+	previewRequest       uint64
+	preview              *preview
+	projectForm          projectForm
+	sessionForm          sessionForm
+	renameOpen           bool
+	renameID, renameText string
+	settingsOpen         bool
+	confirmOpen          bool
+	confirmText          string
+	confirmAction        func()
+	message              string
+	messageUntil         time.Time
+	fontDraft            string
+}
+
+func newApp(store *workspace.Store, state workspace.State) *App {
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &App{state: state, store: store, theme: makeTheme(), ctx: ctx, cancel: cancel, updates: make(chan func(), 128), saves: make(chan workspace.State, 1), saved: make(chan struct{}), live: map[string]*liveSession{}, collapsed: map[string]bool{}, panel: "文件", showRight: true, files: map[string][]workspace.Entry{}, expanded: map[string]bool{}, fileLoading: map[string]bool{}, fileErrors: map[string]string{}}
+	restoreCtrlC()
+	a.historyJobs = make(chan historyWrite, 32)
+	a.historyPending = map[string][]byte{}
+	a.historyVersion = map[string]uint64{}
+	a.catalogRefresh = make(chan struct{}, 1)
+	a.monitorTargets = make(chan []processTarget, 1)
+	// Legacy Shell entries were terminal tabs, not agent conversations. Their
+	// files remain on disk; the new list only contains agent conversations.
+	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.Agent == "Shell" })
+	started := time.Now()
+	keep := map[string]bool{}
+	for _, session := range a.state.Sessions {
+		keep[session.ID] = true
+	}
+	go func() {
+		// Snapshots of sessions that no longer exist, and the marker files of
+		// earlier versions. Files written since launch are never touched.
+		_ = store.Sweep(keep, started)
+	}()
+	go a.writer()
+	return a
+}
+
+// writer owns the disk. A workspace save waits until changes pause (at most
+// saveMaxWait), so dragging a split or a burst of updates writes once.
+func (a *App) writer() {
+	defer close(a.saved)
+	const saveDelay, saveMaxWait = 500 * time.Millisecond, 5 * time.Second
+	states, histories := a.saves, a.historyJobs
+	var pending *workspace.State
+	var first time.Time
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	flush := func() {
+		if pending == nil {
+			return
+		}
+		if err := a.store.Save(*pending); err != nil {
+			a.post(func() { a.notify(err.Error()) })
+		}
+		pending = nil
+	}
+	for states != nil || histories != nil {
+		select {
+		case state, ok := <-states:
+			if !ok {
+				states = nil
+				flush()
+				continue
+			}
+			if pending == nil {
+				first = time.Now()
+			}
+			pending = &state
+			timer.Reset(min(saveDelay, max(0, saveMaxWait-time.Since(first))))
+		case <-timer.C:
+			flush()
+		case h, ok := <-histories:
+			if !ok {
+				histories = nil
+				continue
+			}
+			var err error
+			if h.Delete {
+				err = a.store.DeleteHistory(h.ID)
+			} else {
+				err = a.store.SaveHistory(h.ID, h.Data)
+			}
+			a.post(func() {
+				if err != nil {
+					a.notify(err.Error())
+					return
+				}
+				if a.historyVersion[h.ID] == h.Version {
+					delete(a.historyPending, h.ID)
+				}
+			})
+		}
+	}
+	timer.Stop()
+}
+
+// forget deletes the snapshots of sessions removed from the workspace.
+func (a *App) forget(ids ...string) {
+	for _, id := range ids {
+		delete(a.historyPending, id)
+		a.historyVersion[id]++
+		a.historyJobs <- historyWrite{ID: id, Version: a.historyVersion[id], Delete: true}
+	}
+}
+
+func Run(data, project, smoke string) error {
+	mygo.App.SetName("AgentDesk")
+	mygo.App.SetPath(mygo.PathUserData, data)
+	if smoke == "" && !mygo.App.RequestSingleInstanceLock() {
+		return nil
+	}
+	store, state, err := workspace.OpenStore(data)
+	if err != nil {
+		return err
+	}
+	a := newApp(store, state)
+	if project != "" {
+		p, err := workspace.NormalizeProject(workspace.Project{Root: project})
+		if err != nil {
+			a.shutdown()
+			return err
+		}
+		a.state.ActiveProject = a.addProject(p)
+	}
+	mygo.App.OnSecondInstance(func(args []string, cwd string) {
+		if a.win != nil {
+			a.win.Show()
+			a.win.Focus()
+		}
+		if path := projectArg(args, cwd); path != "" {
+			go func() {
+				p, err := workspace.NormalizeProject(workspace.Project{Root: path})
+				a.post(func() {
+					if err != nil {
+						a.notify(err.Error())
+						return
+					}
+					a.selectProject(a.addProject(p))
+				})
+			}()
+		}
+	})
+	mygo.App.WhenReady(func() {
+		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AgentDesk", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 48, BackgroundColor: "#14161b", StateKey: "workspace", Content: ui.View(a.view)})
+		a.win.OnClosed(a.shutdown)
+		if smoke != "" {
+			a.discoveryRoots = &agents.Roots{Codex: filepath.Join(a.store.Dir, "fixture-codex"), Claude: filepath.Join(a.store.Dir, "fixture-claude")}
+		}
+		if store.Warning != "" {
+			a.notify(store.Warning)
+		}
+		a.startDiscovery()
+		if smoke == "" {
+			a.startCore()
+		}
+		a.win.OnFocus(func() {
+			if time.Since(a.lastRefresh) > 2*time.Second {
+				a.refresh()
+				a.refreshCatalog()
+			}
+		})
+		if a.state.Project(a.state.ActiveProject) == nil && len(a.state.Projects) > 0 {
+			a.state.ActiveProject = a.state.Projects[0].ID
+		}
+		if a.state.ActiveProject != "" {
+			a.selectProject(a.state.ActiveProject)
+		}
+		if smoke != "" {
+			a.startSmoke(smoke)
+		}
+	})
+	err = mygo.App.Run()
+	a.shutdown()
+	return err
+}
+
+// addProject adds p unless a project already has its main folder, and
+// returns the project's ID.
+func (a *App) addProject(p workspace.Project) string {
+	for _, item := range a.state.Projects {
+		if workspace.SamePath(item.Root, p.Root) {
+			return item.ID
+		}
+	}
+	a.state.Projects = append(a.state.Projects, p)
+	a.save()
+	return p.ID
+}
+
+// projectArg finds --project in another launch's arguments, relative to the
+// folder it was launched from.
+func projectArg(args []string, cwd string) string {
+	for i, arg := range args {
+		value, ok := "", false
+		for _, flag := range []string{"--project", "-project"} {
+			if arg == flag && i+1 < len(args) {
+				value, ok = args[i+1], true
+			} else if v, cut := strings.CutPrefix(arg, flag+"="); cut {
+				value, ok = v, true
+			}
+		}
+		if ok && value != "" {
+			if !filepath.IsAbs(value) && cwd != "" {
+				value = filepath.Join(cwd, value)
+			}
+			return value
+		}
+	}
+	return ""
+}
+
+func (a *App) post(fn func()) {
+	if a.closing.Load() {
+		return
+	}
+	select {
+	case a.updates <- fn:
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+	case <-a.ctx.Done():
+	}
+}
+func (a *App) drain() {
+	for {
+		select {
+		case fn := <-a.updates:
+			fn()
+		default:
+			return
+		}
+	}
+}
+func (a *App) save() {
+	a.syncLabels()
+	s := a.state
+	s.Projects = slices.Clone(s.Projects)
+	s.Sessions = slices.Clone(s.Sessions)
+	if l := a.live[s.ActiveSession]; l != nil && !l.History {
+		s.ActiveSession = l.SessionID
+	} else if s.Session(s.ActiveSession) == nil {
+		s.ActiveSession = ""
+	}
+	select {
+	case a.saves <- s:
+	default:
+		select {
+		case <-a.saves:
+		default:
+		}
+		a.saves <- s
+	}
+}
+func (a *App) notify(text string) { a.message = text; a.messageUntil = time.Now().Add(7 * time.Second) }
+
+func (a *App) shutdown() {
+	if a.closing.Swap(true) {
+		return
+	}
+	a.cancel()
+	if a.watch != nil {
+		_ = a.watch.Close()
+	}
+	local := a.ending
+	for id, l := range a.live {
+		if !l.History {
+			a.snapshotTerminal(id, l)
+		}
+		_ = l.Term.Close()
+		if l.Conn == nil && !l.History {
+			local = append(local, l.Term)
+		}
+	}
+	// Local programs end with the app; core terminals were only detached.
+	deadline := time.After(2 * time.Second)
+	for _, t := range local {
+		select {
+		case <-t.Done():
+		case <-deadline:
+		}
+	}
+	a.save()
+	close(a.saves)
+	close(a.historyJobs)
+	<-a.saved
+}
+
+func (a *App) selectProject(id string) {
+	p := a.state.Project(id)
+	if p == nil {
+		return
+	}
+	a.state.ActiveProject = id
+	if s := a.terminalInfo(a.state.ActiveSession); s == nil || s.ProjectID != id {
+		a.state.ActiveSession = ""
+		for _, t := range a.terminals {
+			if t.ProjectID == id {
+				a.state.ActiveSession = t.ID
+				break
+			}
+		}
+		if sessions := a.state.ProjectSessions(id); a.state.ActiveSession == "" && len(sessions) > 0 {
+			a.state.ActiveSession = sessions[0].ID
+		}
+	}
+	a.root = p.Root
+	a.git = gitrepo.Status{}
+	a.graph = nil
+	a.files = map[string][]workspace.Entry{}
+	a.resetWatch(*p)
+	a.preview = nil
+	a.previewRequest++
+	a.refresh()
+	if a.state.ActiveSession != "" {
+		a.restoreHistory(a.state.ActiveSession)
+	}
+	a.save()
+}
+
+func (a *App) refreshCatalog() {
+	select {
+	case a.catalogRefresh <- struct{}{}:
+	default:
+	}
+}
+
+func (a *App) refresh() {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil {
+		return
+	}
+	a.lastRefresh = time.Now()
+	a.request++
+	a.loading = true
+	a.gitError = ""
+	a.fileLoading = map[string]bool{}
+	a.fileErrors = map[string]string{}
+	for _, r := range p.Roots() {
+		a.expanded[treeKey(r, "")] = true
+		a.loadDir(*p, r, "")
+	}
+	a.rebuildTree()
+	a.loadGit()
+}
+
+func (a *App) loadGit() {
+	a.gitRequest++
+	root, req := a.root, a.gitRequest
+	if a.gitCancel != nil {
+		a.gitCancel()
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.gitCancel = cancel
+	a.loading = true
+	go func() {
+		status, err := gitrepo.ReadStatus(ctx, root)
+		var graph []gitrepo.GraphRow
+		if err == nil {
+			history, herr := gitrepo.History(ctx, root)
+			if herr == nil {
+				graph = gitrepo.Layout(history)
+			} else if !strings.Contains(status.Branch, "No commits yet") && !strings.Contains(status.Branch, "Initial commit") {
+				err = herr
+			}
+		}
+		a.post(func() {
+			if req != a.gitRequest || root != a.root {
+				return
+			}
+			a.loading = false
+			a.git = status
+			a.graph = graph
+			if err != nil {
+				a.gitError = err.Error()
+			}
+		})
+	}()
+}
+
+func treeKey(root, path string) string { return root + "\x00" + path }
+func (a *App) loadDir(project workspace.Project, root, path string) {
+	k := treeKey(root, path)
+	if a.fileLoading[k] {
+		return
+	}
+	a.fileLoading[k] = true
+	req := a.request
+	go func() {
+		items, err := workspace.ListFiles(project, root, path)
+		a.post(func() {
+			if req != a.request {
+				return
+			}
+			delete(a.fileLoading, k)
+			if err != nil {
+				a.fileErrors[k] = err.Error()
+			} else {
+				a.files[k] = items
+				if a.watch != nil {
+					_ = a.watch.Add(filepath.Join(root, path))
+				}
+			}
+			a.rebuildTree()
+			for _, e := range items {
+				if e.Dir && a.expanded[treeKey(root, e.Path)] {
+					a.loadDir(project, root, e.Path)
+				}
+			}
+		})
+	}()
+}
+func (a *App) rebuildTree() {
+	a.fileRows = nil
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil {
+		return
+	}
+	var walk func(string, string, int)
+	walk = func(root, path string, depth int) {
+		for _, e := range a.files[treeKey(root, path)] {
+			a.fileRows = append(a.fileRows, treeNode{Entry: e, Root: root, Depth: depth})
+			if e.Dir && a.expanded[treeKey(root, e.Path)] {
+				walk(root, e.Path, depth+1)
+			}
+		}
+	}
+	for _, r := range p.Roots() {
+		a.fileRows = append(a.fileRows, treeNode{Entry: workspace.Entry{Name: filepath.Base(r), Dir: true}, Root: r})
+		if a.expanded[treeKey(r, "")] {
+			walk(r, "", 1)
+		}
+	}
+}
+func (a *App) toggleDir(n treeNode) {
+	k := treeKey(n.Root, n.Path)
+	a.expanded[k] = !a.expanded[k]
+	a.rebuildTree()
+	if a.expanded[k] {
+		if _, ok := a.files[k]; !ok {
+			if p := a.state.Project(a.state.ActiveProject); p != nil {
+				a.loadDir(*p, n.Root, n.Path)
+			}
+		}
+	}
+}
+
+func (a *App) openFile(root, path string) {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil {
+		return
+	}
+	project := *p
+	a.previewRequest++
+	req := a.previewRequest
+	go func() {
+		text, err := workspace.ReadText(project, root, path)
+		a.post(func() {
+			if req != a.previewRequest {
+				return
+			}
+			if err != nil {
+				a.notify(err.Error())
+				return
+			}
+			a.preview = &preview{Title: filepath.Base(path), Lines: strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")}
+		})
+	}()
+}
+func (a *App) openDiff(ch gitrepo.Change) {
+	if ch.Index == "?" {
+		a.openFile(a.root, ch.Path)
+		return
+	}
+	a.previewRequest++
+	req := a.previewRequest
+	root := a.root
+	go func() {
+		text, err := gitrepo.Diff(a.ctx, root, ch)
+		a.post(func() {
+			if req != a.previewRequest {
+				return
+			}
+			if err != nil {
+				a.notify(err.Error())
+				return
+			}
+			a.preview = &preview{Title: filepath.Base(ch.Path) + " · diff", Lines: strings.Split(text, "\n"), Diff: true}
+		})
+	}()
+}
+func (a *App) changeIndex(ch gitrepo.Change, stage bool) {
+	root := a.root
+	go func() {
+		var err error
+		if stage {
+			err = gitrepo.Stage(a.ctx, root, ch.Path)
+		} else {
+			err = gitrepo.Unstage(a.ctx, root, ch.Path)
+		}
+		a.post(func() {
+			if err != nil {
+				a.notify(err.Error())
+			}
+			if root == a.root {
+				a.loadGit()
+			}
+		})
+	}()
+}
+
+func (a *App) editProject(id string) {
+	a.projectForm = projectForm{Open: true}
+	if p := a.state.Project(id); p != nil {
+		a.projectForm.ID = p.ID
+		a.projectForm.Name = p.Name
+		a.projectForm.Root = p.Root
+		a.projectForm.Extra = strings.Join(p.Extra, "\n")
+	}
+}
+func (a *App) saveProject() {
+	f := a.projectForm
+	a.projectForm.Saving = true
+	go func() {
+		p, err := workspace.NormalizeProject(workspace.Project{ID: f.ID, Name: f.Name, Root: f.Root, Extra: strings.Split(f.Extra, "\n")})
+		a.post(func() {
+			a.projectForm.Saving = false
+			if err != nil {
+				a.projectForm.Error = err.Error()
+				return
+			}
+			for _, other := range a.state.Projects {
+				if other.ID != p.ID && workspace.SamePath(other.Root, p.Root) {
+					a.projectForm.Error = "此主目录已在工作区中"
+					return
+				}
+			}
+			if old := a.state.Project(p.ID); old != nil {
+				*old = p
+			} else {
+				a.state.Projects = append(a.state.Projects, p)
+			}
+			a.projectForm.Open = false
+			a.mergeCatalog()
+			a.selectProject(p.ID)
+		})
+	}()
+}
+func (a *App) pickDirectory(extra bool) {
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "选择项目目录", Directory: true, Multiple: extra})
+		a.post(func() {
+			if err != nil {
+				a.projectForm.Error = err.Error()
+				return
+			}
+			if len(paths) == 0 {
+				return
+			}
+			if extra {
+				all := strings.TrimSpace(a.projectForm.Extra)
+				if all != "" {
+					all += "\n"
+				}
+				a.projectForm.Extra = all + strings.Join(paths, "\n")
+			} else {
+				a.projectForm.Root = paths[0]
+				if a.projectForm.Name == "" {
+					a.projectForm.Name = filepath.Base(paths[0])
+				}
+			}
+		})
+	}()
+}
+func (a *App) removeProject(id string) {
+	a.ask("从工作台移除此项目及其会话？项目文件会保留。", func() {
+		if a.state.ActiveProject == id {
+			a.state.ActiveSession = ""
+		}
+		for _, terminal := range slices.Clone(a.terminals) {
+			if terminal.ProjectID == id {
+				a.closeTerminal(terminal.ID)
+			}
+		}
+		for _, s := range a.state.ProjectSessions(id) {
+			a.closeSession(s.ID)
+			delete(a.live, s.ID)
+			a.forget(s.ID)
+		}
+		a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.ProjectID == id })
+		a.state.Projects = slices.DeleteFunc(a.state.Projects, func(p workspace.Project) bool { return p.ID == id })
+		if a.state.ActiveProject == id {
+			a.state.ActiveProject = ""
+			a.state.ActiveSession = ""
+			a.fileRows = nil
+			a.preview = nil
+			a.root = ""
+			a.request++
+			if a.watch != nil {
+				_ = a.watch.Close()
+				a.watch = nil
+			}
+			if len(a.state.Projects) > 0 {
+				a.selectProject(a.state.Projects[0].ID)
+			}
+		}
+		a.save()
+	})
+}
+func (a *App) ask(text string, fn func()) {
+	a.confirmText = text
+	a.confirmAction = fn
+	a.confirmOpen = true
+}
+
+func (a *App) snapshot(id string, t *terminal.Terminal) {
+	if s := a.state.Session(id); s != nil {
+		s.Cols, s.Rows = t.Size()
+	}
+	b := t.Snapshot()
+	a.historyPending[id] = b
+	a.historyVersion[id]++
+	a.historyJobs <- historyWrite{ID: id, Data: b, Version: a.historyVersion[id]}
+}
+
+func (a *App) statusText() string {
+	if a.loading {
+		return "正在读取 Git…"
+	}
+	if a.gitError != "" {
+		return "Git 不可用"
+	}
+	if a.git.Branch != "" {
+		return a.git.Branch
+	}
+	return "本地工作区"
+}
+
+func humanTime(t time.Time) string {
+	d := time.Since(t)
+	if d < time.Minute {
+		return "刚刚"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%d 分钟", int(d.Minutes()))
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%d 小时", int(d.Hours()))
+	}
+	return t.Format("01/02")
+}

@@ -1,0 +1,7 @@
+/.mygo/
+/build/
+/dist/
+/artifacts/
+*.exe
+*.dll
+*.syso

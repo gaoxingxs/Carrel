@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Format
+        shell: bash
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: Vet
+        run: go vet ./...
+      - name: Build
+        run: go tool mygo build -skip-installer
+      - name: Test
+        shell: bash
+        run: |
+          # The build downloads and verifies the terminal library; with it the
+          # native terminal tests run instead of skipping.
+          lib=$(find dist -name 'ghostty-vt.dll' -o -name 'libghostty-vt.dylib' | head -n1)
+          if [ -n "$lib" ]; then export MYGO_GHOSTTY_VT="$PWD/$lib"; fi
+          go test ./... -count=1
+      - uses: actions/upload-artifact@v7
+        if: matrix.os == 'windows-latest'
+        with:
+          name: AgentDesk-windows-amd64
+          path: dist/windows-amd64

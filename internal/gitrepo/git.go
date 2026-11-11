@@ -1,0 +1,148 @@
+package gitrepo
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Change struct{ Path, Original, Index, Worktree string }
+type Commit struct {
+	Hash, Short, Subject, Author, Refs string
+	Parents                            []string
+	Time                               time.Time
+}
+type Status struct {
+	Branch  string
+	Changes []Change
+}
+
+type limitedBuffer struct {
+	bytes.Buffer
+	max int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if b.Len()+len(p) > b.max {
+		return 0, errors.New("Git 输出超过 4 MB")
+	}
+	return b.Buffer.Write(p)
+}
+
+func Run(ctx context.Context, root string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	base := []string{"--no-optional-locks", "-c", "core.quotepath=false", "-c", "color.ui=false", "-C", root}
+	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
+	hideWindow(cmd)
+	var out limitedBuffer
+	out.max = 4 << 20
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		message := strings.TrimSpace(stderr.String())
+		if message == "" {
+			message = err.Error()
+		}
+		return "", fmt.Errorf("Git: %s", message)
+	}
+	return out.String(), nil
+}
+
+func ReadStatus(ctx context.Context, root string) (Status, error) {
+	text, err := Run(ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=normal")
+	if err != nil {
+		return Status{}, err
+	}
+	return ParseStatus(text), nil
+}
+
+func ParseStatus(text string) Status {
+	var status Status
+	parts := strings.Split(text, "\x00")
+	for i := 0; i < len(parts); i++ {
+		s := parts[i]
+		if strings.HasPrefix(s, "## ") {
+			status.Branch = strings.TrimPrefix(s, "## ")
+			continue
+		}
+		if len(s) < 4 {
+			continue
+		}
+		ch := Change{Index: s[:1], Worktree: s[1:2], Path: s[3:]}
+		if strings.ContainsAny(s[:2], "RC") && i+1 < len(parts) {
+			i++
+			ch.Original = parts[i]
+		}
+		status.Changes = append(status.Changes, ch)
+	}
+	return status
+}
+
+func History(ctx context.Context, root string) ([]Commit, error) {
+	text, err := Run(ctx, root, "log", "--all", "--topo-order", "-n", "160", "--format=%H%x00%P%x00%h%x00%s%x00%an%x00%at%x00%D%x00")
+	if err != nil {
+		return nil, err
+	}
+	return ParseHistory(text), nil
+}
+
+func ParseHistory(text string) []Commit {
+	commits := []Commit{}
+	parts := strings.Split(text, "\x00")
+	for len(parts) >= 8 {
+		ts, _ := strconv.ParseInt(parts[5], 10, 64)
+		commits = append(commits, Commit{Hash: strings.TrimSpace(parts[0]), Parents: strings.Fields(parts[1]), Short: parts[2], Subject: parts[3], Author: parts[4], Time: time.Unix(ts, 0), Refs: parts[6]})
+		parts = parts[7:]
+	}
+	return commits
+}
+
+func Diff(ctx context.Context, root string, ch Change) (string, error) {
+	if ch.Index == "?" {
+		return "", errors.New("未跟踪文件")
+	}
+	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--", ch.Path}
+	work, err := Run(ctx, root, args...)
+	if err != nil {
+		return "", err
+	}
+	staged, err := Run(ctx, root, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--", ch.Path)
+	if err != nil {
+		return "", err
+	}
+	text := ""
+	if staged != "" {
+		text = "── 已暂存 ──\n" + staged
+	}
+	if work != "" {
+		text += "\n── 工作区 ──\n" + work
+	}
+	if text == "" {
+		text = "文件模式、重命名或二进制内容发生变化。"
+	}
+	return text, nil
+}
+
+func Stage(ctx context.Context, root, path string) error {
+	_, err := Run(ctx, root, "add", "--", path)
+	return err
+}
+func Unstage(ctx context.Context, root, path string) error {
+	_, err := Run(ctx, root, "restore", "--staged", "--", path)
+	if err != nil {
+		// An unborn branch has no HEAD. Removing from the index preserves the file.
+		if _, headErr := Run(ctx, root, "rev-parse", "--verify", "HEAD"); headErr != nil {
+			_, err = Run(ctx, root, "rm", "--cached", "--", path)
+		}
+	}
+	return err
+}

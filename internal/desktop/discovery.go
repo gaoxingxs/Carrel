@@ -1,0 +1,475 @@
+package desktop
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"agentdesk/internal/agentproc"
+	"agentdesk/internal/agents"
+	"agentdesk/internal/workspace"
+	"github.com/egoist/mygo/plugins/terminal"
+)
+
+// A process target is a running terminal: its PID from the core, or for a
+// local terminal the names and creation time that find it among our children.
+type processTarget struct {
+	ID      string
+	PID     int
+	Names   []string
+	Created time.Time
+}
+
+func (a *App) startDiscovery() {
+	roots := agents.DefaultRoots()
+	if a.discoveryRoots != nil {
+		roots = *a.discoveryRoots
+	}
+	cat := agents.New(roots, filepath.Join(a.store.Dir, "agent-catalog.json"))
+	go cat.Run(a.ctx, a.catalogRefresh, func(records []agents.Record) {
+		a.post(func() { a.catalogRecords, a.catalogLoaded = records, true; a.mergeCatalog() })
+	})
+	go a.monitorProcesses()
+}
+
+func (a *App) mergeCatalog() {
+	changed := false
+	for _, r := range a.catalogRecords {
+		projectID := a.projectForCwd(r.Cwd)
+		if projectID == "" {
+			continue
+		}
+		id := r.Key()
+		s := a.state.Session(id)
+		if s == nil {
+			a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: id, ProjectID: projectID, Agent: r.Agent, ExternalID: r.ID, Cwd: r.Cwd, Origin: "catalog", SourcePath: r.Path, Name: r.Title, Created: r.Created, Updated: r.Updated})
+			changed = true
+			continue
+		}
+		name := s.Name
+		if !s.CustomName {
+			name = r.Title
+		}
+		if s.Name != name || s.Updated != r.Updated || s.ProjectID != projectID || s.SourcePath != r.Path {
+			s.Name = name
+			s.Updated = r.Updated
+			s.ProjectID = projectID
+			s.SourcePath = r.Path
+			changed = true
+		}
+	}
+	if a.dropVanished() {
+		changed = true
+	}
+	for id, l := range a.live {
+		if l.Running && l.Detected.Name != "" {
+			if a.associateConversation(id, l) {
+				changed = true
+			}
+		}
+	}
+	if changed {
+		a.save()
+	}
+}
+
+// dropVanished removes conversations whose transcript the provider deleted:
+// they can no longer be resumed. One still running in a terminal stays. Only
+// after the first complete scan, when an absent record means a deleted one.
+func (a *App) dropVanished() bool {
+	if !a.catalogLoaded {
+		return false
+	}
+	known := map[string]bool{}
+	for _, r := range a.catalogRecords {
+		known[r.Key()] = true
+	}
+	var gone []string
+	for _, s := range a.state.Sessions {
+		if s.ExternalID == "" || known[s.ID] {
+			continue
+		}
+		if _, l := a.sessionTerminal(s.ID); l != nil && l.Running {
+			continue
+		}
+		gone = append(gone, s.ID)
+	}
+	for _, id := range gone {
+		if l := a.live[id]; l != nil && l.History {
+			_ = l.Term.Close()
+			delete(a.live, id)
+		}
+		if a.state.ActiveSession == id {
+			a.state.ActiveSession = ""
+		}
+	}
+	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return slices.Contains(gone, s.ID) })
+	a.forget(gone...)
+	return len(gone) > 0
+}
+
+// Most-specific root wins; selecting a parent directory must not steal the
+// sessions of another explicitly configured project.
+func (a *App) projectForCwd(cwd string) string {
+	best, id := -1, ""
+	for _, p := range a.state.Projects {
+		for _, root := range p.Roots() {
+			rel, err := filepath.Rel(root, cwd)
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+				continue
+			}
+			score := len(root) * 2
+			if root == p.Root {
+				score++
+			}
+			if score > best {
+				best = score
+				id = p.ID
+			}
+		}
+	}
+	return id
+}
+
+func (a *App) associateConversation(terminalID string, l *liveSession) bool {
+	// Keep a confirmed binding for the lifetime of this process. A provider's
+	// in-process /new or interactive picker cannot be identified by PID alone.
+	if s := a.state.Session(l.SessionID); s != nil && s.ExternalID != "" {
+		return false
+	}
+	info := a.terminalInfo(terminalID)
+	if info == nil {
+		return false
+	}
+	cwd := info.Cwd
+	if dir := l.Term.Dir(); dir != "" {
+		cwd = dir
+	}
+	if l.ShellCwd != "" {
+		cwd = l.ShellCwd
+	}
+	if l.Detected.Cwd != "" {
+		cwd = l.Detected.Cwd
+	}
+	if cwd == "" {
+		if p := a.state.Project(info.ProjectID); p != nil {
+			cwd = p.Root
+		}
+	}
+	var matches []workspace.Session
+	for _, s := range a.state.Sessions {
+		if s.ExternalID == "" || s.Agent != l.Detected.Name {
+			continue
+		}
+		if l.Detected.ResumeID != "" {
+			if s.ExternalID == l.Detected.ResumeID || s.SourcePath == l.Detected.ResumeID {
+				matches = append(matches, s)
+			}
+			continue
+		}
+		if workspace.SamePath(s.Cwd, cwd) && s.Created.After(l.DetectedAt.Add(-3*time.Second)) {
+			matches = append(matches, s)
+		}
+	}
+	if l.Detected.ResumeID == "" {
+		// Several agents in the same cwd are ambiguous without provider IDs.
+		for otherID, other := range a.live {
+			if otherID == terminalID || !other.Running || other.Detected.Name != l.Detected.Name {
+				continue
+			}
+			otherCwd := other.Detected.Cwd
+			if ot := a.terminalInfo(otherID); ot != nil && otherCwd == "" {
+				otherCwd = ot.Cwd
+			}
+			if workspace.SamePath(otherCwd, cwd) {
+				return false
+			}
+		}
+	}
+	if len(matches) != 1 {
+		return false
+	}
+	s := matches[0]
+	for otherID, other := range a.live {
+		if otherID != terminalID && other.Running && other.SessionID == s.ID {
+			return false
+		}
+	}
+	if l.SessionID == s.ID {
+		return false
+	}
+	old := l.SessionID
+	l.SessionID = s.ID
+	if prior := a.state.Session(old); prior != nil && prior.Origin == "detected" && prior.ExternalID == "" {
+		if prior.CustomName {
+			if dst := a.state.Session(s.ID); dst != nil {
+				dst.Name = prior.Name
+				dst.CustomName = true
+			}
+		}
+		a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(x workspace.Session) bool { return x.ID == old })
+		a.forget(old)
+	}
+	return true
+}
+
+func (a *App) syncProcessTargets() {
+	targets := []processTarget{}
+	for id, l := range a.live {
+		if l.Running && !l.History && (l.ShellPID != 0 || l.shellNames != nil) {
+			targets = append(targets, processTarget{id, l.ShellPID, l.shellNames, l.Created})
+		}
+	}
+	// Local terminals claim their processes in the order they started.
+	slices.SortFunc(targets, func(x, y processTarget) int { return x.Created.Compare(y.Created) })
+	select {
+	case a.monitorTargets <- targets:
+	default:
+		select {
+		case <-a.monitorTargets:
+		default:
+		}
+		a.monitorTargets <- targets
+	}
+}
+
+type shellProcess struct {
+	PID     int
+	Started time.Time
+}
+
+func (a *App) monitorProcesses() {
+	var targets []processTarget
+	timer := time.NewTicker(1200 * time.Millisecond)
+	defer timer.Stop()
+	timer.Stop()
+	last := map[string]agentproc.Agent{}
+	counts := map[string]int{}
+	shells := map[string]shellProcess{}
+	self := os.Getpid()
+	for {
+		select {
+		case <-a.ctx.Done():
+			return
+		case targets = <-a.monitorTargets:
+			for id := range last {
+				if !slices.ContainsFunc(targets, func(t processTarget) bool { return t.ID == id }) {
+					delete(last, id)
+					delete(counts, id)
+				}
+			}
+			for id := range shells {
+				if !slices.ContainsFunc(targets, func(t processTarget) bool { return t.ID == id }) {
+					delete(shells, id)
+				}
+			}
+			if len(targets) == 0 {
+				timer.Stop()
+			} else {
+				timer.Reset(1200 * time.Millisecond)
+			}
+		case <-timer.C:
+			processes, err := agentproc.Snapshot()
+			if err != nil {
+				continue
+			}
+			for _, target := range targets {
+				pid := target.PID
+				if pid == 0 {
+					shell, ok := shells[target.ID]
+					if !ok {
+						claimed := map[int]bool{}
+						for _, s := range shells {
+							claimed[s.PID] = true
+						}
+						shell.PID, shell.Started = matchShell(self, processes, target.Names, claimed, target.Created, agentproc.StartTime)
+						if shell.PID == 0 {
+							continue
+						}
+						shells[target.ID] = shell
+					}
+					// A reused PID is another program.
+					if !shell.Started.IsZero() && !agentproc.StartTime(shell.PID).Equal(shell.Started) {
+						continue
+					}
+					pid = shell.PID
+				}
+				found := agentproc.DescendantAgents(pid, processes, agentproc.CommandLine)
+				current := agentproc.Agent{}
+				if len(found) == 1 {
+					current = found[0]
+					current.Started = agentproc.StartTime(current.PID)
+				}
+				if last[target.ID] == current {
+					counts[target.ID]++
+				} else {
+					last[target.ID] = current
+					counts[target.ID] = 1
+				}
+				if counts[target.ID] == 2 {
+					a.post(func() { a.processChanged(target.ID, current) })
+				}
+			}
+		}
+	}
+}
+
+func (a *App) processChanged(id string, agent agentproc.Agent) {
+	l := a.live[id]
+	if l == nil || !l.Running {
+		return
+	}
+	if l.Detected.PID == agent.PID && l.Detected.Name == agent.Name {
+		return
+	}
+	// A reattached core terminal keeps the conversation it was bound to.
+	if l.Detected.Name == "" && agent.Name != "" && l.SessionID != "" {
+		if s := a.state.Session(l.SessionID); s != nil && s.Agent == agent.Name {
+			l.Detected = agent
+			l.DetectedAt = agent.Started
+			return
+		}
+	}
+	if l.SessionID != "" {
+		a.snapshotTerminal(id, l)
+	}
+	l.SessionID = ""
+	l.Detected = agent
+	l.DetectedAt = time.Now()
+	if !agent.Started.IsZero() {
+		l.DetectedAt = agent.Started
+	}
+	if agent.Name == "" {
+		a.save()
+		return
+	}
+	if a.associateConversation(id, l) {
+		a.save()
+		return
+	}
+	t := a.terminalInfo(id)
+	if t == nil {
+		return
+	}
+	name := agent.Name + " · " + time.Now().Format("15:04")
+	if t.Agent == agent.Name && t.Name != "" {
+		name = t.Name
+	}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: t.ProjectID, Agent: agent.Name, Name: name, Created: time.Now(), Updated: time.Now(), Cwd: t.Cwd, Origin: "detected"}
+	if dir := l.Term.Dir(); dir != "" {
+		s.Cwd = dir
+	}
+	if l.ShellCwd != "" {
+		s.Cwd = l.ShellCwd
+	}
+	if agent.Cwd != "" {
+		s.Cwd = agent.Cwd
+	}
+	if pid := a.projectForCwd(s.Cwd); pid != "" {
+		s.ProjectID = pid
+	}
+	a.state.Sessions = append(a.state.Sessions, s)
+	l.SessionID = s.ID
+	a.save()
+	select {
+	case a.catalogRefresh <- struct{}{}:
+	default:
+	}
+}
+
+func (a *App) terminalInfo(id string) *workspace.Session {
+	for i := range a.terminals {
+		if a.terminals[i].ID == id {
+			return &a.terminals[i]
+		}
+	}
+	return a.state.Session(id)
+}
+func (a *App) sessionTerminal(id string) (string, *liveSession) {
+	for tid, l := range a.live {
+		if l.SessionID == id && l.Running {
+			return tid, l
+		}
+	}
+	if l := a.live[id]; l != nil && (l.History || l.SessionID == id) {
+		return id, l
+	}
+	return "", nil
+}
+func (a *App) sessionSelected(id string) bool {
+	if a.state.ActiveSession == id {
+		return true
+	}
+	if l := a.live[a.state.ActiveSession]; l != nil {
+		return l.SessionID == id
+	}
+	return false
+}
+func (a *App) snapshotTerminal(id string, l *liveSession) {
+	sid := l.SessionID
+	if sid == "" {
+		sid = id
+	}
+	if s := a.state.Session(sid); s != nil && s.ExternalID == "" && l.lastInput.After(s.Updated) {
+		s.Updated = l.lastInput
+	}
+	if l.SessionID != "" {
+		a.snapshot(l.SessionID, l.Term)
+	} else if a.state.Session(id) != nil {
+		a.snapshot(id, l.Term)
+	}
+}
+
+func (a *App) createTerminal() {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil {
+		a.editProject("")
+		return
+	}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: "终端", Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
+	if err := a.launch(s, *p); err != nil {
+		a.notify(err.Error())
+		return
+	}
+	a.terminals = append(a.terminals, s)
+	a.state.ActiveSession = s.ID
+	a.preview = nil
+	a.previewRequest++
+	a.syncProcessTargets()
+}
+
+func (a *App) closeTerminal(id string) {
+	if l := a.live[id]; l != nil {
+		a.snapshotTerminal(id, l)
+		_ = l.Term.Close()
+		delete(a.live, id)
+		// Closing the view only detaches a core terminal; closing its tab ends it.
+		if l.Conn != nil && l.Address != "" && a.core != nil {
+			go a.discard(a.core, l.Address, l.Running)
+		} else if l.Conn == nil && l.Running {
+			a.ending = slices.DeleteFunc(a.ending, func(t *terminal.Terminal) bool {
+				select {
+				case <-t.Done():
+					return true
+				default:
+					return false
+				}
+			})
+			a.ending = append(a.ending, l.Term)
+		}
+	}
+	a.terminals = slices.DeleteFunc(a.terminals, func(s workspace.Session) bool { return s.ID == id })
+	if a.state.ActiveSession == id {
+		a.state.ActiveSession = ""
+		for _, t := range a.terminals {
+			if t.ProjectID == a.state.ActiveProject {
+				a.state.ActiveSession = t.ID
+				break
+			}
+		}
+	}
+	a.syncProcessTargets()
+	a.save()
+}

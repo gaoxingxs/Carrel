@@ -1,0 +1,207 @@
+package desktop
+
+import (
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"agentdesk/internal/workspace"
+	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
+)
+
+func testApp(t *testing.T) *App {
+	t.Helper()
+	store, state, err := workspace.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newApp(store, state)
+	t.Cleanup(a.shutdown)
+	return a
+}
+
+func TestTerminalNativePaint(t *testing.T) {
+	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
+		t.Skip("run after mygo build with MYGO_GHOSTTY_VT set")
+	}
+	term, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminal.DarkTheme(), NoBlink: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	tt := ui.NewTester(func(c *ui.Context) { terminal.View(c, term).Fill() }, 900, 500)
+	term.Feed([]byte("Native terminal paint verification\r\n\x1b[32mVISIBLE OUTPUT\x1b[0m\r\n中文输入测试\r\n"))
+	tt.Frame()
+	path := filepath.Join("..", "..", "artifacts", "terminal-paint.png")
+	_ = os.MkdirAll(filepath.Dir(path), 0700)
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err = png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+	// Text() proves parsing; colored pixels prove native paint includes the output.
+	img := tt.Image()
+	colored := 0
+	for y := 0; y < 90; y++ {
+		for x := 0; x < 600; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if g > r*2 && g > b*2 {
+				colored++
+			}
+		}
+	}
+	if colored < 10 {
+		t.Fatalf("terminal parsed text but did not paint it: %d green pixels; text=%q", colored, term.Text())
+	}
+}
+func click(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func typeField(t *testing.T, tt *ui.Tester, label, value string) {
+	t.Helper()
+	f, ok := tt.AccessByRole(ui.RoleTextField, label)
+	if !ok {
+		t.Fatalf("input not found: %s", label)
+	}
+	r := f.Bounds
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Type(value)
+}
+
+func TestNativeWorkspaceForms(t *testing.T) {
+	a := testApp(t)
+	tt := ui.NewTester(a.view, 1440, 900)
+	if !tt.HasText("让每个 Agent，各就其位。") {
+		t.Fatal("empty state missing")
+	}
+	click(t, tt, "添加第一个项目")
+	if !tt.HasText("附加目录") {
+		t.Fatal("multi-directory form missing")
+	}
+	typeField(t, tt, "项目名称", "我的工作区")
+	root := t.TempDir()
+	typeField(t, tt, "主目录", root)
+	typeField(t, tt, "附加目录", t.TempDir()+"\n"+filepath.Dir(root))
+	click(t, tt, "保存项目")
+	deadline := time.Now().Add(5 * time.Second)
+	for a.projectForm.Open && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		tt.Frame()
+	}
+	if len(a.state.Projects) != 1 || len(a.state.Projects[0].Extra) != 2 {
+		t.Fatalf("project not created: %s", a.projectForm.Error)
+	}
+	click(t, tt, "启动 Agent…")
+	if !tt.HasText("启动会话") {
+		t.Fatal("session form did not open")
+	}
+	click(t, tt, "取消")
+	click(t, tt, "变更")
+	if a.panel != "变更" {
+		t.Fatal("tab switch failed")
+	}
+	tt.Key(ui.Cmd, ui.KeyB)
+	if !a.focusMode {
+		t.Fatal("focus shortcut failed")
+	}
+	tt.Key(ui.Cmd, ui.KeyB)
+	tt.SetSize(1000, 640)
+	if _, ok := tt.Find("新建终端"); !ok {
+		t.Fatal("compact layout lost controls")
+	}
+}
+
+func TestSessionRenameAndFilter(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Name: "AgentDesk", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "实现原生终端", Updated: time.Now()}, {ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: "检查 Git 图谱", Updated: time.Now().Add(-time.Hour)}}
+	tt := ui.NewTester(a.view, 1440, 900)
+	if err := tt.RightClick("会话 实现原生终端"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("重命名"); err != nil {
+		t.Fatal(err)
+	}
+	a.renameText = "终端输入与布局"
+	tt.Frame()
+	click(t, tt, "保存名称")
+	if a.state.Sessions[0].Name != "终端输入与布局" {
+		t.Fatal("rename not saved")
+	}
+	click(t, tt, "搜索项目或会话")
+	tt.Type("图谱")
+	if tt.HasText("终端输入与布局") || !tt.HasText("检查 Git 图谱") {
+		t.Fatal("filter failed")
+	}
+	if tt.FramePending() {
+		t.Fatal("idle UI continually requests frames")
+	}
+}
+
+func TestNativeScreenshots(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Name: "AgentDesk", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "原生终端与会话管理", Updated: time.Now()}, {ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: "检查 Git 分支与合并", Updated: time.Now().Add(-time.Hour)}, {ID: workspace.ID(), ProjectID: p.ID, Agent: "Gemini CLI", Name: "梳理项目结构", Updated: time.Now().Add(-2 * time.Hour)}}
+	a.fileRows = []treeNode{{Entry: workspace.Entry{Name: "AgentDesk", Dir: true}, Root: p.Root}, {Entry: workspace.Entry{Name: "internal", Path: "internal", Dir: true}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "main.go", Path: "main.go"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "go.mod", Path: "go.mod"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "mygo.json", Path: "mygo.json"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "README.md", Path: "README.md"}, Root: p.Root, Depth: 1}}
+	a.expanded[treeKey(p.Root, "")] = true
+	tt := ui.NewTester(a.view, 1440, 900)
+	dir := filepath.Join("..", "..", "artifacts")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	save := func(name string) {
+		t.Helper()
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err = png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("native-welcome.png")
+	click(t, tt, "添加项目")
+	save("native-project-dialog.png")
+}
+
+func TestSecondLaunchProjectArgument(t *testing.T) {
+	cwd := t.TempDir()
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"AgentDesk.exe", "--project", "repo"}, filepath.Join(cwd, "repo")},
+		{[]string{"AgentDesk.exe", "--data", "x", "-project=" + cwd}, cwd},
+		{[]string{"AgentDesk.exe"}, ""},
+		{[]string{"AgentDesk.exe", "--project"}, ""},
+	} {
+		if got := projectArg(tc.args, cwd); got != tc.want {
+			t.Fatalf("%v: %q", tc.args, got)
+		}
+	}
+	a := testApp(t)
+	p, err := workspace.NormalizeProject(workspace.Project{Root: cwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := a.addProject(p)
+	again, _ := workspace.NormalizeProject(workspace.Project{Root: cwd})
+	if a.addProject(again) != id || len(a.state.Projects) != 1 {
+		t.Fatal("same folder added twice")
+	}
+}

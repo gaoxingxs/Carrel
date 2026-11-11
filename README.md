@@ -1,0 +1,93 @@
+# AgentDesk
+
+一个使用 **Go + MyGo v0.8.3 Native UI** 开发的 Agent CLI 桌面工作台。窗口、文件树、Git 面板、弹窗和终端均由原生 UI 绘制，没有 WebView 或 JavaScript 前端。
+
+![原生工作台](artifacts/native-welcome.png)
+
+## 使用
+
+Windows 直接打开 `dist/windows-amd64/AgentDesk.exe`。请保留同目录的 `ghostty-vt.dll`，它是原生终端的模拟器。
+
+1. 添加项目，选择主目录；附加目录可以是父目录或其他项目，可添加多个。
+2. 新建会话，选择 Shell、Claude Code、Codex、Gemini CLI、OpenCode 或自定义程序。
+3. 在中间终端正常使用 CLI。右侧可浏览文件、查看差异和提交图谱。
+
+各 Agent 使用本机安装的 CLI 与其已有配置。程序不会安装 Agent、代填登录信息或自动发送模型请求。未安装的 CLI 会显示清晰错误。附加目录会传给 Claude/Codex 的 `--add-dir` 和 Gemini 的 `--include-directories`；所有进程也会收到 `AGENTDESK_PROJECT_ROOT` 与 `AGENTDESK_EXTRA_DIRS` 环境变量。OpenCode 和自定义程序如需更多目录权限，按其 CLI 的配置或启动参数设置。
+
+在终端里直接运行 `claude`、`codex` 等 CLI 也会被识别，并加入项目的会话列表。
+
+本机安装了 [herdr-core](https://github.com/herdrdev/herdr-core)（`hc` 在 PATH 中）时，终端运行在 herdr-core 里：关闭窗口只是分离，程序继续运行，再次打开会恢复标签页和画面；关闭标签页或停止会话才会结束程序。未安装时使用本机 ConPTY，关闭窗口即结束终端。设置中显示当前的终端后端。
+
+启动参数每行一个参数，含空格的路径作为整行填写，不加外层引号。可以输入 CLI 的 `resume` 子命令及会话 ID，打开已有的 Agent 对话。
+
+会话按最近活动排序。右键会话可重命名、停止、重新启动；右键项目可编辑目录或移除项目。终端支持中文输入、ANSI 彩色、滚动历史、鼠标、复制粘贴与原生右键菜单。
+
+退出时会保存终端快照。重启应用可查看历史；**重新启动**会启动原先的命令，恢复 Agent 的模型上下文需要该 CLI 的 `resume` 功能。工作台不会把一段终端历史冒充为仍在运行的 Agent 会话。
+
+macOS 上用 ⌘ 代替 Ctrl。
+
+| 快捷键 | 功能 |
+| --- | --- |
+| Ctrl+N | 新建终端 |
+| Ctrl+Shift+N | 添加项目 |
+| Ctrl+B | 专注模式 |
+| Ctrl+R | 刷新文件与 Git |
+| Ctrl+Shift+C / Ctrl+Shift+V | 终端复制 / 粘贴 |
+| Ctrl+鼠标滚轮 | 缩放终端文字 |
+
+文件预览为只读。变更面板支持暂存、取消暂存和差异预览；图谱显示所有本地引用的最近 160 个提交，包含真实的分支和合并关系。多个目录可以独立选择 Git 仓库。空仓库和非 Git 目录均可正常作为工作区使用。
+
+## 开发与构建
+
+需要 Go 1.27.3+，Git 用于版本控制面板。Windows 需要支持 ConPTY 的 Windows 10/11；当前已在 Windows amd64 上完成原生窗口与终端验证。
+
+```powershell
+go tool mygo dev
+go tool mygo build -skip-installer
+```
+
+MyGo CLI 会下载并校验终端 DLL，然后把它放入产物目录。普通 `go build` 不会自动准备这个动态库。无需 npm、Node、CGO 或 WebView2。
+
+```powershell
+# 指定项目与独立数据目录
+.\dist\windows-amd64\AgentDesk.exe --project D:\code\my-project --data D:\agentdesk-data
+
+# 普通测试和静态检查
+go test ./...
+go vet ./...
+
+# 包含真实终端绘制、生命周期以及本机已安装 CLI 的 --version 检查
+$env:MYGO_GHOSTTY_VT = (Resolve-Path .\dist\windows-amd64\ghostty-vt.dll).Path
+$env:AGENTDESK_TEST_CLI = '1'
+go test ./... -count=1
+
+# 连接本机 herdr-core 的终端、分离与恢复；测试终端带 agentdesk 标签，结束后清除
+$env:AGENTDESK_TEST_HC = '1'
+go test ./internal/hc ./internal/desktop -count=1
+
+# 1000 会话的原生 UI 重绘基准
+go test ./internal/desktop -run '^$' -bench BenchmarkNativeWorkspace1000Sessions -benchtime=1s
+```
+
+`scripts/verify.ps1` 执行构建、测试、静态检查和真实窗口自检。自检临时显示应用窗口，执行一条 Shell 回显命令，输出截图与性能采样后自动关闭。不会启动 Agent 任务。
+
+## 数据与资源开销
+
+默认数据位于 `%APPDATA%/AgentDesk`（其他平台使用 `os.UserConfigDir()`），包含 `workspace.json`、`history/*.vt` 和窗口布局。配置与快照原子写入；文件和 Git 查询、配置和快照写盘在后台执行。使用本机终端时，退出会关闭各伪终端。
+
+- 会话、文件、差异和图谱列表只绘制可见行。
+- 文件树按展开加载，不扫描整个仓库。监听项目根目录、已展开目录和 Git 元数据，450 ms 合并事件；窗口重新获得焦点时也会刷新。
+- 折叠目录深处的外部编辑不会被递归监听，必要时用 Ctrl+R 刷新。
+- Git 查询可取消，12 秒超时，输出上限 4 MB；文件预览上限 1 MB。
+- 每个终端保留约 2 MB 滚动历史，图片缓存上限 8 MB，最多同时运行 16 个会话。非活动历史视图按需释放。
+
+Windows / AMD Ryzen 5 5600H 的本地测量：单个空闲终端时应用工作集约 **63 MB**，1000 个会话的原生 UI 重绘约 **1.05 ms/次**。工作集不包含 Shell/Agent 子进程，基准也不代表所有 GPU、仓库或 CLI 的表现。最终验收数据在 `artifacts/verification/`，可重新运行脚本获取。
+
+## 代码
+
+- `internal/workspace`：项目与会话模型、持久化、受目录范围约束的文件访问。
+- `internal/gitrepo`：Git 子进程、状态与 diff 解析、基于父提交的图谱布局。
+- `internal/desktop`：原生视图、终端生命周期、后台任务、文件监听和交互测试。
+- `tools/icon`：使用 MyGo 原生矢量绘制器生成应用图标。
+
+布局参考了 [ZCode](https://github.com/zai-org/ZCode) 的项目工作区组织；界面与代码为本项目独立实现。
