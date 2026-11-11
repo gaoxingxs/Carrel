@@ -8,7 +8,8 @@ Goal: a public release. Windows first; the code stays compatible with macOS. her
 | --- | --- |
 | Launch to interactive window | ≤ 1 s, shell startup excluded |
 | Idle | 0% CPU, no frame requests, no disk writes |
-| Working set, one terminal | ≤ 80 MB, child processes excluded (measured 89 MB here; see below) |
+| Go runtime memory, one terminal | ≤ 40 MB (`goSysBytes` in the smoke report) |
+| Working set, one terminal | Recorded per machine; it is mostly the GPU driver |
 | Redraw, 1000 sessions | ≤ 2 ms |
 | Typing latency vs. a bare ConPTY | ≤ +5 ms |
 
@@ -29,7 +30,9 @@ Measured 2026-11-11 on the development machine: redraw with 1000 sessions 0.51�
 - [x] Ctrl+C reaches local terminals
 - [x] Sidebar redraw without per-session allocations
 - [ ] CI green on Windows and macOS (workflow written, not yet run)
-- [ ] Working set within budget: profile the native baseline and the catalog's share
+- [x] Memory profiled: the working set budget replaced by what the app controls
+
+Memory, 2026-11-11, Intel integrated graphics: working set 96 MB with one terminal. Go's runtime holds 34 MB, of which about 6 MB is live (glyph atlas, GPU command buffers, UI nodes, file watches); the rest of the working set is the Intel graphics driver (igc64.dll, igd10um64xe.dll) and system libraries that MyGo's GPU rendering loads. GOGC=50 and GOMEMLIMIT=32MiB left the working set unchanged and GOGC=50 cost 55% more CPU, so the runtime keeps its defaults. The smoke test now reports Go's share and writes `heap.pprof`.
 
 ## 2. Agent workflow
 

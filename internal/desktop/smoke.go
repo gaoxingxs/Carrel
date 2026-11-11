@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"strings"
 	"time"
 
@@ -72,6 +73,8 @@ func (a *App) startSmoke(dir string) {
 		var mem runtime.MemStats
 		runtime.ReadMemStats(&mem)
 		report := map[string]any{"ptyRoundTrip": ok, "nativeWindow": true, "visible": a.win.IsVisible(), "minimized": a.win.IsMinimized(), "webview": a.win.Page() != nil, "goHeapBytes": mem.HeapAlloc, "goroutines": runtime.NumGoroutine(), "terminalText": t.Text()}
+		// Go's share of the working set, apart from the native window, GPU and fonts.
+		report["goSysBytes"], report["goHeapIdleUnreleasedBytes"], report["goStackBytes"], report["numGC"] = mem.Sys, mem.HeapIdle-mem.HeapReleased, mem.StackSys, mem.NumGC
 		report["ptyReadyMilliseconds"] = readyMilliseconds
 		report["attentionBadge"] = attention
 		if err != nil {
@@ -79,6 +82,11 @@ func (a *App) startSmoke(dir string) {
 		}
 		b, _ := json.MarshalIndent(report, "", "  ")
 		_ = os.WriteFile(filepath.Join(dir, "smoke.json"), b, 0600)
+		// What the Go heap holds, for `go tool pprof -sample_index=inuse_space`.
+		if f, err := os.Create(filepath.Join(dir, "heap.pprof")); err == nil {
+			_ = pprof.WriteHeapProfile(f)
+			_ = f.Close()
+		}
 		a.win.Close()
 	}()
 }
