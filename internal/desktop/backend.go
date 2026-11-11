@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -164,11 +163,14 @@ func (c *coreConn) ended() (lost bool, code int) {
 	return false, -1
 }
 
+// startCore connects to herdr-core when it is installed, and keeps the
+// connection up; once is enough, as after an install.
 func (a *App) startCore() {
-	path, err := exec.LookPath("hc")
-	if err != nil {
+	path := findHC()
+	if a.coreRunning || path == "" {
 		return
 	}
+	a.coreRunning = true
 	filter := a.coreLabels()
 	go func() {
 		wait := time.Second
@@ -182,6 +184,10 @@ func (a *App) startCore() {
 				}
 			}
 			cancel()
+			if err != nil {
+				why := err.Error()
+				a.post(func() { a.coreErr = why })
+			}
 			if err == nil {
 				wait = time.Second
 				_ = c.Subscribe(a.ctx, filter, a.coreEvent)
@@ -228,6 +234,7 @@ func (a *App) coreEvent(e hc.Event) {
 // and reattaches those whose connection dropped.
 func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 	a.core = c
+	a.coreErr = ""
 	a.coreVersion = c.Hello.Version
 	slices.SortFunc(terms, func(x, y hc.Terminal) int { return int(x.CreatedMs - y.CreatedMs) })
 	seen := map[string]bool{}

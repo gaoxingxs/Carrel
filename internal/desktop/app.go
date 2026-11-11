@@ -95,6 +95,12 @@ type App struct {
 	core                 *hc.Client
 	ending               []*terminal.Terminal // local terminals closed but maybe not yet ended
 	coreVersion          string
+	coreRunning          bool   // connecting, connected or reconnecting
+	coreErr              string // why the last connection failed
+	install              coreInstall
+	installerArgv        []string // the installer; nil is the official one
+	agentsFound          map[string]bool
+	pathRefreshed        time.Time
 	focused              bool
 	badge                int
 	alertFn              func(id, title, body string) // nil in tests
@@ -295,12 +301,14 @@ func Run(data, project, smoke string) error {
 			a.notify(store.Warning)
 		}
 		a.startDiscovery()
+		a.findAgents()
 		if smoke == "" {
 			a.startCore()
 		}
 		a.win.OnFocus(func() {
 			a.focused = true
 			if time.Since(a.lastRefresh) > 2*time.Second {
+				a.findAgents()
 				a.refresh()
 				a.refreshCatalog()
 			}

@@ -52,7 +52,14 @@ func (a *App) dialogs(c *ui.Context) {
 	modal(c, "session-dialog", &a.sessionForm.Open, 550, func() {
 		f := &a.sessionForm
 		ui.Text(c, "新建会话").FontSize(20).Bold()
-		field(c, "Agent", func() { ui.Select(c.Key("agent-select"), &f.Agent, agentNames).Label("Agent 类型").Height(38) })
+		field(c, "Agent", func() {
+			ui.Row(c).Gap(10).Children(func() {
+				ui.Select(c.Key("agent-select"), &f.Agent, agentNames).Label("Agent 类型").Height(38).Grow(1)
+				if found, known := a.agentsFound[f.Agent]; known && !found {
+					ui.Text(c, "未安装").FontSize(12).TextColor(yellow)
+				}
+			})
+		})
 		field(c, "会话名称", func() {
 			ui.TextInput(c.Key("session-name"), &f.Name).Label("会话名称").Placeholder("例如：重构登录流程").Height(36).AutoFocus()
 		})

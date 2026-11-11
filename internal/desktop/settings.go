@@ -125,11 +125,4 @@ func (a *App) settingsDialog(c *ui.Context) {
 	})
 }
 
-func (a *App) backendSetting(c *ui.Context) {
-	if a.core != nil {
-		ui.Box(c).Size(6, 6).Radius(3).Background(green)
-		ui.Text(c, "herdr-core "+a.coreVersion).FontSize(12)
-		return
-	}
-	ui.Text(c, "本地终端").FontSize(12)
-}
+func (a *App) backendSetting(c *ui.Context) { a.coreSetup(c) }

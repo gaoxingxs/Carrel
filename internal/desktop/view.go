@@ -116,7 +116,7 @@ func (a *App) sidebar(c *ui.Context) {
 				ui.Text(c, "暂无会话").FontSize(11).TextColor(muted).Padding(10, 36)
 			}
 		}).Grow(1).Padding(0, 10).Gap(3).Children(func() {
-			if len(rows) == 0 {
+			if len(rows) == 0 && a.search != "" {
 				ui.Text(c, "没有匹配的项目或会话").FontSize(12).TextColor(muted).Padding(14, 8)
 			}
 		})
@@ -327,17 +327,10 @@ func (a *App) center(c *ui.Context) {
 func (a *App) welcome(c *ui.Context) {
 	ui.Column(c.Key("welcome")).Grow(1).FillWidth().Center().Gap(18).Children(func() {
 		ui.Box(c).Size(76, 76).Radius(22).Background(bgRaised).Border(1, border).Center().Children(func() { icon(c, "logo").Size(43, 43).TextColor(accent) })
-		ui.Text(c, "让每个 Agent，各就其位。").FontSize(26).Bold().Margin(10, 0, 0, 0)
-		ui.Text(c, "一个工作区，所有终端。").FontSize(13).TextColor(muted)
-		ui.Row(c).Gap(12).Margin(6, 0, 10, 0).Children(func() {
-			for _, name := range agentNames[:5] {
-				agentIcon(c, name, 36)
-			}
-		})
-		if a.state.Project(a.state.ActiveProject) == nil {
-			ui.PrimaryButton(c, "添加第一个项目").Height(40).PaddingX(22).OnClick(func() { a.editProject("") })
-		} else {
-			ui.PrimaryButton(c, "打开终端").Height(40).PaddingX(24).OnClick(a.createTerminal)
+		ui.Text(c, "让每个 Agent，各就其位。").FontSize(26).Bold().Margin(10, 0, 8, 0)
+		a.setupCard(c)
+		if a.state.Project(a.state.ActiveProject) != nil {
+			ui.PrimaryButton(c, "打开终端").Height(40).PaddingX(24).Margin(6, 0, 0, 0).OnClick(a.createTerminal)
 		}
 		ui.Row(c).Gap(24).Margin(22, 0, 0, 0).Children(func() {
 			ui.Text(c, shortcut("N")+"   新建终端").FontSize(11).TextColor(muted)
