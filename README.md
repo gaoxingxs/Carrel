@@ -76,6 +76,8 @@ go test ./internal/hc ./internal/desktop -count=1
 go test ./internal/desktop -run '^$' -bench BenchmarkNativeWorkspace1000Sessions -benchtime=1s
 ```
 
+`go tool mygo build`（不加 `-skip-installer`）还会生成按用户安装、无需管理员权限的安装包 `dist/windows-amd64/agentdesk-setup-<版本>-amd64.exe`；`scripts/verify-installer.ps1` 静默安装到临时目录、运行安装后的自检、卸载并确认没有残留。
+
 `scripts/verify.ps1` 执行构建、测试、静态检查和真实窗口自检。自检临时显示应用窗口，执行一条 Shell 回显命令，输出截图与性能采样后自动关闭。不会启动 Agent 任务。
 
 ## 数据与资源开销

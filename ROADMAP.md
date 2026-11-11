@@ -54,7 +54,9 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 ## 4. Release
 
 - [ ] Versioning and changelog
-- [ ] Installer, code signing
+- [x] Installer: per-user NSIS (5.2 MB), checked by `scripts/verify-installer.ps1`: install, run, uninstall, nothing left
+- [ ] Publisher and license in `mygo.json`
+- [ ] Code signing: Windows certificate; Apple Developer ID and notarization for macOS
 - [ ] Auto-update
 - [ ] Release CI
 - [ ] Opt-in crash reports
