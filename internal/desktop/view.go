@@ -14,9 +14,13 @@ import (
 func (a *App) view(c *ui.Context) {
 	a.drain()
 	a.markSeen()
+	a.followTheme(c)
 	c.SetTheme(a.theme)
 	if c.Shortcut(ui.Cmd, ui.KeyJ) {
 		a.nextAttention()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+		a.openSettings()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyBackslash) {
 		a.toggleSplit()
@@ -123,7 +127,7 @@ func (a *App) sidebar(c *ui.Context) {
 				ui.Text(c, shortcut("N")).FontSize(10).Opacity(.65)
 			}).OnClick(a.createTerminal)
 			ui.Row(c).Children(func() {
-				iconButton(c, "settings", "settings", "设置").OnClick(func() { a.fontDraft = fmt.Sprint(a.state.FontSize); a.settingsOpen = true })
+				iconButton(c, "settings", "settings", "设置 · "+shortcut(",")).OnClick(a.openSettings)
 				ui.Spacer(c)
 			})
 		})

@@ -44,8 +44,8 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 
 - [ ] First run: add a project, detect installed CLIs, offer herdr-core
 - [ ] Command palette and keyboard-first navigation (tabs, sessions, panels)
-- [ ] Settings page: font, theme, shell, agent defaults, terminal backend
-- [ ] Light and dark themes
+- [x] Settings page: font, theme, shell, agent defaults, terminal backend
+- [x] Light and dark themes
 - [ ] Every empty, loading and error state designed
 
 ## 4. Release

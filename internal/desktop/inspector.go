@@ -164,7 +164,11 @@ func (a *App) changesView(c *ui.Context) {
 	}).Grow(1)
 }
 
-var graphColors = []ui.Color{accent, green, yellow, ui.Hex("#d8a9e3"), ui.Hex("#80bce3"), red}
+// graphColor is a lane's color in the palette in use.
+func graphColor(i int) ui.Color {
+	colors := []ui.Color{accent, green, yellow, ui.Hex("#b77fd0"), ui.Hex("#4e9fd6"), red}
+	return colors[i%len(colors)]
+}
 
 func (a *App) graphView(c *ui.Context) {
 	if a.loading && len(a.graph) == 0 {
@@ -210,16 +214,16 @@ func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index in
 	mid := r.Y + r.H/2
 	if index > 0 {
 		for _, e := range a.graph[index-1].Edges {
-			col := graphColors[e.Color%len(graphColors)]
+			col := graphColor(e.Color)
 			path := (&ui.Path{}).MoveTo(x(e.To), r.Y).LineTo(x(e.To), mid)
 			p.StrokePath(path, 1.5, col)
 		}
 	}
 	for _, e := range row.Edges {
-		col := graphColors[e.Color%len(graphColors)]
+		col := graphColor(e.Color)
 		path := (&ui.Path{}).MoveTo(x(e.From), mid).LineTo(x(e.To), r.Y+r.H)
 		p.StrokePath(path, 1.5, col)
 	}
-	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, 4.5), graphColors[row.Color%len(graphColors)])
+	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, 4.5), graphColor(row.Color))
 	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, 2), bgSide)
 }

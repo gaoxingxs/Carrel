@@ -1,35 +1,68 @@
 package desktop
 
-import "github.com/egoist/mygo/ui"
-
-var (
-	bg       = ui.Hex("#14161b")
-	bgSide   = ui.Hex("#191c23")
-	bgCenter = ui.Hex("#101217")
-	bgRaised = ui.Hex("#222630")
-	border   = ui.Hex("#2a2f3a")
-	fg       = ui.Hex("#e4e7ef")
-	muted    = ui.Hex("#8c95a8")
-	accent   = ui.Hex("#a5b4fc")
-	selected = ui.Hex("#2c334d")
-	green    = ui.Hex("#8bd5b3")
-	red      = ui.Hex("#f19ca6")
-	yellow   = ui.Hex("#ebcb8b")
+import (
+	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
 )
 
+type palette struct {
+	bg, bgSide, bgCenter, bgRaised, border, fg, muted, accent, selected ui.Color
+	green, red, yellow, hover, accentHover, accentPressed               ui.Color
+}
+
+var darkPalette = palette{
+	bg: ui.Hex("#14161b"), bgSide: ui.Hex("#191c23"), bgCenter: ui.Hex("#101217"), bgRaised: ui.Hex("#222630"),
+	border: ui.Hex("#2a2f3a"), fg: ui.Hex("#e4e7ef"), muted: ui.Hex("#8c95a8"), accent: ui.Hex("#a5b4fc"),
+	selected: ui.Hex("#2c334d"), green: ui.Hex("#8bd5b3"), red: ui.Hex("#f19ca6"), yellow: ui.Hex("#ebcb8b"),
+	hover: ui.Hex("#2a303d"), accentHover: ui.Hex("#bcc7ff"), accentPressed: ui.Hex("#929fe0"),
+}
+
+var lightPalette = palette{
+	bg: ui.Hex("#f6f7f9"), bgSide: ui.Hex("#eff1f4"), bgCenter: ui.Hex("#ffffff"), bgRaised: ui.Hex("#e6e9ee"),
+	border: ui.Hex("#dadee5"), fg: ui.Hex("#1c2028"), muted: ui.Hex("#636b7a"), accent: ui.Hex("#4b55c8"),
+	selected: ui.Hex("#e1e5fb"), green: ui.Hex("#18805a"), red: ui.Hex("#c93a4b"), yellow: ui.Hex("#a26a10"),
+	hover: ui.Hex("#dde1e8"), accentHover: ui.Hex("#5d67d8"), accentPressed: ui.Hex("#3d46ad"),
+}
+
+// The colors in use, read as the view builds; usePalette switches them.
+var (
+	bg, bgSide, bgCenter, bgRaised, border, fg, muted, accent, selected ui.Color
+	green, red, yellow                                                  ui.Color
+	current                                                             palette
+	dark                                                                bool
+)
+
+func init() { usePalette(true) }
+
+func usePalette(isDark bool) {
+	p := lightPalette
+	if isDark {
+		p = darkPalette
+	}
+	current, dark = p, isDark
+	bg, bgSide, bgCenter, bgRaised, border, fg, muted, accent, selected = p.bg, p.bgSide, p.bgCenter, p.bgRaised, p.border, p.fg, p.muted, p.accent, p.selected
+	green, red, yellow = p.green, p.red, p.yellow
+}
+
 func makeTheme() *ui.Theme {
-	t := ui.DarkTheme()
+	t := ui.LightTheme()
+	if dark {
+		t = ui.DarkTheme()
+	}
 	t.Background = bg
 	t.Surface = bgRaised
-	t.SurfaceHover = ui.Hex("#2a303d")
+	t.SurfaceHover = current.hover
 	t.SurfacePressed = selected
 	t.Border = border
 	t.Text = fg
 	t.TextMuted = muted
 	t.Accent = accent
-	t.AccentHover = ui.Hex("#bcc7ff")
-	t.AccentPressed = ui.Hex("#929fe0")
+	t.AccentHover = current.accentHover
+	t.AccentPressed = current.accentPressed
 	t.AccentText = bgCenter
+	if !dark {
+		t.AccentText = ui.Hex("#ffffff")
+	}
 	t.InactiveAccent = accent
 	t.Selection = selected
 	t.Focus = accent
@@ -40,6 +73,23 @@ func makeTheme() *ui.Theme {
 	t.Font = uiFont
 	t.Spacing = 4
 	return t
+}
+
+func terminalTheme() *terminal.Theme {
+	t := terminal.LightTheme()
+	if dark {
+		t = terminal.DarkTheme()
+	}
+	t.Background = bgCenter
+	t.Foreground = fg
+	t.Cursor = accent
+	t.Selection = selected
+	return t
+}
+
+// isDarkColor: a background dark enough for light text.
+func isDarkColor(c ui.Color) bool {
+	return 0.2126*float64(c.R)+0.7152*float64(c.G)+0.0722*float64(c.B) < 128
 }
 
 func svg(path string) *ui.SVG {
@@ -102,6 +152,10 @@ func agentIcon(c *ui.Context, name string, size float32) {
 	case "自定义":
 		ic, col = "terminal", yellow
 	}
+	if !dark {
+		// The brand tints are pale; on a light ground they need depth.
+		col = col.Mix(ui.Hex("#000000"), .38)
+	}
 	ui.Box(c).Size(size, size).Center().Radius(6).Background(bgRaised).Children(func() { icon(c, ic).Size(size-10, size-10).TextColor(col) })
 }
 
@@ -111,4 +165,24 @@ func shortcut(key string) string {
 		return "⌘" + key
 	}
 	return "Ctrl+" + key
+}
+
+// followTheme picks the palette the setting asks for, or the system's, as
+// the frame starts: before SetTheme, the context has the system's theme.
+func (a *App) followTheme(c *ui.Context) {
+	want := isDarkColor(c.Theme().Background)
+	switch a.state.Theme {
+	case "dark":
+		want = true
+	case "light":
+		want = false
+	}
+	if want == dark && a.theme != nil {
+		return
+	}
+	usePalette(want)
+	a.theme = makeTheme()
+	for _, l := range a.live {
+		l.Term.SetTheme(terminalTheme(), nil)
+	}
 }

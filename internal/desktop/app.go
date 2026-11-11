@@ -141,7 +141,7 @@ type App struct {
 	confirmAction        func()
 	message              string
 	messageUntil         time.Time
-	fontDraft            string
+	settings             settingsForm
 }
 
 func newApp(store *workspace.Store, state workspace.State) *App {

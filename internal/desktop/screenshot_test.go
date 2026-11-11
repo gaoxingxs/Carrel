@@ -36,7 +36,13 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	a.setStatus(first, a.live[first], agentStatus{State: "working"})
 	a.setStatus(second, a.live[second], agentStatus{State: "done", Seen: true})
 	a.setStatus(third, a.live[third], agentStatus{State: "blocked", Kind: "permission", Msg: "允许写入 src/fonts_darwin.go？"})
+	a.state.Theme = os.Getenv("AGENTDESK_SCREENSHOT_THEME")
+	t.Cleanup(func() { usePalette(true) })
 	tt := ui.NewTester(a.view, 1440, 860)
+	if os.Getenv("AGENTDESK_SCREENSHOT_SETTINGS") != "" {
+		a.openSettings()
+	}
+	tt.Frame()
 	tt.Frame()
 	f, err := os.Create(out)
 	if err != nil {

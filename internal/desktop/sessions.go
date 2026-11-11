@@ -73,7 +73,11 @@ func (a *App) newSessionForm() {
 		a.editProject("")
 		return
 	}
-	a.sessionForm = sessionForm{Open: true, Agent: "Claude Code"}
+	agent := a.state.LastAgent
+	if !slices.Contains(agentNames, agent) {
+		agent = "Claude Code"
+	}
+	a.sessionForm = sessionForm{Open: true, Agent: agent}
 }
 
 func (a *App) createSession() {
@@ -98,6 +102,7 @@ func (a *App) createSession() {
 	}
 	a.terminals = append(a.terminals, s)
 	a.state.ActiveSession = s.ID
+	a.state.LastAgent = f.Agent
 	a.releaseHistories()
 	a.sessionForm.Open = false
 	a.preview = nil
@@ -120,6 +125,9 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 	}
 	if info, err := os.Stat(p.Root); err != nil || !info.IsDir() {
 		return errors.New("项目主目录已不存在，请修改项目目录")
+	}
+	if len(s.Command) == 0 {
+		s.Command = slices.Clone(a.state.Shell)
 	}
 	id := s.ID
 	live := &liveSession{Running: true, Created: time.Now()}
@@ -146,13 +154,8 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 
 // newTerminal makes a view of live: its program (Command) or core stream (Conn).
 func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (*terminal.Terminal, error) {
-	theme := terminal.DarkTheme()
-	theme.Background = bgCenter
-	theme.Foreground = fg
-	theme.Cursor = accent
-	theme.Selection = selected
 	opts.Font = terminal.Font{Family: terminalFont, Size: a.state.FontSize}
-	opts.Theme = theme
+	opts.Theme = terminalTheme()
 	opts.Scrollback = 2 << 20
 	opts.ImageLimit = 8 << 20
 	opts.Padding = terminal.Padding{X: 20, Y: 14}
@@ -377,10 +380,7 @@ func (a *App) restoreSnapshot(id string, b []byte) {
 	if s == nil {
 		return
 	}
-	theme := terminal.DarkTheme()
-	theme.Background = bgCenter
-	theme.Foreground = fg
-	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: theme, Font: terminal.Font{Family: terminalFont, Size: a.state.FontSize}, Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true})
+	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), Font: terminal.Font{Family: terminalFont, Size: a.state.FontSize}, Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true})
 	if err != nil {
 		a.notify(err.Error())
 		return

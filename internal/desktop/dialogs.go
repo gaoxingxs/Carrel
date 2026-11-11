@@ -1,10 +1,8 @@
 package desktop
 
 import (
-	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -91,28 +89,7 @@ func (a *App) dialogs(c *ui.Context) {
 			})
 		})
 	})
-	modal(c, "settings-dialog", &a.settingsOpen, 460, func() {
-		ui.Text(c, "设置").FontSize(20).Bold()
-		field(c, "终端字号", func() { ui.TextInput(c.Key("font-size"), &a.fontDraft).Label("终端字号").Height(36) })
-		ui.Text(c, a.backendName()).TextColor(muted).FontSize(11)
-		ui.Text(c, a.store.Dir).TextColor(muted).FontSize(11).Selectable()
-		ui.Row(c).Gap(10).Justify(ui.End).Children(func() {
-			button(c, "cancel", "取消").OnClick(func() { a.settingsOpen = false })
-			ui.PrimaryButton(c.Key("save-settings"), "保存设置").OnClick(func() {
-				n, err := strconv.ParseFloat(a.fontDraft, 32)
-				if err != nil || n < 10 || n > 24 {
-					a.notify("字号范围为 10–24")
-					return
-				}
-				a.state.FontSize = float32(n)
-				for _, l := range a.live {
-					l.Term.SetFont(terminal.Font{Family: terminalFont, Size: float32(n)})
-				}
-				a.save()
-				a.settingsOpen = false
-			})
-		})
-	})
+	a.settingsDialog(c)
 	modal(c, "confirm-dialog", &a.confirmOpen, 450, func() {
 		ui.Text(c, "确认操作").FontSize(19).Bold()
 		ui.Text(c, a.confirmText).FontSize(13)

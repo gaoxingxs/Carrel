@@ -53,6 +53,14 @@ type State struct {
 	SidebarWidth  float32   `json:"sidebarWidth"`
 	CenterPercent float32   `json:"centerPercent"`
 	FontSize      float32   `json:"fontSize"`
+	// Theme is "dark", "light", or "" to follow the system.
+	Theme string `json:"theme,omitempty"`
+	// Shell is the program new terminals run; empty is the system's shell.
+	Shell []string `json:"shell,omitempty"`
+	// Quiet turns off desktop notifications for agents.
+	Quiet bool `json:"quiet,omitempty"`
+	// LastAgent is the agent last started from the dialog, offered first.
+	LastAgent string `json:"lastAgent,omitempty"`
 }
 
 func DefaultState() State {

@@ -213,7 +213,7 @@ func (a *App) alert(id string, l *liveSession) {
 	if title == "" {
 		title = "终端"
 	}
-	if a.alertFn != nil {
+	if a.alertFn != nil && !a.state.Quiet {
 		a.alertFn(id, title, l.Status.describe())
 	}
 }
