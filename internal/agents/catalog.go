@@ -30,6 +30,8 @@ type Record struct {
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 	Path    string    `json:"path"`
+	// TitleRank is how the title was found, so a better one replaces it.
+	TitleRank int `json:"titleRank,omitempty"`
 }
 
 func (r Record) Key() string {
@@ -74,10 +76,15 @@ func (r Roots) all() []string {
 	return roots
 }
 
+// cacheVersion changes as what a record holds does: older entries are
+// parsed again.
+const cacheVersion = 2
+
 type cached struct {
 	Size     int64
 	Modified int64
 	Record   Record
+	V        int
 }
 type Catalog struct {
 	Roots     Roots
@@ -102,6 +109,11 @@ func New(roots Roots, cachePath string) *Catalog {
 		_ = json.Unmarshal(b, &c.cache)
 		if c.cache == nil {
 			c.cache = map[string]cached{}
+		}
+		for path, v := range c.cache {
+			if v.V != cacheVersion {
+				delete(c.cache, path)
+			}
 		}
 	}
 	return c
@@ -213,7 +225,7 @@ func (c *Catalog) read(path, agent string) {
 			return
 		}
 		r := update(old.Record, info.ModTime(), added[:n])
-		c.cache[path] = cached{info.Size() - int64(len(added)-n), info.ModTime().UnixNano(), r}
+		c.cache[path] = cached{info.Size() - int64(len(added)-n), info.ModTime().UnixNano(), r, cacheVersion}
 		return
 	}
 	head, err := io.ReadAll(io.LimitReader(f, metadataWindow))
@@ -245,7 +257,7 @@ func (c *Catalog) read(path, agent string) {
 		}
 		end -= int64(len(last) - (bytes.LastIndexByte(last, '\n') + 1))
 	}
-	c.cache[path] = cached{end, info.ModTime().UnixNano(), r}
+	c.cache[path] = cached{end, info.ModTime().UnixNano(), r, cacheVersion}
 }
 func (c *Catalog) readTitles() {
 	f, err := os.Open(filepath.Join(c.Roots.Codex, "session_index.jsonl"))

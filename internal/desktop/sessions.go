@@ -14,10 +14,11 @@ import (
 
 	"agentdesk/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
-var agentNames = []string{"Shell", "Claude Code", "Codex", "Pi", "Gemini CLI", "OpenCode", "自定义"}
+var agentNames = []string{"Shell", "Claude Code", "Codex", "Pi", "Gemini CLI", "OpenCode", agentCustom}
 
 func commandFor(agent, program, args string, p workspace.Project) ([]string, error) {
 	var cmd []string
@@ -45,7 +46,7 @@ func commandFor(agent, program, args string, p workspace.Project) ([]string, err
 		cmd = []string{"pi"}
 	default:
 		if strings.TrimSpace(program) == "" {
-			return nil, errors.New("请输入可执行文件路径")
+			return nil, errors.New(T("Enter the program's name or path"))
 		}
 		cmd = []string{strings.TrimSpace(program)}
 	}
@@ -56,7 +57,7 @@ func commandFor(agent, program, args string, p workspace.Project) ([]string, err
 	}
 	path, err := exec.LookPath(cmd[0])
 	if err != nil {
-		return nil, errors.New("未找到 " + cmd[0] + "，请先安装 CLI 并加入 PATH，或使用自定义路径")
+		return nil, errors.New(Tf("%s not found. Install the CLI and put it on PATH, or give its full path.", cmd[0]))
 	}
 	cmd[0] = path
 	if runtime.GOOS == "windows" && (strings.EqualFold(filepath.Ext(path), ".cmd") || strings.EqualFold(filepath.Ext(path), ".bat") || strings.EqualFold(filepath.Ext(path), ".ps1")) {
@@ -79,37 +80,45 @@ func (a *App) newSessionForm() {
 	if !slices.Contains(agentNames, agent) {
 		agent = "Claude Code"
 	}
-	a.sessionForm = sessionForm{Open: true, Agent: agent}
+	a.sessionForm = sessionForm{Open: true, Agent: agentLabel(agent)}
 }
 
 func (a *App) createSession() {
+	f := a.sessionForm
+	if err := a.startAgent(agentID(f.Agent), f.Name, f.Program, f.Args); err != nil {
+		a.sessionForm.Error = err.Error()
+		return
+	}
+	a.sessionForm.Open = false
+}
+
+// startAgent starts an agent in a new terminal of the project in front.
+func (a *App) startAgent(agent, name, program, args string) error {
 	p := a.state.Project(a.state.ActiveProject)
 	if p == nil {
-		return
+		return nil
 	}
-	f := a.sessionForm
-	command, err := commandFor(f.Agent, f.Program, f.Args, *p)
+	command, err := commandFor(agent, program, args, *p)
 	if err != nil {
-		a.sessionForm.Error = err.Error()
-		return
+		return err
 	}
-	name := strings.TrimSpace(f.Name)
+	name = strings.TrimSpace(name)
 	if name == "" {
-		name = f.Agent + " · " + time.Now().Format("15:04")
+		name = agentLabel(agent) + " · " + time.Now().Format("15:04")
 	}
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Name: name, Agent: f.Agent, Command: command, Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Name: name, Agent: agent, Command: command, Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
 	if err = a.launch(s, *p); err != nil {
-		a.sessionForm.Error = err.Error()
-		return
+		return err
 	}
 	a.terminals = append(a.terminals, s)
 	a.state.ActiveSession = s.ID
-	a.state.LastAgent = f.Agent
+	a.state.LastAgent = agent
 	a.releaseHistories()
-	a.sessionForm.Open = false
 	a.preview = nil
+	a.previewRequest++
 	a.save()
 	a.syncProcessTargets()
+	return nil
 }
 
 func (a *App) launch(s workspace.Session, p workspace.Project) error {
@@ -122,11 +131,11 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 			}
 		}
 		if count >= 16 {
-			return errors.New("已有 16 个运行中的会话，请先停止一个")
+			return errors.New(T("16 sessions are running. Stop one first."))
 		}
 	}
 	if info, err := os.Stat(p.Root); err != nil || !info.IsDir() {
-		return errors.New("项目主目录已不存在，请修改项目目录")
+		return errors.New(T("The project's main folder is gone. Edit its folders."))
 	}
 	if len(s.Command) == 0 {
 		s.Command = slices.Clone(a.state.Shell)
@@ -140,11 +149,11 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 	if a.state.Session(id) != nil {
 		live.SessionID = id
 	}
-	if a.core != nil {
+	if a.core != nil && !a.state.LocalTerminals {
 		return a.runCore(id, live, s, p, dir)
 	}
 	live.shellNames = shellNames(s.Command)
-	t, err := a.newTerminal(id, live, terminal.Options{Command: s.Command, Dir: dir, Env: []string{"AGENTDESK_PROJECT_ROOT=" + p.Root, "AGENTDESK_EXTRA_DIRS=" + strings.Join(p.Extra, string(os.PathListSeparator))}})
+	t, err := a.newTerminal(id, live, terminal.Options{Command: s.Command, Dir: dir, Env: []string{"COLORFGBG=" + colorFgBg(), "AGENTDESK_PROJECT_ROOT=" + p.Root, "AGENTDESK_EXTRA_DIRS=" + strings.Join(p.Extra, string(os.PathListSeparator))}})
 	if err != nil {
 		return err
 	}
@@ -156,7 +165,7 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 
 // newTerminal makes a view of live: its program (Command) or core stream (Conn).
 func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (*terminal.Terminal, error) {
-	opts.Font = terminal.Font{Family: a.monoFont(), Size: a.state.FontSize}
+	opts.Font = a.terminalFont()
 	opts.Theme = terminalTheme()
 	opts.MinimumContrast = minContrast()
 	opts.Scrollback = 2 << 20
@@ -198,6 +207,15 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 		}
 		ring(body)
 	}
+	opts.OnTitle = func(title string) {
+		a.post(func() {
+			if a.live[id] == live && live.gen == gen {
+				live.title = title
+				a.nameFromTitle(live)
+			}
+		})
+	}
+	opts.OnPaste = func(d transfer.Data) bool { return a.pasteFiles(live, d) }
 	opts.OnKey = func(_ ui.Modifiers, _ ui.Key) bool {
 		live.lastInput = time.Now()
 		return false
@@ -289,7 +307,7 @@ func (a *App) restartSession(id string) {
 	}
 	if l := a.live[id]; l != nil {
 		if l.Running {
-			a.notify("请先停止当前进程")
+			a.notify(T("Stop the running process first"))
 			return
 		}
 		_ = l.Term.Close()
@@ -310,9 +328,9 @@ func (a *App) restartSession(id string) {
 
 func resumeLabel(s workspace.Session) string {
 	if s.ExternalID != "" {
-		return "恢复会话"
+		return T("Resume")
 	}
-	return "重新启动"
+	return T("Restart")
 }
 func (a *App) closeSession(id string) {
 	if tid, l := a.sessionTerminal(id); l != nil && l.Running {
@@ -383,7 +401,7 @@ func (a *App) restoreSnapshot(id string, b []byte) {
 	if s == nil {
 		return
 	}
-	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), MinimumContrast: minContrast(), Font: terminal.Font{Family: a.monoFont(), Size: a.state.FontSize}, Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true})
+	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), MinimumContrast: minContrast(), Font: a.terminalFont(), Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true})
 	if err != nil {
 		a.notify(err.Error())
 		return
@@ -391,4 +409,50 @@ func (a *App) restoreSnapshot(id string, b []byte) {
 	t.Resize(max(80, s.Cols), max(24, s.Rows))
 	t.Feed(b)
 	a.live[id] = &liveSession{Term: t, History: true}
+}
+
+// askRemoveSession takes a session off the list once the person agrees;
+// a running one is stopped.
+func (a *App) askRemoveSession(id string) {
+	text := T("Remove this session from the list? Its agent keeps its own transcript.")
+	if _, l := a.sessionTerminal(id); l != nil && l.Running {
+		text = T("Stop this session and remove it from the list? Its agent keeps its own transcript.")
+	}
+	a.ask(text, func() { a.removeSession(id) })
+}
+
+// removeSession takes a session off the list: its terminal ends and its
+// snapshot is deleted. An agent's conversation stays away until the agent
+// writes to it again, as when it is resumed elsewhere.
+func (a *App) removeSession(id string) {
+	s := a.state.Session(id)
+	if s == nil {
+		return
+	}
+	if tid, l := a.sessionTerminal(id); l != nil && l.Running && tid != id {
+		a.closeTerminal(tid)
+	}
+	if l := a.live[id]; l != nil {
+		_ = l.Term.Close()
+		delete(a.live, id)
+	}
+	if s.ExternalID != "" {
+		if a.state.Removed == nil {
+			a.state.Removed = map[string]time.Time{}
+		}
+		a.state.Removed[id] = s.Updated
+	}
+	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(x workspace.Session) bool { return x.ID == id })
+	a.forget(id)
+	if a.state.ActiveSession == id {
+		a.state.ActiveSession = ""
+		for _, t := range a.terminals {
+			if t.ProjectID == a.state.ActiveProject {
+				a.state.ActiveSession = t.ID
+				break
+			}
+		}
+	}
+	a.updateBadge()
+	a.save()
 }

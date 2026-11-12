@@ -43,6 +43,12 @@ func (a *App) mergeCatalog() {
 		}
 		id := r.Key()
 		s := a.state.Session(id)
+		if at, removed := a.state.Removed[id]; removed && s == nil {
+			if !r.Updated.After(at) {
+				continue
+			}
+			delete(a.state.Removed, id)
+		}
 		if s == nil {
 			a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: id, ProjectID: projectID, Agent: r.Agent, ExternalID: r.ID, Cwd: r.Cwd, Origin: "catalog", SourcePath: r.Path, Name: r.Title, Created: r.Created, Updated: r.Updated})
 			changed = true
@@ -85,6 +91,12 @@ func (a *App) dropVanished() bool {
 	known := map[string]bool{}
 	for _, r := range a.catalogRecords {
 		known[r.Key()] = true
+	}
+	// A conversation removed from the list and since deleted is forgotten.
+	for id := range a.state.Removed {
+		if !known[id] {
+			delete(a.state.Removed, id)
+		}
 	}
 	var gone []string
 	for _, s := range a.state.Sessions {
@@ -375,6 +387,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 	a.state.Sessions = append(a.state.Sessions, s)
 	l.SessionID = s.ID
 	a.applyBaseline(l)
+	a.nameFromTitle(l)
 	a.save()
 	select {
 	case a.catalogRefresh <- struct{}{}:
@@ -454,7 +467,7 @@ func (a *App) createTerminal() {
 		a.editProject("")
 		return
 	}
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: "终端", Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: T("Terminal"), Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
 	if err := a.launch(s, *p); err != nil {
 		a.notify(err.Error())
 		return
@@ -499,4 +512,18 @@ func (a *App) closeTerminal(id string) {
 	a.syncProcessTargets()
 	a.updateBadge()
 	a.save()
+}
+
+// nameFromTitle names the conversation of a terminal, found running but not
+// yet in its agent's transcripts, after the title the agent gave the
+// terminal. The transcript's title replaces it once found.
+func (a *App) nameFromTitle(l *liveSession) {
+	s := a.state.Session(l.SessionID)
+	if s == nil || s.Origin != "detected" || s.ExternalID != "" || s.CustomName {
+		return
+	}
+	if name := titleName(l.title, s.Agent); name != "" && name != s.Name {
+		s.Name = name
+		a.save()
+	}
 }

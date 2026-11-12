@@ -221,3 +221,53 @@ func TestCatalogReadsPi(t *testing.T) {
 		t.Fatalf("name not read: %+v", items)
 	}
 }
+
+func TestClaudeTitlesByRank(t *testing.T) {
+	root := t.TempDir()
+	cwd := filepath.Join(root, "project")
+	roots := Roots{Codex: filepath.Join(root, "codex"), Claude: filepath.Join(root, "claude")}
+	user, _ := json.Marshal(map[string]any{"sessionId": "c1", "cwd": cwd, "type": "user", "timestamp": "2026-11-12T00:00:00Z", "message": map[string]any{"content": "帮我看看这个报错"}})
+	path := filepath.Join(roots.Claude, "projects", "project", "c1.jsonl")
+	writeFixture(t, path, string(user)+"\n")
+	c := New(roots, filepath.Join(root, "cache.json"))
+	title := func() string {
+		t.Helper()
+		items, err := c.Scan(context.Background())
+		if err != nil || len(items) != 1 {
+			t.Fatalf("catalog: %+v %v", items, err)
+		}
+		return items[0].Title
+	}
+	appendLine := func(line string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString(line + "\n")
+		f.Close()
+	}
+	if got := title(); got != "帮我看看这个报错" {
+		t.Fatalf("first message: %q", got)
+	}
+	appendLine(`{"type":"ai-title","aiTitle":"排查报错","sessionId":"c1"}`)
+	appendLine(string(user))
+	if got := title(); got != "排查报错" {
+		t.Fatalf("agent's title: %q", got)
+	}
+	appendLine(`{"type":"ai-title","aiTitle":"修复构建报错","sessionId":"c1"}`)
+	if got := title(); got != "修复构建报错" {
+		t.Fatalf("agent's later title: %q", got)
+	}
+	appendLine(`{"type":"custom-title","customTitle":"我的名字","sessionId":"c1"}`)
+	appendLine(`{"type":"ai-title","aiTitle":"又一个标题","sessionId":"c1"}`)
+	if got := title(); got != "我的名字" {
+		t.Fatalf("the person's title lost: %q", got)
+	}
+	// An older cache is parsed again.
+	b, _ := os.ReadFile(filepath.Join(root, "cache.json"))
+	os.WriteFile(filepath.Join(root, "cache.json"), []byte(strings.ReplaceAll(string(b), `"V":2`, `"V":1`)), 0600)
+	if c = New(roots, filepath.Join(root, "cache.json")); len(c.cache) != 0 {
+		t.Fatal("old cache kept")
+	}
+}

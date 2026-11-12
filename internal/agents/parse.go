@@ -8,6 +8,14 @@ import (
 	"unicode"
 )
 
+// How a title was found, worst first: a better one replaces it.
+const (
+	titleFirst   = 1 + iota // the first message
+	titleSummary            // a summary of the conversation
+	titleAI                 // the title the agent gave it
+	titleSet                // the title the person gave it (/rename, /name)
+)
+
 func compact(s string) string {
 	r := []rune(strings.Join(strings.FieldsFunc(s, unicode.IsSpace), " "))
 	if len(r) > 90 {
@@ -25,6 +33,13 @@ func parse(agent, path string, head, tail []byte, modified time.Time) Record {
 func update(r Record, modified time.Time, chunks ...[]byte) Record {
 	agent := r.Agent
 	r.Updated = modified
+	// name takes a title unless a better one was found: the first message
+	// once, then the latest of each better kind.
+	name := func(rank int, text string) {
+		if text = compact(text); text != "" && (rank > r.TitleRank || rank == r.TitleRank && rank > titleFirst) {
+			r.Title, r.TitleRank = text, rank
+		}
+	}
 	for _, data := range chunks {
 		for _, line := range bytes.Split(data, []byte{'\n'}) {
 			var obj struct {
@@ -38,6 +53,7 @@ func update(r Record, modified time.Time, chunks ...[]byte) Record {
 				IsMeta      bool      `json:"isMeta"`
 				Summary     string    `json:"summary"`
 				CustomTitle string    `json:"customTitle"`
+				AITitle     string    `json:"aiTitle"`
 				Payload     struct {
 					ID        string          `json:"id"`
 					Cwd       string          `json:"cwd"`
@@ -60,12 +76,10 @@ func update(r Record, modified time.Time, chunks ...[]byte) Record {
 				case "session":
 					r.ID, r.Cwd, r.Created = obj.ID, obj.Cwd, obj.Timestamp
 				case "session_info":
-					if obj.Name != "" {
-						r.Title = compact(obj.Name)
-					}
+					name(titleSet, obj.Name)
 				case "message":
-					if r.Title == "" && obj.Message.Role == "user" {
-						r.Title = messageText(obj.Message.Content)
+					if obj.Message.Role == "user" {
+						name(titleFirst, messageText(obj.Message.Content))
 					}
 				}
 			} else if agent == "Codex" {
@@ -77,8 +91,8 @@ func update(r Record, modified time.Time, chunks ...[]byte) Record {
 					r.Cwd = obj.Payload.Cwd
 					r.Created = obj.Payload.Timestamp
 				}
-				if r.Title == "" && obj.Type == "event_msg" && obj.Payload.Type == "user_message" {
-					r.Title = compact(obj.Payload.Message)
+				if obj.Type == "event_msg" && obj.Payload.Type == "user_message" {
+					name(titleFirst, obj.Payload.Message)
 				}
 			} else {
 				if obj.IsSidechain {
@@ -93,12 +107,15 @@ func update(r Record, modified time.Time, chunks ...[]byte) Record {
 				if r.Created.IsZero() && !obj.Timestamp.IsZero() {
 					r.Created = obj.Timestamp
 				}
-				if obj.CustomTitle != "" {
-					r.Title = compact(obj.CustomTitle)
-				} else if obj.Summary != "" && r.Title == "" {
-					r.Title = compact(obj.Summary)
-				} else if obj.Type == "user" && !obj.IsMeta && r.Title == "" {
-					r.Title = messageText(obj.Message.Content)
+				switch {
+				case obj.CustomTitle != "":
+					name(titleSet, obj.CustomTitle)
+				case obj.AITitle != "":
+					name(titleAI, obj.AITitle)
+				case obj.Summary != "":
+					name(titleSummary, obj.Summary)
+				case obj.Type == "user" && !obj.IsMeta:
+					name(titleFirst, messageText(obj.Message.Content))
 				}
 			}
 		}
