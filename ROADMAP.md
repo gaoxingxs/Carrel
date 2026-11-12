@@ -28,6 +28,7 @@ Measured 2026-11-11 on the development machine: redraw with 1000 sessions 0.51�
 - [x] Typing no longer reorders the session list
 - [x] Platform fonts, shortcuts and path comparison for macOS; cross-vetted for macOS
 - [x] Ctrl+C reaches local terminals
+- [x] No shell outlives the window: AgentDesk runs in a Windows job that ends its local terminals' programs when it exits, also when killed. MyGo only hangs up a closed terminal, and kills a program that ignores it 2 s later from this process: one quitting sooner, or closing a terminal still starting, left PowerShell running (53 found here, all from test runs). The core server, and the editors and file manager opened from the title bar, leave the job. Tests remove the core terminals they make
 - [x] Sidebar redraw without per-session allocations
 - [ ] CI green on Windows and macOS (workflow written, not yet run)
 - [x] Memory profiled: the working set budget replaced by what the app controls
@@ -43,6 +44,8 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 - [x] Review an agent's changes from its session
 - [x] Several agents side by side
 - [x] Pi sessions indexed and resumed (`~/.pi/agent/sessions`, `PI_CODING_AGENT_DIR`), as Codex and Claude Code
+- [x] Session names follow the agent: the title set with /rename or /name, else Claude Code's own title (ai-title), else a summary, else the first message; a name given in AgentDesk stays
+- [x] Each project lists its five latest sessions, those running and the one in front; "show more" lists the rest, a search all matches
 - [x] Files and changes open editable: a code editor, and a side-by-side diff whose new side is the file; Ctrl+S saves, asks before overwriting what an agent wrote since, and keeps unsaved edits across navigation. A change opens with one Git process instead of two in sequence (≈260 → ≈135 ms here)
 
 ## 3. Polish, UX and interaction
@@ -53,9 +56,27 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 - [x] Light and dark themes
 - [x] Palette after Tern: blue-black ground, terminal one tile lighter, white hairlines, one cyan accent
 - [x] Interface and terminal fonts chosen in Settings; Segoe UI Variable by default on Windows, YaHei UI behind it for Chinese
+- [x] Open the project in File Explorer, VS Code, Cursor, Windsurf or Windows Terminal from the title bar; which and in what order is set in Settings
+- [x] An image pasted into a terminal is saved as a PNG and its path pasted, as agent CLIs attach it; copied files paste as paths
 - [x] Every empty, loading and error state designed
 - [x] Visual pass: two rows of chrome, command search in the title bar, tabs with the actions of the one in front, a ring on a pane whose agent waits (as cmux), neutral layered palette
-- [x] Motion: hovers fade, the tab and panel marks slide, tabs grow in and collapse out, dialogs and the palette rise in, the center crossfades to a preview. Nothing loops: an agent at work shows a still halo, so the window draws no frames at rest. Measured 2026-11-12: redraw with 1000 sessions unchanged (0.44–0.56 ms); working set +3 MB (97 → 100 MB), Go runtime unchanged
+- [x] Motion: hovers fade, the tab and panel marks slide, tabs grow in and collapse out, dialogs and the palette rise in, the center crossfades to a preview. At rest nothing moves, so the window draws no frames; only an agent's mark moves while it works or waits (see below). Measured 2026-11-12: redraw with 1000 sessions unchanged (0.44–0.56 ms); working set +3 MB (97 → 100 MB), Go runtime unchanged
+- [x] Second visual pass, after herdr: the panels are cards on a ground, the dividers unseen until hovered; the tabs (terminals and files) moved into the title bar, the command search behind an icon; sessions take one line; the file panel switches by icons and ends in a branch line (branch, ↑↓, changed files), which replaced the status bar; messages show as toasts
+- [x] Files open in tabs or over the window, as Settings says; auto save as typing pauses (a file an agent wrote meanwhile waits for the person); word wrap. A diff page leaves without crossfading: MyGo 0.8.3 repaints its fading copy with a divider that reads an expired element, and panics
+- [x] Faster at rest and under an agent, measured 2026-11-12: redraw with 1000 sessions 0.25 ms, 133 allocations (was 0.47–0.52 ms, 233); the session order is checked, not re-sorted, each frame; the commit graph (`git log --topo-order`, slow on large repositories) is read only while it shows, not on each refresh, which the watcher runs every 2 s under an agent; the window opens on the ground of its theme
+- [x] Third pass: cards closer (5 DIPs apart, 6 from the window's edge) with translucent edges, the dividers unseen also while dragged; projects reorder by dragging their headers; a folded project shows its agents at work, and plainly those waiting on the person, whose sessions are also tinted; the agents' own marks (Claude, OpenAI, Gemini, OpenCode, Pi); an agent's mark is drawn centered and moves: an arc turns while it works, a halo swells while it waits. The marks paint themselves again in steps, about 15 a second, without building the view, and only while shown: about 0.4 ms of CPU a second in the headless renderer with one agent at work, none at rest; redraw with 1000 sessions 0.25 ms, 138 allocations
+- [x] Changes by folder or as a list, remembered, for the working tree, an agent's session and a commit; the working tree / session switch restyled as a segmented control; a commit in the graph opens its message, author and files, each to a read-only diff from its first parent
+- [x] The open-with arrow opens its menu on a click (it opened only on a right-click)
+- [x] Terminals are no agent's children: AgentDesk drops the variables an agent passes to its programs (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, …), and clears them in core terminals, whose server may have been started from an agent's session. Claude Code keeps no transcript of a child session, so its conversations had no title and could not be resumed. Until a transcript is found, a conversation takes its name from the title the agent gives the terminal. A core terminal started before this keeps the marks in its shell until it is closed
+- [x] English and Simplified Chinese, chosen in Settings; English by default. The text is written in English and `internal/i18n` holds the Chinese; a test finds every text translated by a literal and checks the catalog has it
+- [x] Sessions removed from the list (their terminal ends, their snapshot goes); a conversation stays away until its agent writes to it again
+- [x] Changes and Graph in a folder that is no repository show the repositories right under it, one level down, to choose from
+- [x] The file panel unfolds the main folder only at first; extra folders stay folded until opened
+- [x] Split with one terminal opens a new one beside it; the split button shows whenever a terminal is in front
+- [x] The first screen's agents start in the project at a click
+- [x] Agents see the theme: they ask the terminal its background (OSC 11) to choose light or dark colors. herdr-core answered with its own dark one (#282c34), so a light window got dark diffs and blocks; it is now told the theme's colors as a terminal starts and as AgentDesk attaches, again when the theme changes. A local terminal's query is lost in MyGo's ConPTY (its VT answers it, measured through a Conn), so terminals also get COLORFGBG, which Pi and others read instead
+- [x] Letter spacing in Settings (80–130% of the font's advance; glyphs keep their size)
+- [x] herdr-core in Settings: where new terminals run (herdr-core or this app), the server's version, terminals and uptime, its place; update, restart (asked first: it ends the programs in all its terminals), show in folder; when missing, the install command for this system and a one-click install
 
 ## 4. Release
 
