@@ -1,36 +1,15 @@
 package desktop
 
 import (
-	"fmt"
+	"path/filepath"
+	"slices"
 
-	"agentdesk/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
-// terminalTabBar is the project's terminals as tabs, and what can be done
-// with the one in front, in one strip.
-func (a *App) terminalTabBar(c *ui.Context, s *workspace.Session) {
-	ui.Row(c.Key("terminal-header")).Height(38).Shrink(0).Padding(0, 8, 0, 6).Gap(4).Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-		ui.ScrollHorizontal(c.Key("terminal-tabs")).Grow(1).MinWidth(0).Height(38).Children(func() {
-			ui.Row(c).Height(38).Gap(2).Children(func() { a.terminalTabs(c) })
-		})
-		if s != nil {
-			l := a.live[s.ID]
-			if l != nil && l.Running {
-				iconButton(c, "stop", "stop", "停止会话").OnClick(func() {
-					id := s.ID
-					a.ask("关闭当前终端并停止进程？", func() { a.closeTerminal(id) })
-				})
-			} else if a.state.Session(s.ID) != nil {
-				button(c, "restart", resumeLabel(*s)).Height(26).OnClick(func() { a.restartSession(s.ID) })
-			}
-		}
-		iconButton(c, "agent", "spark", "启动 Agent…").OnClick(a.newSessionForm)
-		iconButton(c, "new", "plus", "新建终端 · "+shortcut("T")).OnClick(a.createTerminal)
-	})
-}
-
-func (a *App) terminalTabs(c *ui.Context) {
+// tabs are the project's terminals, then the files it has open in tabs,
+// in the title bar.
+func (a *App) tabs(c *ui.Context) {
 	index := 0
 	beside, _ := a.besideTerminal()
 	for _, t := range a.terminals {
@@ -40,30 +19,33 @@ func (a *App) terminalTabs(c *ui.Context) {
 		index++
 		name := t.Name
 		if t.Agent == "Shell" {
-			name = fmt.Sprintf("终端 %d", index)
+			name = Tf("Terminal %d", index)
 		}
 		l := a.live[t.ID]
 		name = a.terminalTitle(t.ID, name)
 		front := a.state.ActiveSession == t.ID && a.preview == nil
-		tab := ui.Row(c.Key(t.ID)).Height(30).Padding(0, 4, 0, 10).Gap(4).Radius(7).Background(hover.Alpha(0))
-		if front {
-			tab.Background(bgRaised.Alpha(.7))
-		} else if tab.Hovered() {
-			tab.Background(hover)
-		}
-		tab.Transition(tabMotion).Children(func() {
-			e := ui.ButtonBase(c.Key("select")).Label("终端标签 " + name).Height(30).Gap(7).TextColor(muted)
+		tab := tabLook(c, t.ID, front, t.ID == beside)
+		tab.Children(func() {
+			tabMarks(c, front, t.ID == beside)
+			e := ui.ButtonBase(c.Key("select")).Label(Tf("Terminal tab %s", name)).Height(28).Gap(7).TextColor(muted)
 			if front {
 				e.TextColor(fg)
 			} else if t.ID == beside || tab.Hovered() {
 				e.TextColor(fg.Mix(muted, .3))
 			}
 			e.ContextMenu(func(m *ui.Menu) {
-				if m.Item("在右侧打开").Disabled(t.ID == a.state.ActiveSession || t.ID == beside).Chosen() {
+				if m.Item(T("Open on the right")).Disabled(t.ID == a.state.ActiveSession || t.ID == beside).Chosen() {
 					a.openBeside(t.ID)
 				}
-				if beside != "" && m.Item("关闭分屏").Chosen() {
+				if beside != "" && m.Item(T("Close split")).Chosen() {
 					a.splitID = ""
+				}
+				m.Separator()
+				if s := a.state.Session(t.ID); s != nil && m.Item(resumeLabel(*s)).Disabled(l != nil && l.Running).Chosen() {
+					a.restartSession(s.ID)
+				}
+				if m.Item(T("Stop process")).Disabled(l == nil || !l.Running).Chosen() {
+					a.ask(T("Stop this terminal's process?"), func() { a.closeTerminal(t.ID) })
 				}
 			})
 			e.Transition(fade).Children(func() {
@@ -77,9 +59,9 @@ func (a *App) terminalTabs(c *ui.Context) {
 			// The close button takes the place of the status dot under the pointer.
 			ui.Box(c.Key("end")).Size(20, 20).Center().Shrink(0).Children(func() {
 				if front || tab.Hovered() || l == nil {
-					iconButton(c, "close", "close", "关闭终端 "+name).Size(20, 20).OnClick(func() {
-						if l != nil && l.Detected.Name != "" {
-							a.ask("关闭终端并停止正在运行的 Agent？", func() { a.closeTerminal(t.ID) })
+					iconButton(c, "close", "close", Tf("Close terminal %s", name)).Size(20, 20).OnClick(func() {
+						if l != nil && l.Running && l.Detected.Name != "" {
+							a.ask(T("Close the terminal and stop the agent in it?"), func() { a.closeTerminal(t.ID) })
 						} else {
 							a.closeTerminal(t.ID)
 						}
@@ -88,12 +70,151 @@ func (a *App) terminalTabs(c *ui.Context) {
 					statusDot(c, l.Status, 6)
 				}
 			})
-			if front {
-				ui.Box(c.Key("mark")).Absolute().Left(10).Right(10).Bottom(-4).Height(2).Radius(1).Background(accent).
-					IgnoreInput(true).Transition(ui.ElementTransition{Animation: &slide, Match: tabMark{}})
-			} else if t.ID == beside {
-				ui.Box(c.Key("beside-mark")).Absolute().Left(10).Right(10).Bottom(-4).Height(2).Radius(1).Background(faint).IgnoreInput(true)
-			}
 		})
 	}
+	for _, p := range a.fileTabs {
+		if p.ProjectID != a.state.ActiveProject {
+			continue
+		}
+		front := a.preview == p
+		tab := tabLook(c, p, front, false)
+		tab.Children(func() {
+			tabMarks(c, front, false)
+			e := ui.ButtonBase(c.Key("select")).Label(Tf("File tab %s", p.Title)).Height(28).Gap(7).TextColor(muted)
+			if front {
+				e.TextColor(fg)
+			} else if tab.Hovered() {
+				e.TextColor(fg.Mix(muted, .3))
+			}
+			e.Transition(fade).Children(func() {
+				icon(c, "file").Size(14, 14).TextColor(fileColor(p.Doc.Path))
+				ui.Text(c, p.Title).FontSize(12).SingleLine().MaxWidth(200)
+			}).Tooltip(p.Doc.Path).OnClick(func() { a.preview = p })
+			ui.Box(c.Key("end")).Size(20, 20).Center().Shrink(0).Children(func() {
+				if front || tab.Hovered() || !p.Doc.dirty() {
+					iconButton(c, "close", "close", Tf("Close %s", p.Title)).Size(20, 20).OnClick(func() { a.closeFileTab(p) })
+				} else {
+					ui.Box(c).Size(7, 7).Radius(4).Background(muted).Tooltip(T("Unsaved"))
+				}
+			})
+		})
+	}
+}
+
+// tabLook is a tab's row, which grows in and collapses out.
+func tabLook(c *ui.Context, key any, front, beside bool) ui.Element {
+	tab := ui.Row(c.Key(key)).Height(28).Padding(0, 4, 0, 10).Gap(4).Radius(7).Background(fg.Alpha(0))
+	if !front && tab.Hovered() {
+		tab.Background(fg.Alpha(.05))
+	}
+	return tab.Transition(tabMotion)
+}
+
+// tabMarks: the tab in front lies on a card that slides from tab to tab;
+// the one beside it is underlined.
+func tabMarks(c *ui.Context, front, beside bool) {
+	if front {
+		ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(7).Background(bgCenter).Border(1, edge).
+			IgnoreInput(true).ZIndex(-1).Transition(ui.ElementTransition{Animation: &slide, Match: tabMark{}})
+	} else if beside {
+		ui.Box(c.Key("beside-mark")).Absolute().Left(10).Right(10).Bottom(1).Height(2).Radius(1).Background(faint).IgnoreInput(true)
+	}
+}
+
+// showDocument puts a file in front: in the popup, or in its tab, which
+// opening it again brings back.
+func (a *App) showDocument(p *preview) {
+	if a.state.FilePopup {
+		a.popup, a.popupOpen = p, true
+		return
+	}
+	p.ProjectID = a.state.ActiveProject
+	a.preview = p
+	for i, t := range a.fileTabs {
+		same := t.Doc == p.Doc || t.Doc.rev != "" && t.Doc.rev == p.Doc.rev && t.Doc.Path == p.Doc.Path
+		if t.ProjectID == p.ProjectID && same && t.Title == p.Title {
+			a.fileTabs[i] = p
+			return
+		}
+	}
+	a.fileTabs = append(a.fileTabs, p)
+}
+
+// closeFileTab closes a file's tab: its edits are saved first with auto
+// save, else dropping them is asked.
+func (a *App) closeFileTab(p *preview) {
+	d := p.Doc
+	if !d.dirty() || a.docShownElsewhere(d, p) {
+		a.dropFileTab(p)
+		return
+	}
+	if a.state.AutoSave && !d.stale && !d.state.ReadOnly {
+		a.saveDocument(d, false)
+		a.dropFileTab(p)
+		return
+	}
+	a.ask(Tf("Discard the unsaved changes to %s?", filepath.Base(d.Path)), func() {
+		delete(a.docs, d.Path)
+		for _, t := range slices.Clone(a.fileTabs) {
+			if t.Doc == d {
+				a.dropFileTab(t)
+			}
+		}
+	})
+}
+
+// docShownElsewhere: another tab or the popup shows d, which keeps its
+// edits.
+func (a *App) docShownElsewhere(d *document, p *preview) bool {
+	if a.popup != nil && a.popup.Doc == d {
+		return true
+	}
+	return slices.ContainsFunc(a.fileTabs, func(t *preview) bool { return t != p && t.Doc == d })
+}
+
+// dropFileTab removes a tab; when it was in front, the tab before it, or
+// the terminal, comes in front.
+func (a *App) dropFileTab(p *preview) {
+	i := slices.Index(a.fileTabs, p)
+	if i < 0 {
+		return
+	}
+	a.fileTabs = slices.Delete(a.fileTabs, i, i+1)
+	if a.preview != p {
+		return
+	}
+	a.preview = nil
+	a.previewRequest++
+	for j := min(i, len(a.fileTabs)) - 1; j >= 0; j-- {
+		if a.fileTabs[j].ProjectID == p.ProjectID {
+			a.preview = a.fileTabs[j]
+			return
+		}
+	}
+}
+
+// closePopup closes the file shown over the window: its edits are saved
+// first with auto save, else dropping them is asked.
+func (a *App) closePopup() {
+	p := a.popup
+	if p == nil {
+		return
+	}
+	d := p.Doc
+	if d.dirty() && !a.docInTab(d) {
+		if !a.state.AutoSave || d.stale || d.state.ReadOnly {
+			a.popupOpen = true
+			a.ask(Tf("Discard the unsaved changes to %s?", filepath.Base(d.Path)), func() {
+				delete(a.docs, d.Path)
+				a.popup, a.popupOpen = nil, false
+			})
+			return
+		}
+		a.saveDocument(d, false)
+	}
+	a.popup, a.popupOpen = nil, false
+}
+
+func (a *App) docInTab(d *document) bool {
+	return slices.ContainsFunc(a.fileTabs, func(t *preview) bool { return t.Doc == d })
 }

@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -61,7 +60,7 @@ func (a *App) shortcuts(c *ui.Context) {
 			k.fn()
 		}
 	}
-	if p := a.preview; p != nil && p.Doc != nil && c.Shortcut(ui.Cmd, ui.KeyS) {
+	if p := a.frontDocument(); p != nil && c.Shortcut(ui.Cmd, ui.KeyS) {
 		a.saveDocument(p.Doc, false)
 	}
 	for i, key := range digitKeys {
@@ -69,6 +68,45 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.tabAt(i)
 		}
 	}
+}
+
+// frontDocument is the file in front: in the popup, else in the center.
+func (a *App) frontDocument() *preview {
+	if a.popup != nil {
+		return a.popup
+	}
+	if a.preview != nil && a.preview.Doc != nil {
+		return a.preview
+	}
+	return nil
+}
+
+// tabRef is a tab: a terminal's, or a file's.
+type tabRef struct {
+	ID   string
+	File *preview
+}
+
+// allTabs are the project's tabs in the order the title bar shows them.
+func (a *App) allTabs() []tabRef {
+	var tabs []tabRef
+	for _, id := range a.projectTabs() {
+		tabs = append(tabs, tabRef{ID: id})
+	}
+	for _, p := range a.fileTabs {
+		if p.ProjectID == a.state.ActiveProject {
+			tabs = append(tabs, tabRef{File: p})
+		}
+	}
+	return tabs
+}
+
+func (a *App) selectRef(t tabRef) {
+	if t.File != nil {
+		a.preview = t.File
+		return
+	}
+	a.selectTab(t.ID)
 }
 
 func (a *App) projectTabs() []string {
@@ -82,35 +120,39 @@ func (a *App) projectTabs() []string {
 }
 
 func (a *App) cycleTab(step int) {
-	ids := a.projectTabs()
-	if len(ids) == 0 {
+	tabs := a.allTabs()
+	if len(tabs) == 0 {
 		return
 	}
 	i := 0
-	for j, id := range ids {
-		if id == a.state.ActiveSession {
+	for j, t := range tabs {
+		if t.File != nil && t.File == a.preview || t.File == nil && a.preview == nil && t.ID == a.state.ActiveSession {
 			i = j + step
 		}
 	}
-	a.selectTab(ids[(i%len(ids)+len(ids))%len(ids)])
+	a.selectRef(tabs[(i%len(tabs)+len(tabs))%len(tabs)])
 }
 
 func (a *App) tabAt(i int) {
-	if ids := a.projectTabs(); i < len(ids) {
-		a.selectTab(ids[i])
+	if tabs := a.allTabs(); i < len(tabs) {
+		a.selectRef(tabs[i])
 	}
 }
 
 // closeFrontTerminal closes the terminal in front, asking first when an
 // agent runs in it.
 func (a *App) closeFrontTerminal() {
+	if p := a.preview; p != nil && slices.Contains(a.fileTabs, p) {
+		a.closeFileTab(p)
+		return
+	}
 	id := a.state.ActiveSession
 	l := a.live[id]
 	if l == nil || !slices.Contains(a.projectTabs(), id) {
 		return
 	}
 	if l.Running && l.Detected.Name != "" {
-		a.ask(fmt.Sprintf("关闭终端并停止正在运行的 %s？", l.Detected.Name), func() { a.closeTerminal(id) })
+		a.ask(Tf("Close the terminal and stop %s?", l.Detected.Name), func() { a.closeTerminal(id) })
 		return
 	}
 	a.closeTerminal(id)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"agentdesk/internal/gitrepo"
 	"agentdesk/internal/workspace"
@@ -25,6 +26,11 @@ type document struct {
 	// whole texts.
 	checked  uint64
 	modified bool
+	// autoSaved is the version auto save last waited on.
+	autoSaved uint64
+	// rev is the commit a file is shown as, to read: not the file on disk;
+	// revPath its path in the repository.
+	rev, revPath string
 }
 
 func (d *document) dirty() bool {
@@ -100,7 +106,7 @@ func (a *App) openDocument(path, title string, old func(ctx context.Context) (st
 				before.SetLanguage(d.state.Buffer.Language())
 				p.Changes = &editor.DiffState{Old: before, New: d.state.Buffer, Editable: !d.file.Missing, HunkActions: !d.file.Missing}
 			}
-			a.preview = p
+			a.showDocument(p)
 		})
 	}()
 }
@@ -113,21 +119,56 @@ func (a *App) watchDocument(path string) {
 	}
 }
 
-// releaseDocuments forgets the documents neither shown nor edited, as the
-// center changes.
+// docsShown is what shows documents, which releaseDocuments looks at
+// again when it changes.
+type docsShown struct {
+	front, popup *preview
+	tabs         int
+}
+
+// releaseDocuments forgets the documents neither shown nor edited, as what
+// shows them changes.
 func (a *App) releaseDocuments() {
-	var shown *document
-	if a.preview != nil {
-		shown = a.preview.Doc
-	}
-	if shown == a.shownDoc {
+	now := docsShown{a.preview, a.popup, len(a.fileTabs)}
+	if now == a.shown {
 		return
 	}
-	a.shownDoc = shown
+	a.shown = now
 	for path, d := range a.docs {
-		if d != shown && !d.dirty() && !d.saving {
+		if !d.dirty() && !d.saving && !a.docShown(d) {
 			delete(a.docs, path)
 		}
+	}
+}
+
+// docShown: a tab, the popup or the center shows d.
+func (a *App) docShown(d *document) bool {
+	return a.preview != nil && a.preview.Doc == d || a.popup != nil && a.popup.Doc == d || a.docInTab(d)
+}
+
+// autoSaveDelay is how long typing pauses before auto save writes.
+const autoSaveDelay = time.Second
+
+// autoSave saves each document as typing pauses, with auto save on. It
+// skips one changed on disk under the edits, which then waits for the
+// person, as without auto save.
+func (a *App) autoSave() {
+	if !a.state.AutoSave {
+		return
+	}
+	for _, d := range a.docs {
+		v := d.state.Buffer.Version()
+		if v == d.autoSaved || d.saving || d.stale || d.state.ReadOnly || !d.dirty() {
+			continue
+		}
+		d.autoSaved = v
+		time.AfterFunc(autoSaveDelay, func() {
+			a.post(func() {
+				if a.state.AutoSave && a.docs[d.Path] == d && d.state.Buffer.Version() == v && !d.stale {
+					a.writeDocument(d, false, true)
+				}
+			})
+		})
 	}
 }
 
@@ -142,7 +183,11 @@ func (a *App) unsaved() int {
 	return n
 }
 
-func (a *App) saveDocument(d *document, force bool) {
+func (a *App) saveDocument(d *document, force bool) { a.writeDocument(d, force, false) }
+
+// writeDocument saves d, over what changed on disk with force. Auto save
+// does not ask over a change on disk: the edits wait, marked.
+func (a *App) writeDocument(d *document, force, auto bool) {
 	if d == nil || d.saving || d.state.ReadOnly {
 		return
 	}
@@ -153,8 +198,12 @@ func (a *App) saveDocument(d *document, force bool) {
 		f, err := workspace.WriteFile(d.Path, snap, since, force)
 		a.post(func() {
 			d.saving = false
+			if errors.Is(err, workspace.ErrChanged) && auto {
+				d.stale = true
+				return
+			}
 			if errors.Is(err, workspace.ErrChanged) {
-				a.ask(filepath.Base(d.Path)+" 已被其他程序修改。用你的版本覆盖？", func() { a.saveDocument(d, true) })
+				a.ask(Tf("%s was changed by another program. Overwrite it with yours?", filepath.Base(d.Path)), func() { a.saveDocument(d, true) })
 				return
 			}
 			if err != nil {
@@ -198,19 +247,8 @@ func (a *App) checkDocuments() {
 	}
 }
 
-// closePreview goes back to the terminal, asking first before dropping
-// unsaved edits.
+// closePreview goes back to the terminal from text shown to read.
 func (a *App) closePreview() {
-	if p := a.preview; p != nil && p.Doc != nil && p.Doc.dirty() {
-		d := p.Doc
-		a.ask("放弃 "+filepath.Base(d.Path)+" 未保存的修改？", func() {
-			delete(a.docs, d.Path)
-			if a.preview == p {
-				a.preview = nil
-			}
-		})
-		return
-	}
 	a.preview = nil
 	a.previewRequest++
 }
@@ -231,7 +269,7 @@ func (a *App) openDiff(ch gitrepo.Change) {
 				a.openDocument(path, name, nil)
 				return
 			}
-			a.openDocument(path, name+" · 变更", baseText(top, "HEAD", ch))
+			a.openDocument(path, name+" · "+T("Changes"), baseText(top, "HEAD", ch))
 		})
 	}()
 }
@@ -266,14 +304,22 @@ func (a *App) codeTheme() *editor.Theme {
 func (a *App) documentView(c *ui.Context, p *preview) {
 	d := p.Doc
 	font := ui.Font{Family: a.monoFont(), Size: max(12, a.state.FontSize-1)}
-	ui.Row(c).Height(36).Shrink(0).Padding(0, 8, 0, 16).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-		icon(c, "file").Size(14, 14).TextColor(fileColor(d.Path))
-		ui.Text(c, p.Title).FontSize(12).SingleLine().Shrink(1).Tooltip(d.Path)
+	popup := p == a.popup
+	ui.Row(c).Height(34).Shrink(0).Padding(0, 4, 0, 12).Gap(8).Children(func() {
+		if popup {
+			icon(c, "file").Size(14, 14).TextColor(fileColor(d.Path))
+			ui.Text(c, p.Title).FontSize(12).FontWeight(600).SingleLine().Shrink(0)
+		}
+		shown := a.shortPath(d.Path)
+		if d.revPath != "" {
+			shown = d.revPath
+		}
+		ui.Text(c, shown).Font(a.monoFont()).FontSize(11).TextColor(faint).SingleLine().Shrink(1).MinWidth(0).Tooltip(d.Path)
 		if d.dirty() {
-			ui.Box(c).Size(7, 7).Radius(4).Background(muted).Tooltip("未保存")
+			ui.Box(c).Size(7, 7).Radius(4).Background(muted).Shrink(0).Tooltip(T("Unsaved"))
 		}
 		if d.stale {
-			ui.Text(c, "磁盘上已更改").FontSize(11).TextColor(yellow)
+			ui.Text(c, T("Changed on disk")).FontSize(11).TextColor(yellow).Shrink(0)
 		}
 		ui.Box(c).Grow(1)
 		if p.Changes != nil {
@@ -281,7 +327,7 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 				ui.Textf(c, "+%d", added).FontSize(11).TextColor(green).Font(a.monoFont())
 				ui.Textf(c, "-%d", deleted).FontSize(11).TextColor(red).Font(a.monoFont())
 			}
-			iconButton(c, "diff-layout", "split", "并排 / 合并").OnClick(func() {
+			iconButton(c, "diff-layout", "split", T("Side by side or inline")).Size(26, 26).OnClick(func() {
 				if p.Changes.Layout == editor.DiffSplit {
 					p.Changes.Layout = editor.DiffUnified
 				} else {
@@ -289,18 +335,38 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 				}
 			})
 		}
-		if d.state.ReadOnly {
-			ui.Text(c, "已删除").FontSize(11).TextColor(faint)
-		} else if d.dirty() {
-			button(c, "save", "保存").Height(26).Tooltip(cmdShortcut("S")).OnClick(func() { a.saveDocument(d, false) })
+		if d.rev != "" {
+			ui.Text(c, d.rev).Font(a.monoFont()).FontSize(11).TextColor(accent).Tooltip(T("The commit's version, read-only"))
+		} else if d.state.ReadOnly {
+			ui.Text(c, T("Deleted")).FontSize(11).TextColor(faint)
+		} else if d.dirty() && (!a.state.AutoSave || d.stale) {
+			button(c, "save", T("Save")).Height(24).Tooltip(cmdShortcut("S")).OnClick(func() { a.saveDocument(d, false) })
 		}
-		iconButton(c, "preview-close", "close", "返回终端").OnClick(a.closePreview)
+		if popup {
+			iconButton(c, "popup-close", "close", Tf("Close %s", p.Title)).Size(26, 26).OnClick(a.closePopup)
+		}
 	})
 	if p.Changes != nil {
-		p.Changes.Font, p.Changes.Theme = font, a.codeTheme()
+		p.Changes.Font, p.Changes.Theme, p.Changes.Wrap = font, a.codeTheme(), a.state.WordWrap
 		editor.DiffView(c, p.Changes).Grow(1).FillWidth().MinHeight(0)
 		return
 	}
-	d.state.Font, d.state.Theme = font, a.codeTheme()
+	d.state.Font, d.state.Theme, d.state.SoftWrap = font, a.codeTheme(), a.state.WordWrap
 	editor.View(c, &d.state).Grow(1).FillWidth().MinHeight(0)
+}
+
+// shortPath is a file's path within the project, or its full path when it
+// lies outside.
+func (a *App) shortPath(path string) string {
+	if p := a.state.Project(a.state.ActiveProject); p != nil {
+		for _, root := range p.Roots() {
+			if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) {
+				if root != p.Root {
+					rel = filepath.Join(filepath.Base(root), rel)
+				}
+				return filepath.ToSlash(rel)
+			}
+		}
+	}
+	return path
 }

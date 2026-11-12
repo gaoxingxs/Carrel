@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"slices"
 	"time"
 
@@ -38,7 +37,7 @@ func (a *App) openBeside(id string) {
 }
 
 // toggleSplit closes the split, or opens beside the front terminal the
-// project's most recently opened other one.
+// project's most recently opened other one, else a new terminal.
 func (a *App) toggleSplit() {
 	if id, _ := a.besideTerminal(); id != "" {
 		a.splitID = ""
@@ -50,6 +49,15 @@ func (a *App) toggleSplit() {
 			a.openBeside(t.ID)
 			return
 		}
+	}
+	front := a.state.ActiveSession
+	if a.live[front] == nil || a.state.Project(a.state.ActiveProject) == nil {
+		return
+	}
+	a.createTerminal()
+	if added := a.state.ActiveSession; added != front {
+		a.state.ActiveSession = front
+		a.openBeside(added)
 	}
 }
 
@@ -81,8 +89,8 @@ func (a *App) terminalTitle(id, fallback string) string {
 // terminalPane is a terminal and the line that says it is not running.
 func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool) {
 	if l.StartErr != "" && !l.Running {
-		a.problemPanel(c, "terminal", "无法启动", l.StartErr, func() {
-			button(c, "relaunch-"+id, "重试").OnClick(func() { a.relaunch(id) })
+		a.problemPanel(c, "terminal", T("Couldn't start"), l.StartErr, func() {
+			button(c, "relaunch-"+id, T("Retry")).OnClick(func() { a.relaunch(id) })
 		})
 		return
 	}
@@ -91,18 +99,30 @@ func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool)
 	if l.Running && l.Status.State == "blocked" {
 		ring = yellow.Alpha(.8)
 	}
-	ui.Column(c.Key("pane-"+id)).Grow(1).FillWidth().MinHeight(0).Border(1.5, ring).Transition(ui.ElementTransition{Colors: true, Duration: 220 * time.Millisecond}).Children(func() {
+	ui.Column(c.Key("pane-"+id)).Grow(1).FillWidth().MinHeight(0).Radius(cardRadius-cardInset).Border(1.5, ring).Transition(ui.ElementTransition{Colors: true, Duration: 220 * time.Millisecond}).Children(func() {
 		if l.Lost {
-			paneNotice(c, "refresh", "正在重新连接 herdr-core…", muted)
+			paneNotice(c, "refresh", T("Reconnecting to herdr-core…"), muted, nil)
 		} else if !l.Running {
 			if l.History {
-				paneNotice(c, "file", "历史快照", muted)
+				var resume func()
+				if s := a.state.Session(id); s != nil {
+					resume = func() {
+						button(c, "resume-"+id, resumeLabel(*s)).Height(22).FontSize(11).OnClick(func() { a.restartSession(id) })
+					}
+				}
+				paneNotice(c, "file", T("History snapshot"), muted, resume)
 			} else {
 				col := muted
 				if l.ExitCode != 0 {
 					col = red
 				}
-				paneNotice(c, "stop", fmt.Sprintf("进程已退出 · %d", l.ExitCode), col)
+				paneNotice(c, "stop", Tf("Exited · %d", l.ExitCode), col, func() {
+					label, run := T("Restart"), func() { a.relaunch(id) }
+					if s := a.state.Session(id); s != nil {
+						label, run = resumeLabel(*s), func() { a.restartSession(id) }
+					}
+					button(c, "restart-"+id, label).Height(22).FontSize(11).OnClick(run)
+				})
 			}
 		}
 		v := terminal.View(c.Key("term-"+id), l.Term).Grow(1).FillWidth().MinHeight(0)
@@ -112,17 +132,21 @@ func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool)
 	})
 }
 
-// paneNotice is a line above a terminal that says what state it is in.
-func paneNotice(c *ui.Context, ic, text string, col ui.Color) {
-	ui.Row(c).Height(28).Shrink(0).Padding(0, 20).Gap(8).Background(col.Alpha(.08)).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
+// paneNotice is a line above a terminal that says what state it is in,
+// and what can be done about it.
+func paneNotice(c *ui.Context, ic, text string, col ui.Color, action func()) {
+	ui.Row(c).Height(30).Shrink(0).Padding(0, 4, 0, 14).Gap(8).Radius(cardRadius - cardInset).Background(col.Alpha(.08)).Children(func() {
 		icon(c, ic).Size(12, 12).TextColor(col)
-		ui.Text(c, text).FontSize(11).TextColor(col)
+		ui.Text(c, text).FontSize(11).TextColor(col).Grow(1)
+		if action != nil {
+			action()
+		}
 	})
 }
 
 func (a *App) besidePane(c *ui.Context, id string, l *liveSession) {
 	ui.Column(c.Key("beside")).Fill().MinWidth(0).MinHeight(0).BorderWidth(0, 0, 0, 1).BorderColor(border).Children(func() {
-		name := "终端"
+		name := T("Terminal")
 		if t := a.terminalInfo(id); t != nil && t.Name != "" && t.Agent != "Shell" {
 			name = t.Name
 		}
@@ -133,8 +157,8 @@ func (a *App) besidePane(c *ui.Context, id string, l *liveSession) {
 			}
 			ui.Text(c, name).FontSize(11).TextColor(muted).SingleLine().Grow(1)
 			statusDot(c, l.Status, 6)
-			iconButton(c, "swap", "arrow", "移到前面").Size(22, 22).OnClick(func() { a.selectTab(id) })
-			iconButton(c, "unsplit", "close", "关闭分屏 · "+shortcut("\\")).Size(22, 22).OnClick(func() { a.splitID = "" })
+			iconButton(c, "swap", "arrow", T("Bring to front")).Size(22, 22).OnClick(func() { a.selectTab(id) })
+			iconButton(c, "unsplit", "close", T("Close split")+" · "+shortcut("\\")).Size(22, 22).OnClick(func() { a.splitID = "" })
 		})
 		a.terminalPane(c, id, l, false)
 	})
