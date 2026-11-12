@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"agentdesk/internal/i18n"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,17 +35,17 @@ func OpenStore(dir string) (*Store, State, error) {
 	}
 	reason := ""
 	if err = json.Unmarshal(b, &state); err != nil {
-		reason = "工作区数据已损坏"
+		reason = i18n.T("The workspace data is damaged")
 	} else if state.Version != 1 {
-		reason = fmt.Sprintf("工作区数据版本 %d 不受支持", state.Version)
+		reason = i18n.Tf("Workspace data version %d is not supported", state.Version)
 	}
 	if reason != "" {
 		// Keep the file for recovery and open an empty workspace.
 		backup := filepath.Join(dir, "workspace.json."+time.Now().Format("20060102-150405")+".bad")
 		if err = os.Rename(filepath.Join(dir, "workspace.json"), backup); err != nil {
-			return s, DefaultState(), fmt.Errorf("%s，且无法备份: %w", reason, err)
+			return s, DefaultState(), fmt.Errorf(i18n.T("%s, and couldn't be set aside: %w"), reason, err)
 		}
-		s.Warning = reason + "，已备份为 " + filepath.Base(backup)
+		s.Warning = i18n.Tf("%s; set aside as %s", reason, filepath.Base(backup))
 		return s, DefaultState(), nil
 	}
 	state.SidebarWidth = max(200, min(state.SidebarWidth, 440))
@@ -67,7 +68,7 @@ var safeID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 func (s *Store) SaveHistory(id string, data []byte) error {
 	if !safeID.MatchString(id) {
-		return errors.New("无效会话 ID")
+		return errors.New(i18n.T("Invalid session ID"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -76,7 +77,7 @@ func (s *Store) SaveHistory(id string, data []byte) error {
 
 func (s *Store) History(id string) ([]byte, error) {
 	if !safeID.MatchString(id) {
-		return nil, errors.New("无效会话 ID")
+		return nil, errors.New(i18n.T("Invalid session ID"))
 	}
 	f, err := os.Open(filepath.Join(s.Dir, "history", id+".vt"))
 	if err != nil {
@@ -88,14 +89,14 @@ func (s *Store) History(id string) ([]byte, error) {
 		return nil, err
 	}
 	if info.Size() > 32<<20 {
-		return nil, errors.New("历史快照超过 32 MB")
+		return nil, errors.New(i18n.T("The history snapshot is over 32 MB"))
 	}
 	return os.ReadFile(f.Name())
 }
 
 func (s *Store) DeleteHistory(id string) error {
 	if !safeID.MatchString(id) {
-		return errors.New("无效会话 ID")
+		return errors.New(i18n.T("Invalid session ID"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

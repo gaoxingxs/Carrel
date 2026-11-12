@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"agentdesk/internal/i18n"
 	"bytes"
 	"errors"
 	"io"
@@ -69,7 +70,7 @@ func Stat(path string) (File, error) {
 		return File{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return File{}, errors.New("仅能打开普通文件")
+		return File{}, errors.New(i18n.T("Only regular files open here"))
 	}
 	return File{Path: path, Modified: info.ModTime(), Size: info.Size()}, nil
 }
@@ -81,7 +82,7 @@ func ReadFile(path string) (File, error) {
 		return f, err
 	}
 	if f.Size > maxEdit {
-		return File{}, errors.New("文件超过 8 MB，请在外部编辑器打开")
+		return File{}, errors.New(i18n.T("The file is over 8 MB; open it in another editor"))
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -96,7 +97,7 @@ func ReadFile(path string) (File, error) {
 
 func textOnly(b []byte) error {
 	if bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
-		return errors.New("二进制或非 UTF-8 文件，请在外部编辑器打开")
+		return errors.New(i18n.T("A binary or non-UTF-8 file; open it in another editor"))
 	}
 	return nil
 }
@@ -106,7 +107,7 @@ func TextOnly(s string) error { return textOnly([]byte(s)) }
 
 // ErrChanged is a save refused because something else wrote the file since
 // it was read.
-var ErrChanged = errors.New("文件已被其他程序修改")
+var ErrChanged = errors.New("The file was changed by another program")
 
 // WriteFile writes text over a file read as since, keeping its mode; it
 // refuses with ErrChanged when the file changed since, unless forced.

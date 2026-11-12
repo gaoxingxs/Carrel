@@ -19,7 +19,7 @@ func (a *App) resetWatch(p workspace.Project) {
 	}
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
-		a.notify("文件监听不可用，请手动刷新")
+		a.notify(T("Watching files is unavailable; refresh by hand"))
 		return
 	}
 	a.watch = w
@@ -82,7 +82,7 @@ func (a *App) resetWatch(p workspace.Project) {
 				}
 				a.post(func() {
 					if a.watch == w {
-						a.notify("部分文件变化未捕获，请刷新")
+						a.notify(T("Some file changes were missed; refresh"))
 					}
 				})
 			case <-a.ctx.Done():

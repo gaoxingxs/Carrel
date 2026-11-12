@@ -18,7 +18,7 @@ func (a *App) startSmoke(dir string) {
 	_ = os.MkdirAll(dir, 0700)
 	p := a.state.Project(a.state.ActiveProject)
 	if p == nil {
-		a.notify("自检需要 --project")
+		a.notify(T("The self-test needs --project"))
 		return
 	}
 	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Name: "Native terminal verification", Agent: "Shell", Created: time.Now(), Updated: time.Now()}
@@ -54,7 +54,7 @@ func (a *App) startSmoke(dir string) {
 		badge := make(chan int, 1)
 		a.post(func() {
 			a.focused = false
-			a.setStatus(s.ID, a.live[s.ID], agentStatus{State: "blocked", Kind: "question", Msg: "AgentDesk 自检"})
+			a.setStatus(s.ID, a.live[s.ID], agentStatus{State: "blocked", Kind: "question", Msg: T("AgentDesk self-test")})
 			badge <- a.badge
 		})
 		attention := -1
