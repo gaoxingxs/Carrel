@@ -61,6 +61,10 @@ type State struct {
 	Quiet bool `json:"quiet,omitempty"`
 	// LastAgent is the agent last started from the dialog, offered first.
 	LastAgent string `json:"lastAgent,omitempty"`
+	// UIFont and TerminalFont are the font families chosen for the
+	// interface and for terminals and code; empty is the platform's.
+	UIFont       string `json:"uiFont,omitempty"`
+	TerminalFont string `json:"terminalFont,omitempty"`
 }
 
 func DefaultState() State {

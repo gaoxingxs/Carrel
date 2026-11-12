@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"agentdesk/internal/workspace"
 	"github.com/egoist/mygo/ui"
@@ -53,6 +54,7 @@ func TestTwoAgentsSideBySide(t *testing.T) {
 	if id, _ := a.besideTerminal(); id != "" {
 		t.Fatal("closed terminal still beside")
 	}
+	tt.Advance(time.Second) // past the tabs' and panes' transitions
 	if tt.FramePending() {
 		t.Fatal("split view keeps requesting frames")
 	}

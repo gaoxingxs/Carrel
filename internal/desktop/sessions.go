@@ -17,7 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var agentNames = []string{"Shell", "Claude Code", "Codex", "Gemini CLI", "OpenCode", "自定义"}
+var agentNames = []string{"Shell", "Claude Code", "Codex", "Pi", "Gemini CLI", "OpenCode", "自定义"}
 
 func commandFor(agent, program, args string, p workspace.Project) ([]string, error) {
 	var cmd []string
@@ -41,6 +41,8 @@ func commandFor(agent, program, args string, p workspace.Project) ([]string, err
 		}
 	case "OpenCode":
 		cmd = []string{"opencode"}
+	case "Pi":
+		cmd = []string{"pi"}
 	default:
 		if strings.TrimSpace(program) == "" {
 			return nil, errors.New("请输入可执行文件路径")
@@ -154,7 +156,7 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 
 // newTerminal makes a view of live: its program (Command) or core stream (Conn).
 func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (*terminal.Terminal, error) {
-	opts.Font = terminal.Font{Family: terminalFont, Size: a.state.FontSize}
+	opts.Font = terminal.Font{Family: a.monoFont(), Size: a.state.FontSize}
 	opts.Theme = terminalTheme()
 	opts.MinimumContrast = minContrast()
 	opts.Scrollback = 2 << 20
@@ -268,7 +270,7 @@ func (a *App) restartSession(id string) {
 			args = "--resume\n" + s.ExternalID
 		case "Gemini CLI":
 			args = "--resume\n" + s.ExternalID
-		case "OpenCode":
+		case "OpenCode", "Pi":
 			args = "--session\n" + s.ExternalID
 		}
 		command, err := commandFor(s.Agent, "", args, *p)
@@ -381,7 +383,7 @@ func (a *App) restoreSnapshot(id string, b []byte) {
 	if s == nil {
 		return
 	}
-	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), MinimumContrast: minContrast(), Font: terminal.Font{Family: terminalFont, Size: a.state.FontSize}, Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true})
+	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), MinimumContrast: minContrast(), Font: terminal.Font{Family: a.monoFont(), Size: a.state.FontSize}, Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true})
 	if err != nil {
 		a.notify(err.Error())
 		return

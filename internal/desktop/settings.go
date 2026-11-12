@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,10 +53,66 @@ type settingsForm struct {
 	shell   string
 	notify  bool
 	backend string
+	// The installed families, proportional and monospaced, each after
+	// the platform's own; uiFont and monoFont are the choices shown.
+	uiFonts, monoFonts []string
+	uiFont, monoFont   string
+}
+
+// defaultFont is how a font setting shows the platform's own.
+const defaultFont = "默认"
+
+// fontList puts a chosen family before the platform's, which fall back for
+// what it lacks, as Chinese in a Latin font.
+func fontList(chosen, base string) string {
+	switch {
+	case chosen == "":
+		return base
+	case base == "":
+		return chosen
+	}
+	return chosen + ", " + base
+}
+
+// monoFont is the family of terminals and code.
+func (a *App) monoFont() string { return fontList(a.state.TerminalFont, terminalFont) }
+
+// loadFonts lists the installed families off the UI thread: the first
+// listing asks the system, which takes a while with many fonts.
+func (a *App) loadFonts() {
+	go func() {
+		prop, mono := []string{defaultFont}, []string{defaultFont}
+		for _, f := range ui.FontFamilies() {
+			if f.Monospaced {
+				mono = append(mono, f.Name)
+			} else {
+				prop = append(prop, f.Name)
+			}
+		}
+		a.post(func() { a.settings.uiFonts, a.settings.monoFonts = prop, mono })
+	}()
+}
+
+func (a *App) applyUIFont(family string) {
+	if family == defaultFont {
+		family = ""
+	}
+	a.state.UIFont = family
+	a.theme = nil // followTheme makes it again with the font
+	a.save()
+}
+
+func (a *App) applyMonoFont(family string) {
+	if family == defaultFont {
+		family = ""
+	}
+	a.state.TerminalFont = family
+	a.applyFont(a.state.FontSize)
 }
 
 func (a *App) openSettings() {
-	f := settingsForm{theme: max(0, slices.Index(themeValues, a.state.Theme)), font: float64(a.state.FontSize), shells: shellChoices(), notify: !a.state.Quiet}
+	f := settingsForm{theme: max(0, slices.Index(themeValues, a.state.Theme)), font: float64(a.state.FontSize), shells: shellChoices(), notify: !a.state.Quiet,
+		uiFont: cmp.Or(a.state.UIFont, defaultFont), monoFont: cmp.Or(a.state.TerminalFont, defaultFont)}
 	f.shell = f.shells[0].Name
 	for _, s := range f.shells {
 		if slices.Equal(s.Argv, a.state.Shell) {
@@ -69,19 +126,28 @@ func (a *App) openSettings() {
 	}
 	a.settings = f
 	a.settingsOpen = true
+	a.loadFonts()
 }
 
 func (a *App) applyFont(size float32) {
 	a.state.FontSize = size
 	for _, l := range a.live {
-		l.Term.SetFont(terminal.Font{Family: terminalFont, Size: size})
+		l.Term.SetFont(terminal.Font{Family: a.monoFont(), Size: size})
 	}
 	a.save()
 }
 
+// fontChoices are the families listed, or while they load the one chosen.
+func fontChoices(listed []string, chosen string) []string {
+	if len(listed) == 0 {
+		return []string{chosen}
+	}
+	return listed
+}
+
 func settingRow(c *ui.Context, label string, fn func()) {
-	ui.Row(c).Height(38).Gap(12).Children(func() {
-		ui.Text(c, label).Width(96).FontSize(12).TextColor(muted)
+	ui.Row(c).Height(40).Gap(12).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
+		ui.Text(c, label).Width(88).FontSize(12).TextColor(muted)
 		fn()
 	})
 }
@@ -89,15 +155,19 @@ func settingRow(c *ui.Context, label string, fn func()) {
 func (a *App) settingsDialog(c *ui.Context) {
 	modal(c, "settings-dialog", &a.settingsOpen, 540, func() {
 		f := &a.settings
-		ui.Text(c, "设置").FontSize(20).Bold().Margin(0, 0, 6, 0)
+		dialogTitle(c, "设置")
 		settingRow(c, "主题", func() {
 			ui.Segmented(c.Key("theme"), &f.theme, "跟随系统", "深色", "浅色").Label("主题").OnChange(func() {
 				a.state.Theme = themeValues[f.theme]
 				a.save()
 			})
 		})
-		settingRow(c, "终端字号", func() {
-			ui.NumberInput(c.Key("font-size"), &f.font, 10, 24, 1).Label("终端字号").Width(130).OnChange(func() { a.applyFont(float32(f.font)) })
+		settingRow(c, "界面字体", func() {
+			ui.Combobox(c.Key("ui-font"), &f.uiFont, fontChoices(f.uiFonts, f.uiFont)).Label("界面字体").Grow(1).OnChange(func() { a.applyUIFont(f.uiFont) })
+		})
+		settingRow(c, "终端字体", func() {
+			ui.Combobox(c.Key("mono-font"), &f.monoFont, fontChoices(f.monoFonts, f.monoFont)).Label("终端字体").Grow(1).OnChange(func() { a.applyMonoFont(f.monoFont) })
+			ui.NumberInput(c.Key("font-size"), &f.font, 10, 24, 1).Label("终端字号").Width(110).OnChange(func() { a.applyFont(float32(f.font)) })
 		})
 		settingRow(c, "Shell", func() {
 			names := make([]string, len(f.shells))
@@ -118,9 +188,11 @@ func (a *App) settingsDialog(c *ui.Context) {
 			})
 		})
 		settingRow(c, "终端后端", func() { a.backendSetting(c) })
-		ui.Text(c, a.store.Dir).TextColor(muted).FontSize(11).Selectable().Margin(8, 0, 0, 0)
-		ui.Row(c).Justify(ui.End).Children(func() {
-			ui.PrimaryButton(c.Key("settings-done"), "完成").Height(34).OnClick(func() { a.settingsOpen = false })
+		settingRow(c, "数据", func() {
+			ui.Text(c, a.store.Dir).TextColor(faint).FontSize(11).SingleLine().Grow(1).MinWidth(0).Tooltip(a.store.Dir).Selectable()
+		})
+		ui.Row(c).Justify(ui.End).Margin(6, 0, 0, 0).Children(func() {
+			ui.PrimaryButton(c.Key("settings-done"), "完成").Height(32).OnClick(func() { a.settingsOpen = false })
 		})
 	})
 }

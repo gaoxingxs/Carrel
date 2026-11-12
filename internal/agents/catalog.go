@@ -37,7 +37,7 @@ func (r Record) Key() string {
 	return hex.EncodeToString(h[:16])
 }
 
-type Roots struct{ Codex, Claude string }
+type Roots struct{ Codex, Claude, Pi string }
 
 func DefaultRoots() Roots {
 	home, _ := os.UserHomeDir()
@@ -47,7 +47,31 @@ func DefaultRoots() Roots {
 		}
 		return fallback
 	}
-	return Roots{env("CODEX_HOME", filepath.Join(home, ".codex")), env("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))}
+	return Roots{env("CODEX_HOME", filepath.Join(home, ".codex")), env("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), env("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))}
+}
+
+type source struct {
+	dir, agent string
+	depth      int
+}
+
+// sources are where each provider keeps its transcripts, and how deep.
+func (r Roots) sources() []source {
+	s := []source{{filepath.Join(r.Codex, "sessions"), "Codex", 5}, {filepath.Join(r.Claude, "projects"), "Claude Code", 2}}
+	if r.Pi != "" {
+		s = append(s, source{filepath.Join(r.Pi, "sessions"), "Pi", 2})
+	}
+	return s
+}
+
+func (r Roots) all() []string {
+	var roots []string
+	for _, root := range []string{r.Codex, r.Claude, r.Pi} {
+		if root != "" {
+			roots = append(roots, root)
+		}
+	}
+	return roots
 }
 
 type cached struct {
@@ -87,11 +111,7 @@ func (c *Catalog) scan(ctx context.Context, w *fsnotify.Watcher) ([]Record, erro
 	c.readTitles()
 	seen := map[string]bool{}
 	var firstErr error
-	sources := []struct {
-		dir, agent string
-		depth      int
-	}{{filepath.Join(c.Roots.Codex, "sessions"), "Codex", 5}, {filepath.Join(c.Roots.Claude, "projects"), "Claude Code", 2}}
-	for _, source := range sources {
+	for _, source := range c.Roots.sources() {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -140,6 +160,8 @@ func sessionFile(agent, path string) bool {
 		return strings.HasPrefix(name, "rollout-") && strings.HasSuffix(name, ".jsonl")
 	case "Claude Code":
 		return strings.HasSuffix(name, ".jsonl") && !strings.HasPrefix(name, "agent-")
+	case "Pi":
+		return strings.HasSuffix(name, ".jsonl")
 	}
 	return false
 }
@@ -326,7 +348,7 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 	}
 	defer w.Close()
 	c.watched = map[string]bool{}
-	for _, root := range []string{c.Roots.Codex, c.Roots.Claude} {
+	for _, root := range c.Roots.all() {
 		c.addWatch(w, root)
 		c.addWatch(w, filepath.Dir(root))
 	}
@@ -423,7 +445,7 @@ func within(root, path string) bool {
 	return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(os.PathSeparator))
 }
 func (c *Catalog) provider(path string) string {
-	for _, s := range []struct{ dir, agent string }{{filepath.Join(c.Roots.Codex, "sessions"), "Codex"}, {filepath.Join(c.Roots.Claude, "projects"), "Claude Code"}} {
+	for _, s := range c.Roots.sources() {
 		if within(s.dir, path) && sessionFile(s.agent, path) && !strings.Contains(path, string(os.PathSeparator)+"subagents"+string(os.PathSeparator)) {
 			return s.agent
 		}
@@ -431,7 +453,7 @@ func (c *Catalog) provider(path string) string {
 	return ""
 }
 func (c *Catalog) relevantDir(path string) bool {
-	for _, root := range []string{c.Roots.Codex, c.Roots.Claude} {
+	for _, root := range c.Roots.all() {
 		if within(root, path) || within(path, root) {
 			return true
 		}

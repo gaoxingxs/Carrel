@@ -195,3 +195,29 @@ func TestGrowingTranscriptReadsOnlyAppendedLines(t *testing.T) {
 		t.Fatalf("rewrite not reread: %+v", items)
 	}
 }
+
+func TestCatalogReadsPi(t *testing.T) {
+	root := t.TempDir()
+	cwd := filepath.Join(root, "project")
+	roots := Roots{Codex: filepath.Join(root, "codex"), Claude: filepath.Join(root, "claude"), Pi: filepath.Join(root, "pi")}
+	header, _ := json.Marshal(map[string]any{"type": "session", "version": 3, "id": "pi-main", "timestamp": "2026-11-12T00:33:19Z", "cwd": cwd})
+	system, _ := json.Marshal(map[string]any{"type": "message", "id": "a1", "message": map[string]any{"role": "system", "content": ""}})
+	user, _ := json.Marshal(map[string]any{"type": "message", "id": "a2", "message": map[string]any{"role": "user", "content": []map[string]string{{"type": "text", "text": "修好 pi 的会话"}}}})
+	path := filepath.Join(roots.Pi, "sessions", "--project--", "2026-11-12T00-33-19-432Z_pi-main.jsonl")
+	writeFixture(t, path, string(header)+"\n"+string(system)+"\n"+string(user)+"\n")
+	c := New(roots, "")
+	items, err := c.Scan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Agent != "Pi" || items[0].ID != "pi-main" || items[0].Cwd != cwd || items[0].Title != "修好 pi 的会话" {
+		t.Fatalf("unexpected catalog: %+v", items)
+	}
+	// /name renames the session after the fact.
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(`{"type":"session_info","id":"a3","name":"会话名"}` + "\n")
+	f.Close()
+	if items, _ = c.Scan(context.Background()); len(items) != 1 || items[0].Title != "会话名" {
+		t.Fatalf("name not read: %+v", items)
+	}
+}

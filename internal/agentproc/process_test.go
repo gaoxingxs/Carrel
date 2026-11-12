@@ -8,6 +8,8 @@ func TestIdentifyInteractiveAgents(t *testing.T) {
 		{"CLAUDE.EXE", `claude --resume=xyz`, "Claude Code", "xyz"},
 		{"node.exe", `node "C:\npm\@anthropic-ai\claude-code\cli.js" --resume "abc def"`, "Claude Code", "abc def"},
 		{"opencode.exe", `opencode --session ses_123`, "OpenCode", "ses_123"},
+		{"node.exe", `node "E:\npm\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js" --session 01a1cd2c`, "Pi", "01a1cd2c"},
+		{"node.exe", `node "E:\npm\node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js" -p hi`, "", ""},
 		{"codex.exe", `codex -p development`, "Codex", ""},
 		{"powershell.exe", `powershell -Command "echo codex"`, "", ""},
 		{"node.exe", `node other.js "@openai/codex/bin/codex.js"`, "", ""},

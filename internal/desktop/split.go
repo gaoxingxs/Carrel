@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"agentdesk/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
@@ -85,19 +86,38 @@ func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool)
 		})
 		return
 	}
-	if l.Lost {
-		ui.Text(c, "正在重新连接 herdr-core…").FontSize(11).TextColor(muted).Padding(7, 20).Background(bg)
-	} else if !l.Running {
-		text := "历史快照"
-		if !l.History {
-			text = fmt.Sprintf("进程已退出 · %d", l.ExitCode)
+	// A pane whose agent waits on the person wears a ring, as cmux marks it.
+	ring := yellow.Alpha(0)
+	if l.Running && l.Status.State == "blocked" {
+		ring = yellow.Alpha(.8)
+	}
+	ui.Column(c.Key("pane-"+id)).Grow(1).FillWidth().MinHeight(0).Border(1.5, ring).Transition(ui.ElementTransition{Colors: true, Duration: 220 * time.Millisecond}).Children(func() {
+		if l.Lost {
+			paneNotice(c, "refresh", "正在重新连接 herdr-core…", muted)
+		} else if !l.Running {
+			if l.History {
+				paneNotice(c, "file", "历史快照", muted)
+			} else {
+				col := muted
+				if l.ExitCode != 0 {
+					col = red
+				}
+				paneNotice(c, "stop", fmt.Sprintf("进程已退出 · %d", l.ExitCode), col)
+			}
 		}
-		ui.Text(c, text).FontSize(11).TextColor(muted).Padding(7, 20).Background(bg)
-	}
-	v := terminal.View(c.Key("term-"+id), l.Term).Grow(1).FillWidth().MinHeight(0)
-	if focus {
-		v.AutoFocus()
-	}
+		v := terminal.View(c.Key("term-"+id), l.Term).Grow(1).FillWidth().MinHeight(0)
+		if focus {
+			v.AutoFocus()
+		}
+	})
+}
+
+// paneNotice is a line above a terminal that says what state it is in.
+func paneNotice(c *ui.Context, ic, text string, col ui.Color) {
+	ui.Row(c).Height(28).Shrink(0).Padding(0, 20).Gap(8).Background(col.Alpha(.08)).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
+		icon(c, ic).Size(12, 12).TextColor(col)
+		ui.Text(c, text).FontSize(11).TextColor(col)
+	})
 }
 
 func (a *App) besidePane(c *ui.Context, id string, l *liveSession) {
@@ -107,9 +127,12 @@ func (a *App) besidePane(c *ui.Context, id string, l *liveSession) {
 			name = t.Name
 		}
 		name = a.terminalTitle(id, name)
-		ui.Row(c).Height(30).Shrink(0).Padding(0, 6, 0, 14).Gap(8).Background(bg).Children(func() {
-			statusDot(c, l.Status, 6)
+		ui.Row(c).Height(30).Shrink(0).Padding(0, 4, 0, 12).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
+			if l.Detected.Name != "" {
+				agentIcon(c, l.Detected.Name, 18)
+			}
 			ui.Text(c, name).FontSize(11).TextColor(muted).SingleLine().Grow(1)
+			statusDot(c, l.Status, 6)
 			iconButton(c, "swap", "arrow", "移到前面").Size(22, 22).OnClick(func() { a.selectTab(id) })
 			iconButton(c, "unsplit", "close", "关闭分屏 · "+shortcut("\\")).Size(22, 22).OnClick(func() { a.splitID = "" })
 		})

@@ -15,7 +15,7 @@ import (
 
 // Agent CLIs found here, and herdr-core: what the first screen sets up.
 
-var agentPrograms = map[string]string{"Claude Code": "claude", "Codex": "codex", "Gemini CLI": "gemini", "OpenCode": "opencode"}
+var agentPrograms = map[string]string{"Claude Code": "claude", "Codex": "codex", "Gemini CLI": "gemini", "OpenCode": "opencode", "Pi": "pi"}
 
 // findAgents looks the agent CLIs up on PATH, off the UI thread.
 func (a *App) findAgents() {
@@ -129,16 +129,22 @@ func (a *App) coreSetup(c *ui.Context) {
 // setupCard is the first screen's checklist: a project, the agents found,
 // and the terminal backend.
 func (a *App) setupCard(c *ui.Context) {
-	ui.Column(c.Key("setup")).Width(460).Padding(18, 20).Gap(4).Radius(12).Background(bgSide).Border(1, border).Children(func() {
+	ui.Column(c.Key("setup")).Width(460).Padding(6, 18).Radius(12).Background(bgSide).Border(1, border).Children(func() {
+		first := true
 		step := func(label string, done bool, fn func()) {
-			ui.Row(c).Height(40).Gap(12).Children(func() {
-				mark := "check"
-				col := green
-				if !done {
-					mark, col = "plus", muted
+			row := ui.Row(c).Height(48).Gap(12)
+			if !first {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(border)
+			}
+			first = false
+			row.Children(func() {
+				mark := ui.Box(c).Size(18, 18).Radius(9).Center().Shrink(0)
+				if done {
+					mark.Background(green.Alpha(.16)).Children(func() { icon(c, "check").Size(11, 11).TextColor(green) })
+				} else {
+					mark.Border(1.5, faint)
 				}
-				icon(c, mark).Size(14, 14).TextColor(col)
-				ui.Text(c, label).Width(86).FontSize(12).TextColor(muted)
+				ui.Text(c, label).Width(76).FontSize(12).TextColor(muted)
 				ui.Row(c).Grow(1).Gap(8).Children(fn)
 			})
 		}

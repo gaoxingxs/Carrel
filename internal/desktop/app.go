@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -25,10 +26,14 @@ type treeNode struct {
 	Root  string
 	Depth int
 }
+
+// preview is what the center shows over the terminal: text to read, or a
+// document to edit, with its changes when Changes is set.
 type preview struct {
-	Title string
-	Lines []string
-	Diff  bool
+	Title   string
+	Lines   []string
+	Doc     *document
+	Changes *editor.DiffState
 }
 type liveSession struct {
 	Term       *terminal.Terminal
@@ -137,6 +142,14 @@ type App struct {
 	request              uint64
 	gitRequest           uint64
 	previewRequest       uint64
+	// docs are the files open to edit, by path; shownDoc the one in front
+	// when they were last released.
+	docs     map[string]*document
+	shownDoc *document
+	code     *editor.Theme
+	codeFor  *ui.Theme
+	// closeAnyway closes the window over unsaved edits, once asked.
+	closeAnyway          bool
 	preview              *preview
 	projectForm          projectForm
 	sessionForm          sessionForm
@@ -155,7 +168,7 @@ type App struct {
 
 func newApp(store *workspace.Store, state workspace.State) *App {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{state: state, store: store, theme: makeTheme(), ctx: ctx, cancel: cancel, updates: make(chan func(), 128), saves: make(chan workspace.State, 1), saved: make(chan struct{}), live: map[string]*liveSession{}, collapsed: map[string]bool{}, panel: "文件", showRight: true, files: map[string][]workspace.Entry{}, expanded: map[string]bool{}, fileLoading: map[string]bool{}, fileErrors: map[string]string{}}
+	a := &App{state: state, store: store, theme: makeTheme(fontList(state.UIFont, uiFont)), ctx: ctx, cancel: cancel, updates: make(chan func(), 128), saves: make(chan workspace.State, 1), saved: make(chan struct{}), live: map[string]*liveSession{}, collapsed: map[string]bool{}, panel: "文件", showRight: true, files: map[string][]workspace.Entry{}, expanded: map[string]bool{}, fileLoading: map[string]bool{}, fileErrors: map[string]string{}, docs: map[string]*document{}}
 	restoreCtrlC()
 	a.alertDelay, a.alerting = 150*time.Millisecond, map[string]bool{}
 	a.splitPercent = 50
@@ -292,7 +305,18 @@ func Run(data, project, smoke string) error {
 		}
 	})
 	mygo.App.WhenReady(func() {
-		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AgentDesk", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 48, BackgroundColor: "#14161b", StateKey: "workspace", Content: ui.View(a.view)})
+		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AgentDesk", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 48, BackgroundColor: "#0b0e16", StateKey: "workspace", Content: ui.View(a.view)})
+		a.win.OnClose(func(e *mygo.CloseEvent) {
+			if a.closeAnyway || a.unsaved() == 0 {
+				return
+			}
+			e.PreventDefault()
+			a.ask(fmt.Sprintf("%d 个文件有未保存的修改。仍然关闭？", a.unsaved()), func() {
+				a.closeAnyway = true
+				a.win.Close()
+			})
+			a.win.Invalidate()
+		})
 		a.win.OnClosed(a.shutdown)
 		a.focused = a.win.IsFocused()
 		a.alertFn = a.showAlert
@@ -487,6 +511,7 @@ func (a *App) refresh() {
 		return
 	}
 	a.lastRefresh = time.Now()
+	a.checkDocuments()
 	a.request++
 	a.loading = true
 	a.gitError = ""
@@ -516,6 +541,8 @@ func (a *App) loadGit() {
 		status, err := gitrepo.ReadStatus(ctx, root)
 		var graph []gitrepo.GraphRow
 		if err == nil {
+			// Known before a change opens, which then starts one Git, not two.
+			_, _ = gitrepo.Toplevel(ctx, root)
 			history, herr := gitrepo.History(ctx, root)
 			if herr == nil {
 				graph = gitrepo.Layout(history)
@@ -610,41 +637,14 @@ func (a *App) openFile(root, path string) {
 		return
 	}
 	project := *p
-	a.previewRequest++
-	req := a.previewRequest
 	go func() {
-		text, err := workspace.ReadText(project, root, path)
+		full, err := workspace.Resolve(project, root, path)
 		a.post(func() {
-			if req != a.previewRequest {
-				return
-			}
 			if err != nil {
 				a.notify(err.Error())
 				return
 			}
-			a.preview = &preview{Title: filepath.Base(path), Lines: strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")}
-		})
-	}()
-}
-func (a *App) openDiff(ch gitrepo.Change) {
-	if ch.Index == "?" {
-		a.openFile(a.root, ch.Path)
-		return
-	}
-	a.previewRequest++
-	req := a.previewRequest
-	root := a.root
-	go func() {
-		text, err := gitrepo.Diff(a.ctx, root, ch)
-		a.post(func() {
-			if req != a.previewRequest {
-				return
-			}
-			if err != nil {
-				a.notify(err.Error())
-				return
-			}
-			a.preview = &preview{Title: filepath.Base(ch.Path) + " · diff", Lines: strings.Split(text, "\n"), Diff: true}
+			a.openDocument(full, filepath.Base(path), nil)
 		})
 	}()
 }

@@ -102,26 +102,15 @@ func (a *App) loadSessionChanges() {
 	}()
 }
 
+// openSessionDiff shows a file's changes since the session's agent
+// started, the file as it is now and editable.
 func (a *App) openSessionDiff(ch gitrepo.Change) {
 	s := a.reviewSession()
-	if s == nil || a.review.now == "" {
+	if s == nil {
 		return
 	}
-	a.previewRequest++
-	req, root, base, now := a.previewRequest, s.BaselineRoot, s.Baseline, a.review.now
-	go func() {
-		text, err := gitrepo.DiffSince(a.ctx, root, base, now, ch)
-		a.post(func() {
-			if req != a.previewRequest {
-				return
-			}
-			if err != nil {
-				a.notify(err.Error())
-				return
-			}
-			a.preview = &preview{Title: filepath.Base(ch.Path) + " · 此会话", Lines: strings.Split(text, "\n"), Diff: true}
-		})
-	}()
+	path := filepath.Join(s.BaselineRoot, filepath.FromSlash(ch.Path))
+	a.openDocument(path, filepath.Base(ch.Path)+" · 此会话", baseText(s.BaselineRoot, s.Baseline, ch))
 }
 
 // reviewChanges opens the change panel on a session's own changes.
@@ -141,7 +130,7 @@ func (a *App) scopeBar(c *ui.Context, s *workspace.Session) {
 	if a.changeScope == "session" && a.review.key != key && !a.review.loading {
 		a.loadSessionChanges()
 	}
-	ui.Row(c.Key("scope")).Height(38).Padding(0, 10).Gap(2).Children(func() {
+	ui.Row(c.Key("scope")).Height(28).Margin(10, 10, 4, 10).Padding(2).Gap(2).Radius(8).Background(bgRaised.Alpha(.6)).Children(func() {
 		for _, scope := range []struct{ id, name string }{{"", "工作区"}, {"session", "此会话"}} {
 			n := len(a.git.Changes)
 			if scope.id == "session" {
@@ -151,12 +140,12 @@ func (a *App) scopeBar(c *ui.Context, s *workspace.Session) {
 			if n > 0 && (scope.id == "" || a.review.key == key) {
 				label = fmt.Sprintf("%s %d", scope.name, n)
 			}
-			e := ui.ButtonBase(c.Key("scope-" + scope.name)).Label("变更范围 " + scope.name).Height(26).PaddingX(10).Radius(6).TextColor(muted)
+			e := ui.ButtonBase(c.Key("scope-" + scope.name)).Label("变更范围 " + scope.name).Grow(1).Basis(0).Center().Radius(6).TextColor(muted).Background(bgCenter.Alpha(0))
 			if a.changeScope == scope.id {
-				e.Background(bgRaised).TextColor(fg)
+				e.Background(bgCenter).TextColor(fg).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .12))
 			}
 			id := scope.id
-			e.Children(func() { ui.Text(c, label).FontSize(11) }).OnClick(func() {
+			e.Transition(fade).Children(func() { ui.Text(c, label).FontSize(11) }).OnClick(func() {
 				a.changeScope = id
 				if id == "session" {
 					a.loadSessionChanges()
@@ -188,22 +177,24 @@ func (a *App) sessionChangesView(c *ui.Context) {
 
 // changeRow is a file's status letter, name and folder.
 func (a *App) changeRow(c *ui.Context, ch gitrepo.Change, status string) ui.Element {
-	e := ui.ButtonBase(c.Key("diff")).Label("差异 "+ch.Path).Grow(1).MinWidth(0).Padding(5, 4).Gap(8).Radius(5)
+	e := ui.ButtonBase(c.Key("diff")).Label("差异 "+ch.Path).Grow(1).MinWidth(0).Padding(4, 6).Gap(9).Radius(6).Background(hover.Alpha(0))
 	if e.Hovered() {
-		e.Background(bgRaised)
+		e.Background(hover)
 	}
-	return e.Children(func() {
+	return e.Transition(fade).Children(func() {
 		col := yellow
 		if strings.ContainsAny(status, "A?") {
 			col = green
 		} else if status == "D" {
 			col = red
 		}
-		ui.Text(c, status).Width(16).Font(codeFont).Bold().FontSize(12).TextColor(col)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+		ui.Box(c).Size(18, 18).Radius(4).Center().Background(col.Alpha(.14)).Shrink(0).Children(func() {
+			ui.Text(c, status).Font(a.monoFont()).Bold().FontSize(11).TextColor(col)
+		})
+		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Text(c, filepath.Base(ch.Path)).FontSize(12).SingleLine()
 			if dir := filepath.Dir(ch.Path); dir != "." {
-				ui.Text(c, dir).FontSize(9).SingleLine().TextColor(muted)
+				ui.Text(c, dir).FontSize(10).SingleLine().TextColor(faint)
 			}
 		})
 	})

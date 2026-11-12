@@ -70,9 +70,9 @@ func TestRepositoryStatusDiffGraphAndIndex(t *testing.T) {
 	if len(status.Changes) != 1 || status.Changes[0].Path != "含 空格.txt" {
 		t.Fatalf("status: %+v", status)
 	}
-	diff, err := Diff(ctx, root, status.Changes[0])
-	if err != nil || len(diff) == 0 {
-		t.Fatal("diff missing", err)
+	// A path with spaces and Chinese reads back at HEAD.
+	if old, err := Show(ctx, root, "HEAD", status.Changes[0].Path); err != nil || old == "after\n" || old == "" {
+		t.Fatalf("show: %q %v", old, err)
 	}
 	if err = Stage(ctx, root, "含 空格.txt"); err != nil {
 		t.Fatal(err)
@@ -189,8 +189,9 @@ func TestSnapshotSeesOnlyLaterChanges(t *testing.T) {
 			t.Fatalf("%s: %q, all %v", path, got[path], got)
 		}
 	}
-	diff, err := DiffSince(ctx, root, base, now, Change{Path: "b.txt", Index: "M"})
-	if err != nil || !strings.Contains(diff, "+b changed by the agent") || strings.Contains(diff, "a edited") {
-		t.Fatalf("diff: %v\n%s", err, diff)
+	before, err := Show(ctx, root, base, "b.txt")
+	after, err2 := Show(ctx, root, now, "b.txt")
+	if err != nil || err2 != nil || strings.Contains(before, "b changed by the agent") || !strings.Contains(after, "b changed by the agent") {
+		t.Fatalf("snapshots: %v %v\n%s\n%s", err, err2, before, after)
 	}
 }

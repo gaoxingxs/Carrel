@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"agentdesk/internal/hc"
 	"agentdesk/internal/workspace"
@@ -110,6 +111,7 @@ func TestAttentionShownInTheWindow(t *testing.T) {
 	if a.state.ActiveSession != second {
 		t.Fatal("attention button did not reveal the terminal")
 	}
+	tt.Advance(time.Second) // past the transitions the click started
 	if tt.FramePending() {
 		t.Fatal("status indicators keep requesting frames")
 	}

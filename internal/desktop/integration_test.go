@@ -15,6 +15,7 @@ import (
 	"agentdesk/internal/gitrepo"
 	"agentdesk/internal/workspace"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func waitUI(t *testing.T, tt *ui.Tester, done func() bool) {
@@ -67,7 +68,7 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 	waitUI(t, tt, func() bool { return !a.loading && len(a.fileRows) >= 4 })
 	click(t, tt, "文件 "+root+"/main.go")
 	waitUI(t, tt, func() bool { return a.preview != nil })
-	if !tt.HasText("func main() {}") {
+	if d := a.preview.Doc; d == nil || !strings.Contains(d.state.Buffer.String(), "func main() {}") {
 		t.Fatal("file content missing from native preview")
 	}
 	click(t, tt, "返回终端")
@@ -76,8 +77,8 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 	click(t, tt, "变更")
 	click(t, tt, "差异 main.go")
 	waitUI(t, tt, func() bool { return a.preview != nil })
-	if !a.preview.Diff {
-		t.Fatal("change did not open a diff")
+	if a.preview.Changes == nil || a.preview.Changes.Old.String() != "package main\n\nfunc main() {}\n" {
+		t.Fatal("change did not open a diff against HEAD")
 	}
 	savePNG := func(name string) {
 		t.Helper()
@@ -92,6 +93,7 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	tt.Advance(time.Second) // past the crossfade
 	savePNG("native-diff.png")
 	click(t, tt, "暂存 main.go")
 	waitUI(t, tt, func() bool { return !a.loading && len(a.git.Changes) == 1 && a.git.Changes[0].Index == "M" })
@@ -203,9 +205,77 @@ func BenchmarkNativeWorkspace1000Sessions(b *testing.B) {
 		a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Name: fmt.Sprintf("会话 %d", i), Agent: "Claude Code", Updated: time.Unix(int64(i), 0)})
 	}
 	tt := ui.NewTester(a.view, 1440, 900)
+	// Measure the window at rest, after what comes in has come in.
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		b.Fatal("the window does not come to rest")
+	}
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		tt.Frame()
 	}
+}
+
+func TestEditAndSaveFile(t *testing.T) {
+	a := testApp(t)
+	root := t.TempDir()
+	path := filepath.Join(root, "notes.md")
+	if err := os.WriteFile(path, []byte("第一行\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "edit"}
+	a.state.Projects = []workspace.Project{p}
+	a.selectProject(p.ID)
+	tt := ui.NewTester(a.view, 1440, 900)
+	waitUI(t, tt, func() bool { return len(a.fileRows) >= 2 })
+	click(t, tt, "文件 "+root+"/notes.md")
+	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc != nil })
+	d := a.preview.Doc
+	d.state.Buffer.Edit(editor.Edit{Start: d.state.Buffer.Len(), End: d.state.Buffer.Len(), Text: "第二行\n"})
+	tt.Frame()
+	if !d.dirty() || !tt.HasText("保存") {
+		t.Fatal("edit not shown as unsaved")
+	}
+	tt.Key(ui.Cmd, ui.KeyS)
+	waitUI(t, tt, func() bool { return !d.saving && !d.dirty() })
+	if b, _ := os.ReadFile(path); string(b) != "第一行\r\n第二行\r\n" {
+		t.Fatalf("saved %q, want the file's CRLF kept", b)
+	}
+
+	// Something else writes the file under unsaved edits: they stay, and
+	// saving asks before overwriting.
+	d.state.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "# "})
+	time.Sleep(20 * time.Millisecond)
+	if err := os.WriteFile(path, []byte("agent\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.checkDocuments()
+	waitUI(t, tt, func() bool { return d.stale })
+	tt.Key(ui.Cmd, ui.KeyS)
+	waitUI(t, tt, func() bool { return a.confirmOpen })
+	click(t, tt, "确认")
+	waitUI(t, tt, func() bool { return !d.saving && !d.dirty() })
+	if b, _ := os.ReadFile(path); !strings.HasPrefix(string(b), "# 第一行") {
+		t.Fatalf("overwrite not saved: %q", b)
+	}
+
+	// Unsaved edits survive the center changing, and come back.
+	d.state.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
+	a.preview = nil
+	tt.Frame()
+	if a.docs[d.Path] != d || a.unsaved() != 1 {
+		t.Fatal("unsaved document dropped")
+	}
+	click(t, tt, "文件 "+root+"/notes.md")
+	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc == d })
+
+	// A document without edits follows the file.
+	d.state.Buffer.Undo()
+	tt.Frame()
+	if err := os.WriteFile(path, []byte("reloaded\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.checkDocuments()
+	waitUI(t, tt, func() bool { return d.state.Buffer.String() == "reloaded\n" })
 }

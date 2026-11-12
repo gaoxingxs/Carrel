@@ -116,7 +116,7 @@ func TestNativeWorkspaceForms(t *testing.T) {
 	}
 	tt.Key(appMod, ui.KeyB)
 	tt.SetSize(1000, 640)
-	if _, ok := tt.Find("新建终端"); !ok {
+	if _, ok := tt.Find("设置 · " + cmdShortcut(",")); !ok {
 		t.Fatal("compact layout lost controls")
 	}
 }
@@ -145,6 +145,7 @@ func TestSessionRenameAndFilter(t *testing.T) {
 	if tt.HasText("终端输入与布局") || !tt.HasText("检查 Git 图谱") {
 		t.Fatal("filter failed")
 	}
+	tt.Advance(time.Second) // past the hover and focus fades
 	if tt.FramePending() {
 		t.Fatal("idle UI continually requests frames")
 	}

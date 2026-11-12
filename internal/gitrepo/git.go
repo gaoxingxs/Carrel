@@ -114,32 +114,6 @@ func ParseHistory(text string) []Commit {
 	return commits
 }
 
-func Diff(ctx context.Context, root string, ch Change) (string, error) {
-	if ch.Index == "?" {
-		return "", errors.New("未跟踪文件")
-	}
-	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--", ch.Path}
-	work, err := Run(ctx, root, args...)
-	if err != nil {
-		return "", err
-	}
-	staged, err := Run(ctx, root, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--", ch.Path)
-	if err != nil {
-		return "", err
-	}
-	text := ""
-	if staged != "" {
-		text = "── 已暂存 ──\n" + staged
-	}
-	if work != "" {
-		text += "\n── 工作区 ──\n" + work
-	}
-	if text == "" {
-		text = "文件模式、重命名或二进制内容发生变化。"
-	}
-	return text, nil
-}
-
 func Stage(ctx context.Context, root, path string) error {
 	_, err := Run(ctx, root, "add", "--", path)
 	return err

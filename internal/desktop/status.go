@@ -272,6 +272,10 @@ func (a *App) nextAttention() {
 // statusDot shows a status as a small colored dot; nothing for none.
 func statusDot(c *ui.Context, st agentStatus, size float32) {
 	if col, ok := st.color(); ok {
-		ui.Box(c).Size(size, size).Radius(size / 2).Background(col).Shrink(0).Tooltip(st.describe())
+		d := ui.Box(c).Size(size, size).Radius(size / 2).Background(col).Shrink(0).Tooltip(st.describe())
+		if st.State == "working" || st.needsYou() {
+			// A halo, still: a pulse would draw frames for as long as an agent works.
+			d.Shadow(0, 0, 0, size/2.5, col.Alpha(.24))
+		}
 	}
 }

@@ -33,6 +33,8 @@ func Identify(p Process) Agent {
 		agent = "Gemini CLI"
 	case "opencode":
 		agent = "OpenCode"
+	case "pi":
+		agent = "Pi"
 	case "node", "bun":
 		// Node hosts many programs. Require the actual installed CLI package path.
 		switch {
@@ -44,6 +46,8 @@ func Identify(p Process) Agent {
 			agent = "Gemini CLI"
 		case strings.Contains(cmd, "opencode-ai/") || strings.Contains(cmd, `opencode-ai\`):
 			agent = "OpenCode"
+		case strings.Contains(cmd, "/pi-coding-agent/") || strings.Contains(cmd, `\pi-coding-agent\`):
+			agent = "Pi"
 		}
 	}
 	if agent == "" {
@@ -54,7 +58,7 @@ func Identify(p Process) Agent {
 		case "--help", "-h", "--version", "-V", "-v", "exec", "app-server", "exec-server", "mcp", "doctor", "update", "login", "logout", "completion", "--print":
 			return Agent{}
 		}
-		if arg == "-p" && (agent == "Claude Code" || agent == "Gemini CLI") {
+		if arg == "-p" && (agent == "Claude Code" || agent == "Gemini CLI" || agent == "Pi") {
 			return Agent{}
 		}
 	}

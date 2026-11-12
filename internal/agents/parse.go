@@ -29,6 +29,8 @@ func update(r Record, modified time.Time, chunks ...[]byte) Record {
 		for _, line := range bytes.Split(data, []byte{'\n'}) {
 			var obj struct {
 				Type        string    `json:"type"`
+				ID          string    `json:"id"`
+				Name        string    `json:"name"`
 				SessionID   string    `json:"sessionId"`
 				Cwd         string    `json:"cwd"`
 				Timestamp   time.Time `json:"timestamp"`
@@ -52,7 +54,21 @@ func update(r Record, modified time.Time, chunks ...[]byte) Record {
 			if json.Unmarshal(line, &obj) != nil {
 				continue
 			}
-			if agent == "Codex" {
+			if agent == "Pi" {
+				// A header, then a tree of entries; /name adds session_info.
+				switch obj.Type {
+				case "session":
+					r.ID, r.Cwd, r.Created = obj.ID, obj.Cwd, obj.Timestamp
+				case "session_info":
+					if obj.Name != "" {
+						r.Title = compact(obj.Name)
+					}
+				case "message":
+					if r.Title == "" && obj.Message.Role == "user" {
+						r.Title = messageText(obj.Message.Content)
+					}
+				}
+			} else if agent == "Codex" {
 				if obj.Type == "session_meta" {
 					if bytes.Contains(obj.Payload.Source, []byte("subagent")) {
 						return Record{}

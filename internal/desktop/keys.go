@@ -61,6 +61,9 @@ func (a *App) shortcuts(c *ui.Context) {
 			k.fn()
 		}
 	}
+	if p := a.preview; p != nil && p.Doc != nil && c.Shortcut(ui.Cmd, ui.KeyS) {
+		a.saveDocument(p.Doc, false)
+	}
 	for i, key := range digitKeys {
 		if c.Shortcut(tabMod, key) {
 			a.tabAt(i)

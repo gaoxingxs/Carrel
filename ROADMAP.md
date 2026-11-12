@@ -42,6 +42,8 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 - [x] Notification and badge when a background agent needs input or finishes
 - [x] Review an agent's changes from its session
 - [x] Several agents side by side
+- [x] Pi sessions indexed and resumed (`~/.pi/agent/sessions`, `PI_CODING_AGENT_DIR`), as Codex and Claude Code
+- [x] Files and changes open editable: a code editor, and a side-by-side diff whose new side is the file; Ctrl+S saves, asks before overwriting what an agent wrote since, and keeps unsaved edits across navigation. A change opens with one Git process instead of two in sequence (≈260 → ≈135 ms here)
 
 ## 3. Polish, UX and interaction
 
@@ -49,7 +51,11 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 - [x] Command palette and keyboard-first navigation (tabs, sessions, panels)
 - [x] Settings page: font, theme, shell, agent defaults, terminal backend
 - [x] Light and dark themes
+- [x] Palette after Tern: blue-black ground, terminal one tile lighter, white hairlines, one cyan accent
+- [x] Interface and terminal fonts chosen in Settings; Segoe UI Variable by default on Windows, YaHei UI behind it for Chinese
 - [x] Every empty, loading and error state designed
+- [x] Visual pass: two rows of chrome, command search in the title bar, tabs with the actions of the one in front, a ring on a pane whose agent waits (as cmux), neutral layered palette
+- [x] Motion: hovers fade, the tab and panel marks slide, tabs grow in and collapse out, dialogs and the palette rise in, the center crossfades to a preview. Nothing loops: an agent at work shows a still halo, so the window draws no frames at rest. Measured 2026-11-12: redraw with 1000 sessions unchanged (0.44–0.56 ms); working set +3 MB (97 → 100 MB), Go runtime unchanged
 
 ## 4. Release
 

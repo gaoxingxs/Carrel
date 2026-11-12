@@ -48,6 +48,7 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
+	tt.Advance(time.Second) // past every animation
 	f, err := os.Create(out)
 	if err != nil {
 		t.Fatal(err)

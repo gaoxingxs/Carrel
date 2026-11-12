@@ -8,13 +8,29 @@ import (
 
 func modal(c *ui.Context, key string, open *bool, width float32, fn func()) {
 	ui.DialogBase(c.Key(key), open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .66))
-		panel.Width(width).MaxWidthPercent(90).Padding(28).Gap(15).Radius(14).Background(bgSide).Border(1, border).Shadow(0, 16, 48, 0, ui.RGBA(0, 0, 0, .4))
+		dialogLook(c, backdrop, panel)
+		panel.Width(width).MaxWidthPercent(90).Padding(24).Gap(14)
 		fn()
 	})
 }
+
+// dialogLook dims the window and raises the panel over it as it opens.
+func dialogLook(c *ui.Context, backdrop, panel ui.Element) {
+	scrim := ui.RGBA(0, 0, 0, .55)
+	if !dark {
+		scrim = ui.RGBA(20, 20, 30, .22)
+	}
+	appear(c, backdrop.Background(scrim), ui.Pose{Fade: 1})
+	panel.Radius(12).Background(bgCenter).Border(1, border).Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, .38))
+	appear(c, panel, ui.Pose{Y: 8, Scale: .97, Fade: 1})
+}
+
+func dialogTitle(c *ui.Context, text string) {
+	ui.Text(c, text).FontSize(17).FontWeight(700).Margin(0, 0, 4, 0)
+}
+
 func field(c *ui.Context, label string, fn func()) {
-	ui.Column(c).Gap(7).Children(func() { ui.Text(c, label).FontSize(12).TextColor(muted); fn() })
+	ui.Column(c).Gap(6).Children(func() { ui.Text(c, label).FontSize(12).TextColor(muted); fn() })
 }
 func (a *App) dialogs(c *ui.Context) {
 	modal(c, "project-dialog", &a.projectForm.Open, 590, func() {
@@ -23,13 +39,13 @@ func (a *App) dialogs(c *ui.Context) {
 		if f.ID != "" {
 			title = "编辑项目"
 		}
-		ui.Text(c, title).FontSize(20).Bold()
+		dialogTitle(c, title)
 		field(c, "项目名称", func() {
-			ui.TextInput(c.Key("project-name"), &f.Name).Label("项目名称").Placeholder("默认使用文件夹名称").Height(36).AutoFocus()
+			ui.TextInput(c.Key("project-name"), &f.Name).Label("项目名称").Placeholder("默认使用文件夹名称").Height(34).AutoFocus()
 		})
 		field(c, "主目录", func() {
 			ui.Row(c).Gap(8).Children(func() {
-				ui.TextInput(c.Key("project-root"), &f.Root).Label("主目录").Placeholder("选择项目的工作目录").Height(36).Grow(1)
+				ui.TextInput(c.Key("project-root"), &f.Root).Label("主目录").Placeholder("选择项目的工作目录").Height(34).Grow(1)
 				button(c, "choose-main", "选择…").OnClick(func() { a.pickDirectory(false) })
 			})
 		})
@@ -46,26 +62,26 @@ func (a *App) dialogs(c *ui.Context) {
 			if f.Saving {
 				label = "保存中…"
 			}
-			ui.PrimaryButton(c.Key("save-project"), label).Height(34).Disabled(f.Saving).OnClick(a.saveProject)
+			ui.PrimaryButton(c.Key("save-project"), label).Height(32).Disabled(f.Saving).OnClick(a.saveProject)
 		})
 	})
 	modal(c, "session-dialog", &a.sessionForm.Open, 550, func() {
 		f := &a.sessionForm
-		ui.Text(c, "新建会话").FontSize(20).Bold()
+		dialogTitle(c, "新建会话")
 		field(c, "Agent", func() {
 			ui.Row(c).Gap(10).Children(func() {
-				ui.Select(c.Key("agent-select"), &f.Agent, agentNames).Label("Agent 类型").Height(38).Grow(1)
+				ui.Select(c.Key("agent-select"), &f.Agent, agentNames).Label("Agent 类型").Height(34).Grow(1)
 				if found, known := a.agentsFound[f.Agent]; known && !found {
 					ui.Text(c, "未安装").FontSize(12).TextColor(yellow)
 				}
 			})
 		})
 		field(c, "会话名称", func() {
-			ui.TextInput(c.Key("session-name"), &f.Name).Label("会话名称").Placeholder("例如：重构登录流程").Height(36).AutoFocus()
+			ui.TextInput(c.Key("session-name"), &f.Name).Label("会话名称").Placeholder("例如：重构登录流程").Height(34).AutoFocus()
 		})
 		if f.Agent == "自定义" {
 			field(c, "可执行文件", func() {
-				ui.TextInput(c.Key("program"), &f.Program).Label("可执行文件").Placeholder("程序名称或完整路径").Height(36)
+				ui.TextInput(c.Key("program"), &f.Program).Label("可执行文件").Placeholder("程序名称或完整路径").Height(34)
 			})
 		}
 		if f.Agent != "Shell" {
@@ -78,12 +94,12 @@ func (a *App) dialogs(c *ui.Context) {
 		}
 		ui.Row(c).Gap(10).Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
 			button(c, "cancel", "取消").OnClick(func() { f.Open = false })
-			ui.PrimaryButton(c.Key("start-session"), "启动会话").Height(34).OnClick(a.createSession)
+			ui.PrimaryButton(c.Key("start-session"), "启动会话").Height(32).OnClick(a.createSession)
 		})
 	})
 	modal(c, "rename-dialog", &a.renameOpen, 430, func() {
-		ui.Text(c, "重命名会话").FontSize(20).Bold()
-		ui.TextInput(c.Key("rename-input"), &a.renameText).Label("新名称").Height(36).AutoFocus()
+		dialogTitle(c, "重命名会话")
+		ui.TextInput(c.Key("rename-input"), &a.renameText).Label("新名称").Height(34).AutoFocus()
 		ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
 			button(c, "cancel", "取消").OnClick(func() { a.renameOpen = false })
 			ui.PrimaryButton(c.Key("rename-save"), "保存名称").Disabled(strings.TrimSpace(a.renameText) == "").OnClick(func() {
@@ -99,8 +115,7 @@ func (a *App) dialogs(c *ui.Context) {
 	a.settingsDialog(c)
 	a.paletteView(c)
 	modal(c, "confirm-dialog", &a.confirmOpen, 450, func() {
-		ui.Text(c, "确认操作").FontSize(19).Bold()
-		ui.Text(c, a.confirmText).FontSize(13)
+		ui.Text(c, a.confirmText).FontSize(14).FontWeight(600).Margin(0, 0, 8, 0)
 		ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
 			button(c, "cancel", "取消").OnClick(func() { a.confirmOpen = false })
 			ui.PrimaryButton(c.Key("confirm"), "确认").OnClick(func() {

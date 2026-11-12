@@ -5,5 +5,4 @@ package desktop
 const (
 	uiFont       = ""
 	terminalFont = "monospace"
-	codeFont     = "monospace"
 )

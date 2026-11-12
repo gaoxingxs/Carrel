@@ -13,10 +13,10 @@ import (
 // they help, and what can be done.
 func (a *App) problemPanel(c *ui.Context, ic, title, detail string, actions func()) {
 	ui.Column(c).Grow(1).FillWidth().Center().Gap(10).Padding(20).Children(func() {
-		icon(c, ic).Size(28, 28).TextColor(muted)
-		ui.Text(c, title).FontSize(12).TextColor(muted).TextAlign(ui.Center)
+		emptyIcon(c, ic, yellow)
+		ui.Text(c, title).FontSize(12).FontWeight(600).TextAlign(ui.Center)
 		if detail != "" {
-			ui.Text(c, detail).FontSize(10).TextColor(muted).TextAlign(ui.Center).MaxWidth(320).Selectable()
+			ui.Text(c, detail).FontSize(11).TextColor(muted).TextAlign(ui.Center).MaxWidth(320).Selectable()
 		}
 		if actions != nil {
 			ui.Row(c).Gap(8).Margin(4, 0, 0, 0).Children(actions)

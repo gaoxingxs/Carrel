@@ -4,5 +4,4 @@ package desktop
 const (
 	uiFont       = ""
 	terminalFont = "Menlo"
-	codeFont     = "Menlo"
 )

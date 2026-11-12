@@ -1,36 +1,55 @@
 package desktop
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
+// Surfaces as Tern draws them: a cool blue-black ground, the terminal a
+// tile one step lighter, hairlines of white, and one cyan accent that marks
+// only what is in front or needs the person.
 type palette struct {
-	bg, bgSide, bgCenter, bgRaised, border, fg, muted, accent, selected ui.Color
-	green, red, yellow, hover, accentHover, accentPressed               ui.Color
+	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint, accent, selected ui.Color
+	green, red, yellow, hover, accentHover, accentPressed, accentText, termFg  ui.Color
 }
 
 var darkPalette = palette{
-	bg: ui.Hex("#14161b"), bgSide: ui.Hex("#191c23"), bgCenter: ui.Hex("#101217"), bgRaised: ui.Hex("#222630"),
-	border: ui.Hex("#2a2f3a"), fg: ui.Hex("#e4e7ef"), muted: ui.Hex("#8c95a8"), accent: ui.Hex("#a5b4fc"),
-	selected: ui.Hex("#2c334d"), green: ui.Hex("#8bd5b3"), red: ui.Hex("#f19ca6"), yellow: ui.Hex("#ebcb8b"),
-	hover: ui.Hex("#2a303d"), accentHover: ui.Hex("#bcc7ff"), accentPressed: ui.Hex("#929fe0"),
+	bg: ui.Hex("#0b0e16"), bgSide: ui.Hex("#0b0e16"), bgCenter: ui.Hex("#131620"), bgRaised: ui.Hex("#1b1f2a"),
+	border: ui.Hex("#1e222c"), fg: ui.Hex("#e6e8ec"), muted: ui.Hex("#979ca7"), faint: ui.Hex("#636975"),
+	accent: ui.Hex("#1ba6e0"), selected: ui.Hex("#1b2030"), green: ui.Hex("#4ade80"), red: ui.Hex("#f4644a"),
+	yellow: ui.Hex("#f5b04a"), hover: ui.Hex("#151924"), accentHover: ui.Hex("#44b8e8"), accentPressed: ui.Hex("#1690c4"),
+	accentText: ui.Hex("#03121b"), termFg: ui.Hex("#c8cad0"),
 }
 
 var lightPalette = palette{
-	bg: ui.Hex("#f6f7f9"), bgSide: ui.Hex("#eff1f4"), bgCenter: ui.Hex("#ffffff"), bgRaised: ui.Hex("#e6e9ee"),
-	border: ui.Hex("#dadee5"), fg: ui.Hex("#1c2028"), muted: ui.Hex("#636b7a"), accent: ui.Hex("#4b55c8"),
-	selected: ui.Hex("#e1e5fb"), green: ui.Hex("#18805a"), red: ui.Hex("#c93a4b"), yellow: ui.Hex("#a26a10"),
-	hover: ui.Hex("#dde1e8"), accentHover: ui.Hex("#5d67d8"), accentPressed: ui.Hex("#3d46ad"),
+	bg: ui.Hex("#f2f3f6"), bgSide: ui.Hex("#f2f3f6"), bgCenter: ui.Hex("#ffffff"), bgRaised: ui.Hex("#e6e8ed"),
+	border: ui.Hex("#dfe2e8"), fg: ui.Hex("#151820"), muted: ui.Hex("#5d6371"), faint: ui.Hex("#989eaa"),
+	accent: ui.Hex("#0a85c2"), selected: ui.Hex("#e1e6ee"), green: ui.Hex("#16884f"), red: ui.Hex("#d2452f"),
+	yellow: ui.Hex("#b7791f"), hover: ui.Hex("#e9ebf0"), accentHover: ui.Hex("#1494d0"), accentPressed: ui.Hex("#0872a7"),
+	accentText: ui.Hex("#ffffff"), termFg: ui.Hex("#1f232c"),
 }
 
 // The colors in use, read as the view builds; usePalette switches them.
 var (
-	bg, bgSide, bgCenter, bgRaised, border, fg, muted, accent, selected ui.Color
-	green, red, yellow                                                  ui.Color
-	current                                                             palette
-	dark                                                                bool
+	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint, accent, selected ui.Color
+	green, red, yellow, hover                                                  ui.Color
+	current                                                                    palette
+	dark                                                                       bool
 )
+
+// Motion shared by the whole window: hovers fade, things that move spring.
+var (
+	fade      = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond}
+	slide     = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12}}
+	tabMotion = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond,
+		Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}
+)
+
+// The marks under the tab in front: one each, sliding from tab to tab.
+type tabMark struct{}
+type panelMark struct{}
 
 func init() { usePalette(true) }
 
@@ -40,11 +59,11 @@ func usePalette(isDark bool) {
 		p = darkPalette
 	}
 	current, dark = p, isDark
-	bg, bgSide, bgCenter, bgRaised, border, fg, muted, accent, selected = p.bg, p.bgSide, p.bgCenter, p.bgRaised, p.border, p.fg, p.muted, p.accent, p.selected
-	green, red, yellow = p.green, p.red, p.yellow
+	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint, accent, selected = p.bg, p.bgSide, p.bgCenter, p.bgRaised, p.border, p.fg, p.muted, p.faint, p.accent, p.selected
+	green, red, yellow, hover = p.green, p.red, p.yellow, p.hover
 }
 
-func makeTheme() *ui.Theme {
+func makeTheme(font string) *ui.Theme {
 	t := ui.LightTheme()
 	if dark {
 		t = ui.DarkTheme()
@@ -52,25 +71,24 @@ func makeTheme() *ui.Theme {
 	t.Background = bg
 	t.Surface = bgRaised
 	t.SurfaceHover = current.hover
-	t.SurfacePressed = selected
+	// A step from the surface toward the text: pressed buttons, and the
+	// segment chosen, which lies on the surface.
+	t.SurfacePressed = bgRaised.Mix(fg, .12)
 	t.Border = border
 	t.Text = fg
 	t.TextMuted = muted
 	t.Accent = accent
 	t.AccentHover = current.accentHover
 	t.AccentPressed = current.accentPressed
-	t.AccentText = bgCenter
-	if !dark {
-		t.AccentText = ui.Hex("#ffffff")
-	}
+	t.AccentText = current.accentText
 	t.InactiveAccent = accent
 	t.Selection = selected
 	t.Focus = accent
 	t.Danger = red
 	t.Success = green
-	t.Radius = 7
+	t.Radius = 6
 	t.FontSize = 13
-	t.Font = uiFont
+	t.Font = font
 	t.Spacing = 4
 	return t
 }
@@ -81,9 +99,9 @@ func terminalTheme() *terminal.Theme {
 		t = terminal.DarkTheme()
 	}
 	t.Background = bgCenter
-	t.Foreground = fg
+	t.Foreground = current.termFg
 	t.Cursor = accent
-	t.Selection = selected
+	t.Selection = bgCenter.Mix(accent, .32)
 	return t
 }
 
@@ -118,6 +136,8 @@ var icons = map[string]*ui.SVG{
 	"close":    svg(`<path d="m6 6 12 12M6 18 18 6"/>`),
 	"search":   svg(`<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>`),
 	"panel":    svg(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>`),
+	"split":    svg(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>`),
+	"focus":    svg(`<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>`),
 	"stop":     svg(`<rect x="6" y="6" width="12" height="12" rx="2"/>`),
 	"play":     svg(`<path d="m8 4 12 8-12 8Z"/>`),
 	"more":     svg(`<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>`),
@@ -126,6 +146,7 @@ var icons = map[string]*ui.SVG{
 	"spark":    svg(`<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/>`),
 	"claude":   svg(`<path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5M3 8l18 8M8 3l8 18M3 16l18-8M8 21l8-18"/>`),
 	"codex":    svg(`<path d="m8 5-6 7 6 7m8-14 6 7-6 7m-3-12-2 10"/>`),
+	"pi":       svg(`<path d="M5 7h14M9 7v11M15 7v8.5a2.5 2.5 0 0 0 4 2"/>`),
 	"opencode": svg(`<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9v6m4-6v6m4-6v6"/>`),
 }
 
@@ -137,35 +158,71 @@ func icon(c *ui.Context, name string) ui.Element {
 	return ui.Icon(c, i).Size(16, 16).Shrink(0)
 }
 func iconButton(c *ui.Context, key, name, label string) ui.Element {
-	e := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).Size(28, 28).Center().Radius(6).TextColor(muted)
-	if e.Hovered() {
+	e := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).Size(28, 28).Center().Radius(6).TextColor(muted).Background(hover.Alpha(0))
+	if e.Pressed() {
 		e.Background(bgRaised).TextColor(fg)
+	} else if e.Hovered() {
+		e.Background(hover).TextColor(fg)
 	}
-	e.Children(func() { icon(c, name) })
+	e.Transition(fade).Children(func() { icon(c, name) })
 	return e
 }
 func button(c *ui.Context, key, text string) ui.Element {
-	return ui.Button(c.Key(key), text).Height(32).FontSize(12).NoShadow()
+	return ui.Button(c.Key(key), text).Height(30).FontSize(12).NoShadow()
 }
-func agentIcon(c *ui.Context, name string, size float32) {
+
+// kbd shows a shortcut as a key cap.
+func kbd(c *ui.Context, keys string) ui.Element {
+	return ui.Box(c).Padding(1, 5).Radius(4).Border(1, border).Shrink(0).Children(func() {
+		ui.Text(c, keys).FontSize(10).TextColor(faint).SingleLine()
+	})
+}
+
+// appear brings an element in from a pose the first time it is built, as a
+// panel rising and fading in; it rests once there.
+func appear(c *ui.Context, e ui.Element, from ui.Pose) ui.Element {
+	entered := ui.Local(e, "entered", func() bool { return false })
+	to := ui.Pose{}
+	if entered != nil && !*entered {
+		to, *entered = from, true
+		c.Invalidate()
+	}
+	return e.AnimatePose(to, ui.Snappy)
+}
+
+// brand is an agent's icon and tint.
+func brand(name string) (string, ui.Color) {
 	ic, col := "terminal", muted
 	switch name {
 	case "Claude Code":
-		ic, col = "claude", ui.Hex("#dca887")
+		ic, col = "claude", ui.Hex("#e08a5f")
 	case "Codex":
-		ic, col = "codex", ui.Hex("#a5d9c9")
+		ic, col = "codex", ui.Hex("#6fcfb4")
 	case "Gemini CLI":
-		ic, col = "spark", ui.Hex("#aab8fc")
+		ic, col = "spark", ui.Hex("#8fa4ff")
 	case "OpenCode":
 		ic, col = "opencode", fg
+	case "Pi":
+		ic, col = "pi", ui.Hex("#c4a7ff")
 	case "自定义":
 		ic, col = "terminal", yellow
 	}
-	if !dark {
-		// The brand tints are pale; on a light ground they need depth.
-		col = col.Mix(ui.Hex("#000000"), .38)
+	if !dark && name != "OpenCode" {
+		// The brand tints are light; on a light ground they need depth.
+		col = col.Mix(ui.Hex("#000000"), .3)
 	}
-	ui.Box(c).Size(size, size).Center().Radius(6).Background(bgRaised).Children(func() { icon(c, ic).Size(size-10, size-10).TextColor(col) })
+	return ic, col
+}
+
+func agentIcon(c *ui.Context, name string, size float32) {
+	ic, col := brand(name)
+	tint := col.Alpha(.14)
+	if col == muted || col == fg {
+		tint = bgRaised
+	}
+	ui.Box(c).Size(size, size).Center().Radius(size/4 + 1).Background(tint).Shrink(0).Children(func() {
+		icon(c, ic).Size(size*.58, size*.58).TextColor(col)
+	})
 }
 
 // followTheme picks the palette the setting asks for, or the system's, as
@@ -182,7 +239,7 @@ func (a *App) followTheme(c *ui.Context) {
 		return
 	}
 	usePalette(want)
-	a.theme = makeTheme()
+	a.theme = makeTheme(fontList(a.state.UIFont, uiFont))
 	for _, l := range a.live {
 		l.Term.SetTheme(terminalTheme(), nil)
 		l.Term.SetMinimumContrast(minContrast())

@@ -71,7 +71,7 @@ func TestSessionChangesExcludeThePersonsEdits(t *testing.T) {
 	}
 	click(t, tt, "差异 agent.go")
 	waitUI(t, tt, func() bool { return a.preview != nil })
-	if !a.preview.Diff || !tt.HasText("+func agent() {}") {
+	if c := a.preview.Changes; c == nil || c.Old.String() != "" || c.New.String() != "package main\n\nfunc agent() {}\n" {
 		t.Fatal("session diff not shown")
 	}
 	click(t, tt, "返回终端")

@@ -7,15 +7,31 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
+
+// toplevels are the repository roots found, by directory: a directory
+// stays in its repository while the app runs.
+var toplevels sync.Map
 
 // Toplevel is the root of the repository containing dir.
 func Toplevel(ctx context.Context, dir string) (string, error) {
+	if top, ok := toplevels.Load(dir); ok {
+		return top.(string), nil
+	}
 	out, err := Run(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
-	return filepath.Clean(strings.TrimSpace(out)), nil
+	top := filepath.Clean(strings.TrimSpace(out))
+	toplevels.Store(dir, top)
+	return top, nil
+}
+
+// Show is a file's text at a commit or tree, by its path from the
+// repository's root.
+func Show(ctx context.Context, root, rev, path string) (string, error) {
+	return Run(ctx, root, "show", "--no-textconv", rev+":"+filepath.ToSlash(path))
 }
 
 // Snapshot records the working tree as it is, untracked files included and
@@ -96,18 +112,4 @@ func parseNameStatus(text string) []Change {
 		changes = append(changes, ch)
 	}
 	return changes
-}
-
-// DiffSince is the diff of one file between two snapshots.
-func DiffSince(ctx context.Context, root, base, now string, ch Change) (string, error) {
-	paths := []string{ch.Path}
-	if ch.Original != "" {
-		paths = append(paths, ch.Original)
-	}
-	args := append([]string{"diff", "--no-ext-diff", "--no-textconv", "-M", base, now, "--"}, paths...)
-	text, err := Run(ctx, root, args...)
-	if err == nil && text == "" {
-		text = "文件模式或二进制内容发生变化。"
-	}
-	return text, err
 }

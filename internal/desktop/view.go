@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 
 func (a *App) view(c *ui.Context) {
 	a.drain()
+	a.releaseDocuments()
 	a.markSeen()
 	a.followTheme(c)
 	c.SetTheme(a.theme)
@@ -40,40 +40,85 @@ func (a *App) view(c *ui.Context) {
 	a.dialogs(c)
 }
 
+// titleBar: where the person is on the left, the command search in the
+// middle, the window's own toggles on the right.
 func (a *App) titleBar(c *ui.Context) {
 	bar := c.TitleBar()
-	ui.Row(c.Key("titlebar")).Height(48).Shrink(0).Padding(0, bar.Right+14, 0, bar.Left+20).Gap(10).Background(bgSide).BorderWidth(0, 0, 1, 0).BorderColor(border).DragWindow().Children(func() {
-		icon(c, "logo").Size(25, 25).TextColor(accent)
-		ui.Text(c, "AgentDesk").FontSize(15).Bold().LetterSpacing(.3)
-		ui.Text(c, "/").MarginX(6).TextColor(border)
-		name := "工作台"
-		if p := a.state.Project(a.state.ActiveProject); p != nil {
-			name = p.Name
-		}
-		ui.Text(c, name).FontSize(12).TextColor(muted).SingleLine()
-		ui.Spacer(c)
-		if n := a.attentionCount(); n > 0 {
-			label := fmt.Sprintf("%d 个需要你", n)
-			e := ui.ButtonBase(c.Key("attention")).Label(label).Tooltip("下一个 · " + shortcut("J")).Height(26).PaddingX(10).Gap(6).Radius(13).Background(bgRaised)
-			e.Children(func() {
-				ui.Box(c).Size(6, 6).Radius(3).Background(yellow)
-				ui.Text(c, label).FontSize(11).TextColor(yellow)
-			}).OnClick(a.nextAttention)
-		}
-		iconButton(c, "focus", "terminal", "专注模式 · "+shortcut("B")).OnClick(func() { a.focusMode = !a.focusMode })
-		iconButton(c, "right", "panel", "显示 / 隐藏文件面板").OnClick(func() { a.showRight = !a.showRight })
+	ui.Row(c.Key("titlebar")).Height(40).Shrink(0).Padding(0, bar.Right+8, 0, bar.Left+14).Gap(12).Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border).DragWindow().Children(func() {
+		ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(9).Children(func() {
+			icon(c, "logo").Size(18, 18).TextColor(accent)
+			if p := a.state.Project(a.state.ActiveProject); p != nil {
+				ui.Text(c, p.Name).FontSize(13).FontWeight(600).SingleLine().ContentTransition(ui.ContentTransition{})
+				if b := a.branch(); b != "" {
+					ui.Row(c).Gap(4).Padding(2, 7).Radius(5).Background(bgRaised).Shrink(1).MinWidth(0).Children(func() {
+						icon(c, "branch").Size(11, 11).TextColor(muted)
+						ui.Text(c, b).FontSize(11).TextColor(muted).SingleLine()
+					})
+				}
+			} else {
+				ui.Text(c, "AgentDesk").FontSize(13).FontWeight(600)
+			}
+		})
+		a.searchButton(c)
+		ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Justify(ui.End).Children(func() {
+			if n := a.attentionCount(); n > 0 {
+				label := fmt.Sprintf("%d 个需要你", n)
+				e := ui.ButtonBase(c.Key("attention")).Label(label).Tooltip("下一个 · "+shortcut("J")).Height(24).PaddingX(9).Gap(6).Radius(12).Margin(0, 6, 0, 0).Background(yellow.Alpha(.14))
+				appear(c, e, ui.Pose{Scale: .85, Fade: 1})
+				e.Children(func() {
+					ui.Box(c).Size(6, 6).Radius(3).Background(yellow)
+					ui.Text(c, label).FontSize(11).TextColor(yellow).ContentTransition(ui.ContentTransition{Numeric: true})
+				}).OnClick(a.nextAttention)
+			}
+			if len(a.projectTabs()) > 1 {
+				iconButton(c, "split", "split", "分屏 · "+shortcut("\\")).OnClick(a.toggleSplit)
+			}
+			iconButton(c, "focus", "focus", "专注模式 · "+shortcut("B")).OnClick(func() { a.focusMode = !a.focusMode })
+			iconButton(c, "right", "panel", "显示 / 隐藏文件面板").OnClick(func() { a.showRight = !a.showRight })
+			iconButton(c, "settings", "settings", "设置 · "+cmdShortcut(",")).OnClick(a.openSettings)
+		})
 	})
+}
+
+// searchButton opens the command palette, and says how to from the keyboard.
+func (a *App) searchButton(c *ui.Context) {
+	e := ui.ButtonBase(c.Key("search")).Label("命令面板").Height(28).Width(380).Shrink(1).MinWidth(160).Padding(0, 6, 0, 10).Gap(8).Radius(7).
+		Background(bgRaised.Alpha(.6)).Border(1, border).TextColor(faint)
+	if e.Hovered() {
+		e.Background(bgRaised).TextColor(muted)
+	}
+	e.Transition(fade).Children(func() {
+		icon(c, "search").Size(14, 14)
+		ui.Text(c, "搜索命令、会话或项目").FontSize(12).SingleLine().Grow(1)
+		kbd(c, map[bool]string{true: "⌘K", false: "Ctrl+Shift+P"}[mac])
+	}).OnClick(a.openPalette)
+}
+
+// branch is the current branch's name, without its upstream.
+func (a *App) branch() string {
+	if a.gitError != "" {
+		return ""
+	}
+	b, _, _ := strings.Cut(a.git.Branch, "...")
+	return b
 }
 
 func (a *App) sidebar(c *ui.Context) {
 	ui.Column(c.Key("sidebar")).Fill().Background(bgSide).Children(func() {
-		ui.Row(c).Height(56).Padding(0, 16).Gap(8).Children(func() {
-			ui.Text(c, "工作区").Bold().FontSize(12).TextColor(muted)
-			ui.Textf(c, "%d", len(a.state.Projects)).FontSize(11).TextColor(muted)
-			ui.Spacer(c)
+		ui.Row(c).Height(46).Shrink(0).Padding(0, 8, 0, 10).Gap(4).Children(func() {
+			field := ui.Row(c.Key("filter")).Height(30).Grow(1).MinWidth(0).Padding(0, 8).Gap(7).Radius(7).Background(bgRaised.Alpha(.6)).Border(1, border.Alpha(0))
+			if field.FocusWithin() {
+				field.Background(bgCenter).Border(1, accent)
+			}
+			field.Transition(fade).Children(func() {
+				icon(c, "search").Size(14, 14).TextColor(faint)
+				ui.TextInputBase(c.Key("session-filter"), &a.search).Placeholder("搜索").Label("搜索项目或会话").Grow(1).FontSize(12)
+				if a.search != "" {
+					iconButton(c, "clear-filter", "close", "清除").Size(20, 20).OnClick(func() { a.search = "" })
+				}
+			})
 			iconButton(c, "add-project", "plus", "添加项目").OnClick(func() { a.editProject("") })
 		})
-		ui.TextInput(c.Key("session-filter"), &a.search).Placeholder("搜索项目或会话").Label("搜索项目或会话").Height(32).Margin(0, 14, 12, 14).FontSize(12)
 		rows := a.sidebarRows()
 		a.sideList.Key = func(i int) any {
 			r := rows[i]
@@ -88,27 +133,16 @@ func (a *App) sidebar(c *ui.Context) {
 		ui.List(c.Key("projects"), &a.sideList, len(rows), func(i int) {
 			r := rows[i]
 			if r.Project != nil {
-				a.projectHeader(c, *r.Project, r.Count)
+				a.projectHeader(c, *r.Project, r.Count, i > 0)
 			} else if r.Session != nil {
 				a.sessionRow(c, *r.Session)
 			} else {
-				ui.Text(c, "暂无会话").FontSize(11).TextColor(muted).Padding(10, 36)
+				ui.Text(c, "暂无会话").FontSize(11).TextColor(faint).Padding(6, 30)
 			}
-		}).Grow(1).Padding(0, 10).Gap(3).Children(func() {
+		}).Grow(1).Padding(0, 8, 8, 8).Gap(2).Children(func() {
 			if len(rows) == 0 && a.search != "" {
 				ui.Text(c, "没有匹配的项目或会话").FontSize(12).TextColor(muted).Padding(14, 8)
 			}
-		})
-		ui.Column(c).Padding(12).Gap(10).Children(func() {
-			ui.PrimaryButton(c.Key("new-session"), "").Height(36).Radius(8).Children(func() {
-				icon(c, "plus")
-				ui.Text(c, "新建终端").Grow(1)
-				ui.Text(c, shortcut("T")).FontSize(10).Opacity(.65)
-			}).OnClick(a.createTerminal)
-			ui.Row(c).Children(func() {
-				iconButton(c, "settings", "settings", "设置 · "+cmdShortcut(",")).OnClick(a.openSettings)
-				ui.Spacer(c)
-			})
 		})
 	})
 }
@@ -160,22 +194,32 @@ func (a *App) sidebarRows() []sidebarRow {
 	return rows
 }
 
-func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int) {
-	ui.Column(c.Key(p.ID)).Gap(3).Children(func() {
-		e := ui.ButtonBase(c.Key("project")).Label("项目 "+p.Name).Height(34).Padding(0, 8).Gap(8).Radius(6)
-		if p.ID == a.state.ActiveProject {
-			e.Background(bgRaised)
-		} else if e.Hovered() {
-			e.Background(bgRaised)
+func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, spaced bool) {
+	top := float32(0)
+	if spaced {
+		top = 8
+	}
+	row := ui.Row(c.Key(p.ID)).Height(30).Margin(top, 0, 0, 0).Gap(2)
+	row.Children(func() {
+		active := p.ID == a.state.ActiveProject
+		e := ui.ButtonBase(c.Key("project")).Label("项目 "+p.Name).Height(30).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).Radius(6).Background(hover.Alpha(0)).TextColor(muted)
+		if active {
+			e.TextColor(fg)
 		}
-		e.Children(func() {
-			ic := icon(c, "chevron").Size(12, 12).TextColor(muted)
-			if !a.collapsed[p.ID] {
-				ic.Rotate(90)
+		if e.Hovered() {
+			e.Background(hover).TextColor(fg)
+		}
+		e.Transition(fade).Children(func() {
+			ic := icon(c, "chevron").Size(12, 12).TextColor(faint)
+			turn := float32(90)
+			if a.collapsed[p.ID] {
+				turn = 0
 			}
-			icon(c, "folder").TextColor(accent)
-			ui.Text(c, p.Name).SingleLine().Grow(1).FontSize(12).Bold()
-			ui.Textf(c, "%d", count).FontSize(10).TextColor(muted)
+			ic.Rotate(ic.AnimateTo("turn", turn, ui.Snappy))
+			ui.Text(c, p.Name).SingleLine().Grow(1).FontSize(12).FontWeight(600)
+			if a.collapsed[p.ID] && count > 0 {
+				ui.Textf(c, "%d", count).FontSize(10).TextColor(faint)
+			}
 		})
 		e.OnClick(func() {
 			if p.ID == a.state.ActiveProject {
@@ -193,23 +237,33 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int) {
 				a.removeProject(p.ID)
 			}
 		})
+		if row.Hovered() {
+			iconButton(c, "new-in-project", "plus", "在 "+p.Name+" 中新建终端").Size(24, 24).OnClick(func() {
+				if p.ID != a.state.ActiveProject {
+					a.selectProject(p.ID)
+				}
+				a.createTerminal()
+			})
+		}
 	})
 }
 
 func (a *App) sessionRow(c *ui.Context, s workspace.Session) {
-	e := ui.ButtonBase(c.Key(s.ID)).Label("会话 "+s.Name).Height(48).Padding(6, 10).Margin(0, 0, 0, 12).Radius(7).Gap(10)
+	e := ui.ButtonBase(c.Key(s.ID)).Label("会话 "+s.Name).Height(44).Padding(0, 8).Radius(7).Gap(10).Background(hover.Alpha(0))
+	_, l := a.sessionTerminal(s.ID)
+	running := l != nil && l.Running
 	if a.sessionSelected(s.ID) {
-		e.Background(selected).BorderWidth(0, 0, 0, 2).BorderColor(accent)
+		e.Background(selected)
 	} else if e.Hovered() {
-		e.Background(bgRaised)
+		e.Background(hover)
 	}
-	e.Children(func() {
-		agentIcon(c, s.Agent, 27)
+	e.Transition(fade).Children(func() {
+		agentIcon(c, s.Agent, 26)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, s.Name).SingleLine().FontSize(12)
 			// What the agent needs from the person replaces when it last worked.
-			sub, col := humanTime(s.Updated), muted
-			if _, l := a.sessionTerminal(s.ID); l != nil && l.Running && l.Status.needsYou() {
+			sub, col := humanTime(s.Updated), faint
+			if running && (l.Status.needsYou() || l.Status.State == "working") {
 				sub = l.Status.describe()
 				if c, ok := l.Status.color(); ok {
 					col = c
@@ -217,11 +271,11 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session) {
 			}
 			ui.Text(c, sub).FontSize(10).TextColor(col).SingleLine()
 		})
-		if _, l := a.sessionTerminal(s.ID); l != nil && l.Running {
+		if running {
 			if _, ok := l.Status.color(); ok {
 				statusDot(c, l.Status, 7)
 			} else {
-				ui.Box(c).Size(5, 5).Radius(3).Background(green)
+				ui.Box(c).Size(5, 5).Radius(3).Background(green.Alpha(.8)).Shrink(0).Tooltip("运行中")
 			}
 		}
 	})
@@ -248,127 +302,121 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session) {
 func (a *App) center(c *ui.Context) {
 	ui.Column(c.Key("center")).Fill().Grow(1).MinWidth(0).MinHeight(0).Background(bgCenter).Children(func() {
 		s := a.terminalInfo(a.state.ActiveSession)
-		ui.Row(c.Key("terminal-header")).Height(43).Shrink(0).Padding(0, 16).Gap(9).Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-			icon(c, "terminal").TextColor(accent)
-			name := "终端"
-			if s != nil {
-				name = a.terminalTitle(s.ID, s.Name)
-			}
-			ui.Text(c, name).FontSize(12).SingleLine().Grow(1)
-			if s != nil {
-				l := a.live[s.ID]
-				if l != nil && l.Running {
-					iconButton(c, "stop", "stop", "停止会话").OnClick(func() {
-						id := s.ID
-						a.ask("关闭当前终端并停止进程？", func() { a.closeTerminal(id) })
-					})
-				} else {
-					if a.state.Session(s.ID) != nil {
-						button(c, "restart", resumeLabel(*s)).OnClick(func() { a.restartSession(s.ID) })
-					}
-				}
-			}
-			iconButton(c, "agent", "spark", "启动 Agent…").OnClick(a.newSessionForm)
-			iconButton(c, "new", "plus", "新建终端").OnClick(a.createTerminal)
+		a.terminalTabBar(c, s)
+		ui.Box(c.Key("stage")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			page := ui.Column(c.Key(a.stageKey(s))).Absolute().Fill().MinWidth(0).MinHeight(0)
+			page.Transition(ui.ElementTransition{Duration: 140 * time.Millisecond, Position: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}}).Children(func() { a.stage(c, s) })
 		})
-		a.terminalTabBar(c)
-		if a.preview != nil {
-			a.previewView(c)
-			return
-		}
-		if s == nil {
-			a.welcome(c)
-			return
-		}
-		if l := a.live[s.ID]; l != nil {
-			if id, beside := a.besideTerminal(); beside != nil {
-				front := func() {
-					ui.Column(c.Key("front")).Fill().MinWidth(0).MinHeight(0).Children(func() { a.terminalPane(c, s.ID, l, true) })
-				}
-				ui.SplitPercent(c.Key("terminal-split"), &a.splitPercent, front, func() { a.besidePane(c, id, beside) }).Grow(1).MinHeight(0).SplitReset(50)
-			} else {
-				a.terminalPane(c, s.ID, l, true)
+	})
+}
+
+// stageKey names what the center shows, so that changing it crossfades.
+func (a *App) stageKey(s *workspace.Session) string {
+	switch {
+	case a.preview != nil:
+		return "preview:" + a.preview.Title
+	case s == nil:
+		return "welcome"
+	}
+	return "terminal"
+}
+
+func (a *App) stage(c *ui.Context, s *workspace.Session) {
+	if a.preview != nil {
+		a.previewView(c)
+		return
+	}
+	if s == nil {
+		a.welcome(c)
+		return
+	}
+	if l := a.live[s.ID]; l != nil {
+		if id, beside := a.besideTerminal(); beside != nil {
+			front := func() {
+				ui.Column(c.Key("front")).Fill().MinWidth(0).MinHeight(0).Children(func() { a.terminalPane(c, s.ID, l, true) })
 			}
+			ui.SplitPercent(c.Key("terminal-split"), &a.splitPercent, front, func() { a.besidePane(c, id, beside) }).Grow(1).MinHeight(0).SplitReset(50)
 		} else {
-			ui.Column(c).Grow(1).Center().Gap(16).Children(func() {
-				icon(c, "terminal").Size(32, 32).TextColor(muted)
-				text := "此会话未运行"
-				if s.ExternalID != "" {
-					text = "已发现本地 Agent 对话"
-				}
-				ui.Text(c, text).TextColor(muted)
-				ui.PrimaryButton(c, resumeLabel(*s)).OnClick(func() { a.restartSession(s.ID) })
-			})
+			a.terminalPane(c, s.ID, l, true)
 		}
+		return
+	}
+	ui.Column(c).Grow(1).Center().Gap(14).Children(func() {
+		agentIcon(c, s.Agent, 44)
+		text := "此会话未运行"
+		if s.ExternalID != "" {
+			text = "已发现本地 Agent 对话"
+		}
+		ui.Text(c, text).TextColor(muted).Margin(4, 0, 0, 0)
+		ui.PrimaryButton(c, resumeLabel(*s)).Height(34).PaddingX(18).OnClick(func() { a.restartSession(s.ID) })
 	})
 }
 
 func (a *App) welcome(c *ui.Context) {
-	ui.Column(c.Key("welcome")).Grow(1).FillWidth().Center().Gap(18).Children(func() {
-		ui.Box(c).Size(76, 76).Radius(22).Background(bgRaised).Border(1, border).Center().Children(func() { icon(c, "logo").Size(43, 43).TextColor(accent) })
-		ui.Text(c, "让每个 Agent，各就其位。").FontSize(26).Bold().Margin(10, 0, 8, 0)
+	col := ui.Column(c.Key("welcome")).Grow(1).FillWidth().Center().Gap(16)
+	appear(c, col, ui.Pose{Y: 10, Fade: 1})
+	col.Children(func() {
+		ui.Box(c).Size(60, 60).Radius(16).Gradient(accent.Alpha(.22), accent.Alpha(.06), 135).Border(1, accent.Alpha(.25)).Center().Children(func() {
+			icon(c, "logo").Size(30, 30).TextColor(accent)
+		})
+		ui.Text(c, "让每个 Agent，各就其位。").FontSize(22).FontWeight(700).Margin(8, 0, 10, 0)
 		a.setupCard(c)
 		if a.state.Project(a.state.ActiveProject) != nil {
-			ui.PrimaryButton(c, "打开终端").Height(40).PaddingX(24).Margin(6, 0, 0, 0).OnClick(a.createTerminal)
+			ui.PrimaryButton(c, "打开终端").Height(36).PaddingX(22).Margin(6, 0, 0, 0).OnClick(a.createTerminal)
 		}
-		ui.Row(c).Gap(24).Margin(22, 0, 0, 0).Children(func() {
-			ui.Text(c, shortcut("T")+"   新建终端").FontSize(11).TextColor(muted)
-			ui.Text(c, map[bool]string{true: "⌘K", false: "Ctrl+Shift+P"}[mac]+"   命令面板").FontSize(11).TextColor(muted)
-			ui.Text(c, shortcut("B")+"   专注模式").FontSize(11).TextColor(muted)
+		ui.Row(c).Gap(22).Margin(18, 0, 0, 0).Children(func() {
+			hint := func(keys, text string) {
+				ui.Row(c).Gap(7).Children(func() {
+					kbd(c, keys)
+					ui.Text(c, text).FontSize(11).TextColor(faint)
+				})
+			}
+			hint(shortcut("T"), "新建终端")
+			hint(map[bool]string{true: "⌘K", false: "Ctrl+Shift+P"}[mac], "命令面板")
+			hint(shortcut("B"), "专注模式")
 		})
 	})
 }
 
 func (a *App) previewView(c *ui.Context) {
 	p := a.preview
-	ui.Row(c).Height(36).Padding(0, 18).Gap(8).Background(bgRaised).Children(func() {
-		icon(c, "file").TextColor(accent)
+	if p.Doc != nil {
+		a.documentView(c, p)
+		return
+	}
+	ui.Row(c).Height(36).Shrink(0).Padding(0, 8, 0, 16).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
+		icon(c, "file").Size(14, 14).TextColor(muted)
 		ui.Text(c, p.Title).FontSize(12).SingleLine().Grow(1)
-		ui.Text(c, "只读").FontSize(10).TextColor(muted)
-		iconButton(c, "preview-close", "close", "返回终端").OnClick(func() { a.preview = nil; a.previewRequest++ })
+		iconButton(c, "preview-close", "close", "返回终端").OnClick(a.closePreview)
 	})
 	ui.List(c.Key("preview-"+p.Title), nil, len(p.Lines), func(i int) {
-		line := p.Lines[i]
-		col := fg
-		if p.Diff {
-			if strings.HasPrefix(line, "+") {
-				col = green
-			} else if strings.HasPrefix(line, "-") {
-				col = red
-			} else if strings.HasPrefix(line, "@@") {
-				col = accent
-			}
-		}
-		ui.Row(c).Height(22).Gap(16).Padding(0, 16).Children(func() {
-			ui.Textf(c, "%d", i+1).Width(36).TextAlign(ui.End).Font(codeFont).FontSize(11).TextColor(muted)
-			ui.Text(c, line).SingleLine().Font(codeFont).FontSize(12).TextColor(col)
+		ui.Row(c).Height(21).Padding(0, 16).Children(func() {
+			ui.Text(c, p.Lines[i]).SingleLine().Font(a.monoFont()).FontSize(12)
 		})
-	}).Grow(1).RowWidth(1400).Padding(12, 0)
+	}).Grow(1).RowWidth(1400).Padding(8, 0)
 }
 
 func (a *App) statusBar(c *ui.Context) {
-	ui.Row(c.Key("statusbar")).Height(27).Shrink(0).Padding(0, 16).Gap(8).Background(bgSide).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
-		icon(c, "branch").Size(12, 12).TextColor(muted)
+	ui.Row(c.Key("statusbar")).Height(24).Shrink(0).Padding(0, 12).Gap(8).Background(bg).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
+		icon(c, "branch").Size(12, 12).TextColor(faint)
 		ui.Text(c, a.statusText()).FontSize(10).TextColor(muted).SingleLine().MaxWidth(340)
-		if a.message != "" && time.Now().Before(a.messageUntil) {
-			ui.Text(c, a.message).FontSize(10).TextColor(yellow).SingleLine().Grow(1).Tooltip(a.message)
-		} else {
-			ui.Spacer(c)
-		}
-		if p := a.state.Project(a.state.ActiveProject); p != nil {
-			ui.Text(c, filepath.Base(p.Root)).FontSize(10).TextColor(muted)
-		}
-		ui.Box(c).Size(4, 4).Radius(2).Background(green)
+		ui.Row(c.Key("message")).Grow(1).MinWidth(0).Children(func() {
+			if a.message != "" && time.Now().Before(a.messageUntil) {
+				ui.Text(c.Key(a.message), a.message).FontSize(10).TextColor(yellow).SingleLine().Tooltip(a.message).
+					Transition(ui.ElementTransition{Enter: &ui.Motion{Y: 6}, Exit: &ui.Motion{}})
+			}
+		})
 		running := 0
 		for _, l := range a.live {
 			if l.Running {
 				running++
 			}
 		}
-		label := "就绪"
+		dot, label := faint, "就绪"
 		if running > 0 {
-			label = fmt.Sprintf("%d 个运行中", running)
+			dot, label = green, fmt.Sprintf("%d 个运行中", running)
 		}
-		ui.Text(c, label).FontSize(10).TextColor(muted)
+		ui.Box(c).Size(6, 6).Radius(3).Background(dot)
+		ui.Text(c, label).FontSize(10).TextColor(muted).ContentTransition(ui.ContentTransition{Numeric: true})
 	})
 }

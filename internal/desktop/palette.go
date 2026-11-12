@@ -155,8 +155,11 @@ func (a *App) runPalette(i int) {
 func (a *App) paletteView(c *ui.Context) {
 	p := &a.palette
 	ui.DialogBase(c.Key("palette"), &p.Open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .35))
-		panel.Width(600).MaxWidthPercent(90).Padding(8).Gap(4).Radius(12).Background(bgSide).Border(1, border).Shadow(0, 16, 48, 0, ui.RGBA(0, 0, 0, .35))
+		// Held near the top, so that the list shrinking as one types does
+		// not move the field.
+		backdrop.Justify(ui.Start).Padding(96, 0, 0, 0)
+		dialogLook(c, backdrop, panel)
+		panel.Width(620).MaxWidthPercent(90).Clip()
 		move := func(step int) func() {
 			return func() {
 				if n := len(p.shown); n > 0 {
@@ -165,34 +168,46 @@ func (a *App) paletteView(c *ui.Context) {
 				}
 			}
 		}
-		ui.TextInput(c.Key("palette-query"), &p.Query).Label("命令面板").Placeholder("输入命令、会话或项目").Height(40).FontSize(14).AutoFocus().
-			OnChange(p.filter).OnSubmit(func() { a.runPalette(p.Selected) }).
-			OnShortcut(0, ui.KeyDown, move(1)).OnShortcut(0, ui.KeyUp, move(-1))
+		ui.Row(c).Height(50).Padding(0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
+			icon(c, "search").Size(17, 17).TextColor(faint)
+			ui.TextInputBase(c.Key("palette-query"), &p.Query).Label("命令面板").Placeholder("输入命令、会话或项目").Grow(1).FontSize(14).AutoFocus().
+				OnChange(p.filter).OnSubmit(func() { a.runPalette(p.Selected) }).
+				OnShortcut(0, ui.KeyDown, move(1)).OnShortcut(0, ui.KeyUp, move(-1))
+		})
 		p.filter()
 		if len(p.shown) == 0 {
-			ui.Text(c, "没有匹配的结果").FontSize(12).TextColor(muted).Padding(14, 12)
+			ui.Text(c, "没有匹配的结果").FontSize(12).TextColor(muted).Padding(18, 18)
 			return
 		}
 		rows := min(len(p.shown), 10)
 		ui.List(c.Key("palette-items"), &a.paletteList, len(p.shown), func(i int) {
 			item := p.shown[i]
-			e := ui.ButtonBase(c.Key(i)).Label(item.Title).Height(36).Padding(0, 10).Gap(10).Radius(7)
-			if i == p.Selected {
-				e.Background(selected)
-			} else if e.Hovered() {
-				e.Background(bgRaised)
+			e := ui.ButtonBase(c.Key(i)).Label(item.Title).Height(38).Padding(0, 10).Gap(11).Radius(7)
+			if i != p.Selected && e.Hovered() {
+				e.Background(hover)
 			}
 			e.Children(func() {
+				if i == p.Selected {
+					// The highlight slides from row to row as the selection moves.
+					ui.Box(c.Key("sel")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(selected).ZIndex(-1).IgnoreInput(true).
+						Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: paletteMark{}})
+				}
 				if item.Agent {
 					agentIcon(c, item.Icon, 22)
 				} else {
 					ui.Box(c).Size(22, 22).Center().Children(func() { icon(c, item.Icon).Size(15, 15).TextColor(muted) })
 				}
 				ui.Text(c, item.Title).FontSize(13).SingleLine().Grow(1)
-				if item.Hint != "" {
-					ui.Text(c, item.Hint).FontSize(11).TextColor(muted).SingleLine().MaxWidth(180)
+				switch {
+				case strings.HasPrefix(item.Hint, "Ctrl") || strings.HasPrefix(item.Hint, "⌘"):
+					kbd(c, item.Hint)
+				case item.Hint != "":
+					ui.Text(c, item.Hint).FontSize(11).TextColor(faint).SingleLine().MaxWidth(180)
 				}
 			}).OnClick(func() { a.runPalette(i) })
-		}).Height(float32(rows) * 37)
+		}).Height(float32(rows)*38 + 12).Padding(6)
 	})
 }
+
+// paletteMark is the highlight of the palette's selected row.
+type paletteMark struct{}

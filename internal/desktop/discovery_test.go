@@ -18,7 +18,7 @@ func fixtureTerminal(t *testing.T, a *App, p workspace.Project) string {
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
-	term, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, NoBlink: true})
+	term, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), Padding: terminal.Padding{X: 20, Y: 14}, Cursor: terminal.CursorBar, NoBlink: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +129,7 @@ func TestNativeOrdinaryTerminalTabsNotPersisted(t *testing.T) {
 	}
 	first := a.state.ActiveSession
 	tt.Key(appMod, ui.KeyT)
+	tt.Advance(time.Second) // the new tabs grow in
 	click(t, tt, "终端标签 终端 1")
 	if a.state.ActiveSession != first {
 		t.Fatal("tab switch failed")

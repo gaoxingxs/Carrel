@@ -32,19 +32,27 @@ func TestProjectDirectoriesAndReadBoundary(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(extra, "上下文.md"), []byte("你好"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	text, err := ReadText(p, extra, "上下文.md")
+	read := func(root, relative string) (string, error) {
+		full, err := Resolve(p, root, relative)
+		if err != nil {
+			return "", err
+		}
+		f, err := ReadFile(full)
+		return f.Text, err
+	}
+	text, err := read(extra, "上下文.md")
 	if err != nil || text != "你好" {
 		t.Fatalf("read additional root: %q %v", text, err)
 	}
 	if err = os.Symlink(extra, filepath.Join(root, "outside")); err == nil {
-		if _, err = ReadText(p, root, "outside/上下文.md"); err == nil {
+		if _, err = read(root, "outside/上下文.md"); err == nil {
 			t.Fatal("symlink escaped root")
 		}
 	}
 	if err = os.WriteFile(filepath.Join(root, "binary"), []byte{0, 1, 2}, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ReadText(p, root, "binary"); err == nil {
+	if _, err = read(root, "binary"); err == nil {
 		t.Fatal("binary rendered as text")
 	}
 }

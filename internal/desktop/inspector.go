@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -10,23 +9,34 @@ import (
 )
 
 func (a *App) inspector(c *ui.Context) {
-	ui.Column(c.Key("inspector")).Fill().Background(bgSide).MinWidth(0).Children(func() {
-		ui.Row(c).Height(43).Shrink(0).Padding(0, 10).Gap(2).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
+	ui.Column(c.Key("inspector")).Fill().Background(bgSide).MinWidth(0).BorderWidth(0, 0, 0, 1).BorderColor(border).Children(func() {
+		p := a.state.Project(a.state.ActiveProject)
+		ui.Row(c).Height(38).Shrink(0).Padding(0, 6, 0, 8).Gap(2).Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
 			for _, name := range []string{"文件", "变更", "图谱"} {
-				label := name
-				if name == "变更" && len(a.git.Changes) > 0 {
-					label = fmt.Sprintf("变更 %d", len(a.git.Changes))
-				}
-				e := ui.ButtonBase(c.Key(name)).Label(name).Height(43).PaddingX(10).Center().FontSize(12).TextColor(muted)
+				e := ui.ButtonBase(c.Key(name)).Label(name).Height(38).PaddingX(9).Gap(6).Center().FontSize(12).TextColor(muted)
 				if a.panel == name {
-					e.TextColor(fg).BorderWidth(0, 0, 2, 0).BorderColor(accent)
+					e.TextColor(fg)
+				} else if e.Hovered() {
+					e.TextColor(fg.Mix(muted, .3))
 				}
-				e.Children(func() { ui.Text(c, label) }).OnClick(func() { a.panel = name })
+				e.Transition(fade).Children(func() {
+					ui.Text(c, name)
+					if name == "变更" && len(a.git.Changes) > 0 {
+						ui.Textf(c, "%d", len(a.git.Changes)).FontSize(10).TextColor(accent).Padding(0, 5).Radius(7).Background(accent.Alpha(.14)).
+							ContentTransition(ui.ContentTransition{Numeric: true})
+					}
+					if a.panel == name {
+						ui.Box(c.Key("mark")).Absolute().Left(9).Right(9).Bottom(0).Height(2).Radius(1).Background(accent).
+							IgnoreInput(true).Transition(ui.ElementTransition{Animation: &slide, Match: panelMark{}})
+					}
+				}).OnClick(func() { a.panel = name })
 			}
 			ui.Spacer(c)
+			if a.panel == "文件" && p != nil {
+				iconButton(c, "edit-roots", "folder", "编辑项目目录").OnClick(func() { a.editProject(a.state.ActiveProject) })
+			}
 			iconButton(c, "refresh", "refresh", "刷新 · "+shortcut("R")).OnClick(a.refresh)
 		})
-		p := a.state.Project(a.state.ActiveProject)
 		if p == nil {
 			a.emptyPanel(c, "folder", "项目文件将在这里显示")
 			return
@@ -46,9 +56,14 @@ func (a *App) inspector(c *ui.Context) {
 }
 func (a *App) emptyPanel(c *ui.Context, ic, text string) {
 	ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Padding(20).Children(func() {
-		icon(c, ic).Size(28, 28).TextColor(muted)
+		emptyIcon(c, ic, muted)
 		ui.Text(c, text).FontSize(12).TextColor(muted).TextAlign(ui.Center)
 	})
+}
+
+// emptyIcon is the icon of an empty or problem state, on a soft tile.
+func emptyIcon(c *ui.Context, ic string, col ui.Color) {
+	ui.Box(c).Size(44, 44).Radius(12).Background(bgRaised.Alpha(.7)).Center().Children(func() { icon(c, ic).Size(20, 20).TextColor(col) })
 }
 
 func (a *App) filesView(c *ui.Context) {
@@ -64,17 +79,19 @@ func (a *App) filesView(c *ui.Context) {
 	ui.List(c.Key("files"), &a.fileList, len(a.fileRows), func(i int) {
 		n := a.fileRows[i]
 		k := treeKey(n.Root, n.Path)
-		e := ui.ButtonBase(c.Key(k)).Label("文件 "+n.Root+"/"+n.Path).Height(30).Padding(0, 12, 0, 12+float32(n.Depth)*15).Gap(7)
+		e := ui.ButtonBase(c.Key(k)).Label("文件 "+n.Root+"/"+n.Path).Height(26).Margin(0, 6).Padding(0, 8, 0, 6+float32(n.Depth)*14).Gap(6).Radius(5).Background(hover.Alpha(0))
 		if e.Hovered() {
-			e.Background(bgRaised)
+			e.Background(hover)
 		}
-		e.Children(func() {
+		e.Transition(fade).Children(func() {
 			if n.Dir {
-				chev := icon(c, "chevron").Size(11, 11).TextColor(muted)
+				chev := icon(c, "chevron").Size(11, 11).TextColor(faint)
+				turn := float32(0)
 				if a.expanded[k] {
-					chev.Rotate(90)
+					turn = 90
 				}
-				icon(c, "folder").Size(15, 15).TextColor(accent)
+				chev.Rotate(chev.AnimateTo("turn", turn, ui.Snappy))
+				icon(c, "folder").Size(14, 14).TextColor(muted)
 			} else {
 				ui.Box(c).Width(11)
 				icon(c, "file").Size(14, 14).TextColor(fileColor(n.Name))
@@ -85,10 +102,10 @@ func (a *App) filesView(c *ui.Context) {
 				if p := a.state.Project(a.state.ActiveProject); p != nil && n.Root == p.Root {
 					tag = "主目录"
 				}
-				ui.Text(c, tag).FontSize(9).TextColor(muted)
+				ui.Text(c, tag).FontSize(9).TextColor(faint).Padding(0, 5).Radius(4).Border(1, border)
 			}
 			if a.fileLoading[k] {
-				ui.Text(c, "…").TextColor(muted)
+				ui.Spinner(c).Size(10, 10)
 			}
 			if a.fileErrors[k] != "" {
 				ui.Text(c, "!").TextColor(red).Tooltip(a.fileErrors[k])
@@ -101,12 +118,7 @@ func (a *App) filesView(c *ui.Context) {
 				a.openFile(n.Root, n.Path)
 			}
 		})
-	}).Grow(1).Padding(10, 0)
-	ui.Row(c).Height(32).PaddingX(14).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
-		ui.Text(c, fmt.Sprintf("%d 个目录", len(a.state.Project(a.state.ActiveProject).Roots()))).FontSize(10).TextColor(muted)
-		ui.Spacer(c)
-		iconButton(c, "edit-roots", "settings", "编辑项目目录").OnClick(func() { a.editProject(a.state.ActiveProject) })
-	})
+	}).Grow(1).Padding(6, 0)
 }
 func fileColor(name string) ui.Color {
 	switch filepath.Ext(name) {
@@ -147,16 +159,9 @@ func (a *App) changesView(c *ui.Context) {
 		a.emptyPanel(c, "check", "工作区干净")
 		return
 	}
-	if scoped == nil {
-		ui.Row(c).Height(38).Padding(0, 14).Children(func() {
-			ui.Text(c, "工作区变更").FontSize(11).TextColor(muted)
-			ui.Spacer(c)
-			ui.Textf(c, "%d", len(a.git.Changes)).FontSize(11).TextColor(accent)
-		})
-	}
 	ui.List(c.Key("changes"), nil, len(a.git.Changes), func(i int) {
 		ch := a.git.Changes[i]
-		ui.Row(c.Key(ch.Path)).Height(42).Padding(0, 10).Gap(4).Children(func() {
+		ui.Row(c.Key(ch.Path)).Height(40).Padding(0, 6).Gap(2).Children(func() {
 			status := ch.Worktree
 			if status == " " {
 				status = ch.Index
@@ -169,7 +174,7 @@ func (a *App) changesView(c *ui.Context) {
 				iconButton(c, "stage", "plus", "暂存 "+ch.Path).OnClick(func() { a.changeIndex(ch, true) })
 			}
 		})
-	}).Grow(1)
+	}).Grow(1).Padding(6, 0)
 }
 
 // graphColor is a lane's color in the palette in use.
@@ -205,7 +210,7 @@ func (a *App) graphView(c *ui.Context) {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
 				ui.Text(c, row.Commit.Subject).FontSize(12).SingleLine().Tooltip(row.Commit.Subject)
 				ui.Row(c).Gap(6).Children(func() {
-					ui.Text(c, row.Commit.Short).Font(codeFont).FontSize(10).TextColor(accent)
+					ui.Text(c, row.Commit.Short).Font(a.monoFont()).FontSize(10).TextColor(accent)
 					ui.Text(c, row.Commit.Author).SingleLine().Grow(1).FontSize(10).TextColor(muted)
 				})
 				if row.Commit.Refs != "" {
