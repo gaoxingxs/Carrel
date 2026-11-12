@@ -7,27 +7,28 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Surfaces as Tern draws them: a cool blue-black ground, the terminal a
-// tile one step lighter, hairlines of white, and one cyan accent that marks
-// only what is in front or needs the person.
+// Surfaces: the window is a ground on which the panels lie as cards, each
+// edged with a hairline and rounded; one cyan accent marks only what is in
+// front or needs the person.
 type palette struct {
 	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint, accent, selected ui.Color
 	green, red, yellow, hover, accentHover, accentPressed, accentText, termFg  ui.Color
 }
 
 var darkPalette = palette{
-	bg: ui.Hex("#0b0e16"), bgSide: ui.Hex("#0b0e16"), bgCenter: ui.Hex("#131620"), bgRaised: ui.Hex("#1b1f2a"),
-	border: ui.Hex("#1e222c"), fg: ui.Hex("#e6e8ec"), muted: ui.Hex("#979ca7"), faint: ui.Hex("#636975"),
-	accent: ui.Hex("#1ba6e0"), selected: ui.Hex("#1b2030"), green: ui.Hex("#4ade80"), red: ui.Hex("#f4644a"),
-	yellow: ui.Hex("#f5b04a"), hover: ui.Hex("#151924"), accentHover: ui.Hex("#44b8e8"), accentPressed: ui.Hex("#1690c4"),
+	bg: ui.Hex("#0b0e16"), bgSide: ui.Hex("#11141d"), bgCenter: ui.Hex("#141721"), bgRaised: ui.Hex("#1c202b"),
+	border: ui.Hex("#222632"), fg: ui.Hex("#e6e8ec"), muted: ui.Hex("#979ca7"), faint: ui.Hex("#636975"),
+	accent: ui.Hex("#1ba6e0"), selected: ui.Hex("#1e2331"), green: ui.Hex("#4ade80"), red: ui.Hex("#f4644a"),
+	yellow: ui.Hex("#f5b04a"), hover: ui.Hex("#181c27"), accentHover: ui.Hex("#44b8e8"), accentPressed: ui.Hex("#1690c4"),
 	accentText: ui.Hex("#03121b"), termFg: ui.Hex("#c8cad0"),
 }
 
+// Light, the panels are cards a shade off white on a cool grey ground.
 var lightPalette = palette{
-	bg: ui.Hex("#f2f3f6"), bgSide: ui.Hex("#f2f3f6"), bgCenter: ui.Hex("#ffffff"), bgRaised: ui.Hex("#e6e8ed"),
-	border: ui.Hex("#dfe2e8"), fg: ui.Hex("#151820"), muted: ui.Hex("#5d6371"), faint: ui.Hex("#989eaa"),
-	accent: ui.Hex("#0a85c2"), selected: ui.Hex("#e1e6ee"), green: ui.Hex("#16884f"), red: ui.Hex("#d2452f"),
-	yellow: ui.Hex("#b7791f"), hover: ui.Hex("#e9ebf0"), accentHover: ui.Hex("#1494d0"), accentPressed: ui.Hex("#0872a7"),
+	bg: ui.Hex("#e9ebef"), bgSide: ui.Hex("#f6f7f9"), bgCenter: ui.Hex("#f9fafb"), bgRaised: ui.Hex("#e6e9ee"),
+	border: ui.Hex("#dcdfe5"), fg: ui.Hex("#161a22"), muted: ui.Hex("#5b6170"), faint: ui.Hex("#979daa"),
+	accent: ui.Hex("#0a85c2"), selected: ui.Hex("#e4e8ee"), green: ui.Hex("#16884f"), red: ui.Hex("#d2452f"),
+	yellow: ui.Hex("#b7791f"), hover: ui.Hex("#eceef2"), accentHover: ui.Hex("#1494d0"), accentPressed: ui.Hex("#0872a7"),
 	accentText: ui.Hex("#ffffff"), termFg: ui.Hex("#1f232c"),
 }
 
@@ -35,8 +36,11 @@ var lightPalette = palette{
 var (
 	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint, accent, selected ui.Color
 	green, red, yellow, hover                                                  ui.Color
-	current                                                                    palette
-	dark                                                                       bool
+	// edge is the hairline round the cards: the text, faint, so that it
+	// lets the ground through.
+	edge    ui.Color
+	current palette
+	dark    bool
 )
 
 // Motion shared by the whole window: hovers fade, things that move spring.
@@ -50,6 +54,7 @@ var (
 // The marks under the tab in front: one each, sliding from tab to tab.
 type tabMark struct{}
 type panelMark struct{}
+type scopeMark struct{}
 
 func init() { usePalette(true) }
 
@@ -61,6 +66,10 @@ func usePalette(isDark bool) {
 	current, dark = p, isDark
 	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint, accent, selected = p.bg, p.bgSide, p.bgCenter, p.bgRaised, p.border, p.fg, p.muted, p.faint, p.accent, p.selected
 	green, red, yellow, hover = p.green, p.red, p.yellow, p.hover
+	edge = p.fg.Alpha(.07)
+	if !isDark {
+		edge = p.fg.Alpha(.09)
+	}
 }
 
 func makeTheme(font string) *ui.Theme {
@@ -144,10 +153,16 @@ var icons = map[string]*ui.SVG{
 	"arrow":    svg(`<path d="M5 12h14m-6-6 6 6-6 6"/>`),
 	"check":    svg(`<path d="m5 12 4 4L19 6"/>`),
 	"spark":    svg(`<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/>`),
-	"claude":   svg(`<path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5M3 8l18 8M8 3l8 18M3 16l18-8M8 21l8-18"/>`),
-	"codex":    svg(`<path d="m8 5-6 7 6 7m8-14 6 7-6 7m-3-12-2 10"/>`),
-	"pi":       svg(`<path d="M5 7h14M9 7v11M15 7v8.5a2.5 2.5 0 0 0 4 2"/>`),
-	"opencode": svg(`<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9v6m4-6v6m4-6v6"/>`),
+	"down":     svg(`<path d="m7 10 5 5 5-5"/>`),
+	"up":       svg(`<path d="m7 14 5-5 5 5"/>`),
+	"vscode":   svg(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9.5-2.5 2.5 2.5 2.5m4-5 2.5 2.5-2.5 2.5"/>`),
+	"cursor":   svg(`<path d="M12 2 3 7v10l9 5 9-5V7Z"/><path d="m3 7 9 5 9-5M12 12v10"/>`),
+	"windsurf": svg(`<path d="M3 15c3-1 4-6 8-6s4 4 7 4 3-2 3-2M3 19c3-1 4-4 8-4s4 3 7 3"/>`),
+	"files":    svg(`<path d="M9 3h7l4 4v11H9Z"/><path d="M16 3v4h4M5 7v14h11"/>`),
+	"changes":  svg(`<path d="M12 4v8M8 8h8M8 19h8"/>`),
+	"back":     svg(`<path d="m15 5-7 7 7 7"/>`),
+	"list":     svg(`<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>`),
+	"tree":     svg(`<path d="M21 12h-8M21 6H8M21 18h-8M3 6v4a2 2 0 0 0 2 2h3M3 10v6a2 2 0 0 0 2 2h3"/>`),
 }
 
 func icon(c *ui.Context, name string) ui.Element {
@@ -158,11 +173,12 @@ func icon(c *ui.Context, name string) ui.Element {
 	return ui.Icon(c, i).Size(16, 16).Shrink(0)
 }
 func iconButton(c *ui.Context, key, name, label string) ui.Element {
-	e := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).Size(28, 28).Center().Radius(6).TextColor(muted).Background(hover.Alpha(0))
+	e := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).Size(28, 28).Center().Radius(6).TextColor(muted).Background(fg.Alpha(0))
+	// A tint of the text shows on the ground and on any card alike.
 	if e.Pressed() {
-		e.Background(bgRaised).TextColor(fg)
+		e.Background(fg.Alpha(.1)).TextColor(fg)
 	} else if e.Hovered() {
-		e.Background(hover).TextColor(fg)
+		e.Background(fg.Alpha(.06)).TextColor(fg)
 	}
 	e.Transition(fade).Children(func() { icon(c, name) })
 	return e
@@ -190,38 +206,33 @@ func appear(c *ui.Context, e ui.Element, from ui.Pose) ui.Element {
 	return e.AnimatePose(to, ui.Snappy)
 }
 
-// brand is an agent's icon and tint.
-func brand(name string) (string, ui.Color) {
-	ic, col := "terminal", muted
+// brand is an agent's mark and tint: the color of its mark, or the text's
+// for a mark in black and white.
+func brand(name string) (*ui.SVG, ui.Color) {
+	mark, col := logos[name], fg
 	switch name {
 	case "Claude Code":
-		ic, col = "claude", ui.Hex("#e08a5f")
-	case "Codex":
-		ic, col = "codex", ui.Hex("#6fcfb4")
+		col = ui.Hex("#d97757")
 	case "Gemini CLI":
-		ic, col = "spark", ui.Hex("#8fa4ff")
-	case "OpenCode":
-		ic, col = "opencode", fg
-	case "Pi":
-		ic, col = "pi", ui.Hex("#c4a7ff")
-	case "自定义":
-		ic, col = "terminal", yellow
+		col = ui.Hex("#4893fc")
+	case agentCustom:
+		mark, col = icons["terminal"], yellow
 	}
-	if !dark && name != "OpenCode" {
-		// The brand tints are light; on a light ground they need depth.
-		col = col.Mix(ui.Hex("#000000"), .3)
+	if mark == nil {
+		mark, col = icons["terminal"], muted
 	}
-	return ic, col
+	return mark, col
 }
 
+// agentIcon is an agent's mark on a tile of its tint, or a neutral one.
 func agentIcon(c *ui.Context, name string, size float32) {
-	ic, col := brand(name)
+	mark, col := brand(name)
 	tint := col.Alpha(.14)
 	if col == muted || col == fg {
 		tint = bgRaised
 	}
 	ui.Box(c).Size(size, size).Center().Radius(size/4 + 1).Background(tint).Shrink(0).Children(func() {
-		icon(c, ic).Size(size*.58, size*.58).TextColor(col)
+		ui.Icon(c, mark).Size(size*.6, size*.6).Shrink(0).TextColor(col)
 	})
 }
 
@@ -238,8 +249,13 @@ func (a *App) followTheme(c *ui.Context) {
 	if want == dark && a.theme != nil {
 		return
 	}
+	flipped := want != dark
 	usePalette(want)
 	a.theme = makeTheme(fontList(a.state.UIFont, uiFont))
+	if flipped {
+		// Not while the frame is built: it makes the terminals' views anew.
+		go a.post(a.redisplayCore)
+	}
 	for _, l := range a.live {
 		l.Term.SetTheme(terminalTheme(), nil)
 		l.Term.SetMinimumContrast(minContrast())

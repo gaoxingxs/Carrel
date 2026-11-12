@@ -37,42 +37,42 @@ func (a *App) paletteItems() []paletteItem {
 	action := func(title, hint, icon string, run func()) {
 		items = append(items, paletteItem{Title: title, Hint: hint, Icon: icon, Run: run})
 	}
-	action("新建终端", shortcut("T"), "plus", a.createTerminal)
-	action("启动 Agent…", "", "spark", a.newSessionForm)
-	action("添加项目", shortcut("O"), "folder", func() { a.editProject("") })
+	action(T("New terminal"), shortcut("T"), "plus", a.createTerminal)
+	action(T("Start agent…"), "", "spark", a.newSessionForm)
+	action(T("Add project"), shortcut("O"), "folder", func() { a.editProject("") })
 	if a.attentionCount() > 0 {
-		action("下一个需要你的 Agent", shortcut("J"), "spark", a.nextAttention)
+		action(T("Next agent that needs you"), shortcut("J"), "spark", a.nextAttention)
 	}
-	action("分屏", shortcut("\\"), "panel", a.toggleSplit)
-	action("专注模式", shortcut("B"), "terminal", func() { a.focusMode = !a.focusMode })
-	action("显示 / 隐藏文件面板", "", "panel", func() { a.showRight = !a.showRight })
-	for _, panel := range []string{"文件", "变更", "图谱"} {
-		action("打开"+panel+"面板", "", map[string]string{"文件": "file", "变更": "branch", "图谱": "branch"}[panel], func() {
-			a.panel, a.showRight, a.focusMode = panel, true, false
+	action(T("Split"), shortcut("\\"), "panel", a.toggleSplit)
+	action(T("Focus mode"), shortcut("B"), "terminal", func() { a.focusMode = !a.focusMode })
+	action(T("Show or hide the file panel"), "", "panel", func() { a.showRight = !a.showRight })
+	for _, panel := range panelIcons {
+		action(Tf("Open the %s panel", T(panel.name)), "", map[string]string{panelFiles: "file", panelChanges: "branch", panelGraph: "branch"}[panel.id], func() {
+			a.panel, a.showRight, a.focusMode = panel.id, true, false
 		})
 	}
-	action("刷新文件与 Git", shortcut("R"), "refresh", func() { a.refreshCatalog(); a.refresh() })
+	action(T("Refresh files and Git"), shortcut("R"), "refresh", func() { a.refreshCatalog(); a.refresh() })
 	if s := a.reviewSession(); s != nil {
-		action("查看此会话的改动", "", "branch", func() { a.reviewChanges(s.ID) })
+		action(T("Review this session's changes"), "", "branch", func() { a.reviewChanges(s.ID) })
 	}
-	action("设置", cmdShortcut(","), "settings", a.openSettings)
+	action(T("Settings"), cmdShortcut(","), "settings", a.openSettings)
 	if dark {
-		action("切换到浅色主题", "", "settings", func() { a.state.Theme = "light"; a.save() })
+		action(T("Switch to the light theme"), "", "settings", func() { a.state.Theme = "light"; a.save() })
 	} else {
-		action("切换到深色主题", "", "settings", func() { a.state.Theme = "dark"; a.save() })
+		action(T("Switch to the dark theme"), "", "settings", func() { a.state.Theme = "dark"; a.save() })
 	}
 	if a.core == nil && !a.coreRunning && !a.install.Running {
-		action("安装 herdr-core", "", "plus", a.installCore)
+		action(T("Install herdr-core"), "", "plus", a.installCore)
 	}
 	for i, id := range a.projectTabs() {
-		name := a.terminalTitle(id, "终端")
-		if t := a.terminalInfo(id); t != nil && t.Agent == "Shell" && name == "终端" {
-			name = "终端 " + string(rune('1'+i))
+		name := a.terminalTitle(id, T("Terminal"))
+		if t := a.terminalInfo(id); t != nil && t.Agent == "Shell" && name == T("Terminal") {
+			name = Tf("Terminal %d", i+1)
 		}
-		items = append(items, paletteItem{Title: name, Hint: "标签", Icon: "terminal", Run: func() { a.selectTab(id) }})
+		items = append(items, paletteItem{Title: name, Hint: T("Tab"), Icon: "terminal", Run: func() { a.selectTab(id) }})
 	}
 	for _, p := range a.state.Projects {
-		items = append(items, paletteItem{Title: p.Name, Hint: "项目", Icon: "folder", Run: func() { a.collapsed[p.ID] = false; a.selectProject(p.ID) }})
+		items = append(items, paletteItem{Title: p.Name, Hint: T("Project"), Icon: "folder", Run: func() { a.collapsed[p.ID] = false; a.selectProject(p.ID) }})
 	}
 	sessions := a.sessionOrder
 	if len(sessions) != len(a.state.Sessions) {
@@ -170,13 +170,13 @@ func (a *App) paletteView(c *ui.Context) {
 		}
 		ui.Row(c).Height(50).Padding(0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
 			icon(c, "search").Size(17, 17).TextColor(faint)
-			ui.TextInputBase(c.Key("palette-query"), &p.Query).Label("命令面板").Placeholder("输入命令、会话或项目").Grow(1).FontSize(14).AutoFocus().
+			ui.TextInputBase(c.Key("palette-query"), &p.Query).Label(T("Command palette")).Placeholder(T("Type a command, session or project")).Grow(1).FontSize(14).AutoFocus().
 				OnChange(p.filter).OnSubmit(func() { a.runPalette(p.Selected) }).
 				OnShortcut(0, ui.KeyDown, move(1)).OnShortcut(0, ui.KeyUp, move(-1))
 		})
 		p.filter()
 		if len(p.shown) == 0 {
-			ui.Text(c, "没有匹配的结果").FontSize(12).TextColor(muted).Padding(18, 18)
+			ui.Text(c, T("No matches")).FontSize(12).TextColor(muted).Padding(18, 18)
 			return
 		}
 		rows := min(len(p.shown), 10)

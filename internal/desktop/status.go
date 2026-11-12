@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"math"
 	"time"
 
 	"agentdesk/internal/hc"
@@ -60,25 +61,39 @@ func (s agentStatus) describe() string {
 	}
 	switch s.State {
 	case "working":
-		return "工作中"
+		return T("Working")
 	case "done":
-		return "已完成"
+		return T("Finished")
 	case "error":
-		return "出错了"
+		return T("Failed")
 	case stateAttention:
-		return "需要你处理"
+		return T("Needs your attention")
 	case "blocked":
 		switch s.Kind {
 		case "permission":
-			return "等待你的确认"
+			return T("Waiting for your approval")
 		case "question":
-			return "有问题要问你"
+			return T("Has a question for you")
 		case "auth":
-			return "需要登录"
+			return T("Needs you to sign in")
 		}
-		return "等待你处理"
+		return T("Waiting for you")
 	}
 	return ""
+}
+
+// shortStatus is a status that needs the person, in a word or two, for a
+// line with no room for describe.
+func shortStatus(s agentStatus) string {
+	switch s.State {
+	case "blocked":
+		return T("Waiting")
+	case "done":
+		return T("Finished")
+	case "error":
+		return T("Failed")
+	}
+	return T("Needs you")
 }
 
 // setStatus records a terminal's new status and, when it newly needs the
@@ -211,7 +226,7 @@ func (a *App) alert(id string, l *liveSession) {
 		title = s.Name
 	}
 	if title == "" {
-		title = "终端"
+		title = T("Terminal")
 	}
 	if a.alertFn != nil && !a.state.Quiet {
 		a.alertFn(id, title, l.Status.describe())
@@ -269,13 +284,71 @@ func (a *App) nextAttention() {
 	}
 }
 
-// statusDot shows a status as a small colored dot; nothing for none.
+// waits: the agent waits on the person, who must act for it to go on.
+func (s agentStatus) waits() bool {
+	return s.State == "blocked" || s.State == stateAttention && !s.Seen
+}
+
+// statusDot shows a status as a mark a dot wide; nothing for none.
 func statusDot(c *ui.Context, st agentStatus, size float32) {
-	if col, ok := st.color(); ok {
-		d := ui.Box(c).Size(size, size).Radius(size / 2).Background(col).Shrink(0).Tooltip(st.describe())
-		if st.State == "working" || st.needsYou() {
-			// A halo, still: a pulse would draw frames for as long as an agent works.
-			d.Shadow(0, 0, 0, size/2.5, col.Alpha(.24))
-		}
+	col, ok := st.color()
+	if !ok {
+		return
 	}
+	mark := markStill
+	switch {
+	case st.State == "working":
+		mark = markTurning
+	case st.waits():
+		mark = markPulsing
+	}
+	activityMark(c, mark, col, size).Tooltip(st.describe())
+}
+
+// How an activity mark moves.
+const (
+	markStill   = iota // a dot in a faint halo: done or failed
+	markTurning        // an arc turning round its ring: at work
+	markPulsing        // a dot whose halo swells and fades: waiting
+)
+
+// activityMark draws a mark size wide at the middle of a box twice as wide,
+// which holds its halo, so that it is centered wherever the box is. A mark
+// that moves paints itself again in steps, about 15 a second, without the
+// view being built, and only while it is in view.
+func activityMark(c *ui.Context, mark int, col ui.Color, size float32) ui.Element {
+	return ui.Box(c).Size(size*2, size*2).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, size/2
+		dot := func(radius float32, col ui.Color) { p.FillPath((&ui.Path{}).Circle(cx, cy, radius), col) }
+		switch mark {
+		case markTurning:
+			at := stepped(p, 1100, 18)
+			w := max(1.4, size*.22)
+			ring := rad + .5
+			p.StrokePath((&ui.Path{}).Circle(cx, cy, ring), w, col.Alpha(.22))
+			const sweep, n = 1.9, 12 // radians, and points along the arc
+			points := make([][2]float32, n+1)
+			for i := range points {
+				a := float64(at)*2*math.Pi + sweep*float64(i)/n - math.Pi/2
+				points[i] = [2]float32{cx + ring*float32(math.Cos(a)), cy + ring*float32(math.Sin(a))}
+			}
+			p.StrokePolyline(points, w, col)
+		case markPulsing:
+			at := stepped(p, 1500, 24)
+			dot(rad*(1+at), col.Alpha(.42*(1-at)))
+			dot(rad, col)
+		default:
+			dot(rad*1.6, col.Alpha(.18))
+			dot(rad, col)
+		}
+	})
+}
+
+// stepped is how far through a cycle of ms milliseconds the frame is, from
+// 0 to 1, in one of steps steps, and asks for the paint of the next.
+func stepped(p *ui.Painter, ms, steps int64) float32 {
+	now := p.Now().UnixMilli() % ms
+	step := ms / steps
+	p.After(time.Duration(step-now%step) * time.Millisecond)
+	return float32(now/step*step) / float32(ms)
 }

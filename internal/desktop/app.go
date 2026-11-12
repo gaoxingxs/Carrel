@@ -2,7 +2,7 @@ package desktop
 
 import (
 	"context"
-	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +13,8 @@ import (
 	"agentdesk/internal/agents"
 	"agentdesk/internal/gitrepo"
 	"agentdesk/internal/hc"
+	"agentdesk/internal/i18n"
+	"agentdesk/internal/procjob"
 	"agentdesk/internal/workspace"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
@@ -28,12 +30,14 @@ type treeNode struct {
 }
 
 // preview is what the center shows over the terminal: text to read, or a
-// document to edit, with its changes when Changes is set.
+// document to edit, with its changes when Changes is set. A document's
+// lies in a tab of its project, or over the window.
 type preview struct {
-	Title   string
-	Lines   []string
-	Doc     *document
-	Changes *editor.DiffState
+	Title     string
+	Lines     []string
+	Doc       *document
+	Changes   *editor.DiffState
+	ProjectID string
 }
 type liveSession struct {
 	Term       *terminal.Terminal
@@ -59,6 +63,8 @@ type liveSession struct {
 	gen       int
 	lastInput time.Time
 	StartErr  string // why the program could not start
+	// title is what the program titled the terminal.
+	title string
 }
 type projectForm struct {
 	Open                         bool
@@ -79,47 +85,58 @@ type historyWrite struct {
 }
 
 type App struct {
-	state                workspace.State
-	store                *workspace.Store
-	win                  *mygo.Window
-	theme                *ui.Theme
-	ctx                  context.Context
-	cancel               context.CancelFunc
-	closing              atomic.Bool
-	updates              chan func()
-	saves                chan workspace.State
-	saved                chan struct{}
-	historyJobs          chan historyWrite
-	historyPending       map[string][]byte
-	historyVersion       map[string]uint64
-	live                 map[string]*liveSession
-	terminals            []workspace.Session
-	catalogRecords       []agents.Record
-	catalogLoaded        bool
-	discoveryRoots       *agents.Roots
-	catalogRefresh       chan struct{}
-	core                 *hc.Client
-	ending               []*terminal.Terminal // local terminals closed but maybe not yet ended
-	coreVersion          string
-	coreRunning          bool   // connecting, connected or reconnecting
-	coreErr              string // why the last connection failed
-	install              coreInstall
-	installerArgv        []string // the installer; nil is the official one
-	agentsFound          map[string]bool
-	pathRefreshed        time.Time
-	focused              bool
-	badge                int
-	alertFn              func(id, title, body string) // nil in tests
-	alertDelay           time.Duration
-	alerting             map[string]bool
-	splitID              string // the terminal beside the one in front
-	splitPercent         float32
-	changeScope          string // "" the working tree, "session" the agent's own changes
-	review               sessionChanges
-	reviewRequest        uint64
-	monitorTargets       chan []processTarget
-	search               string
-	collapsed            map[string]bool
+	state          workspace.State
+	store          *workspace.Store
+	win            *mygo.Window
+	theme          *ui.Theme
+	ctx            context.Context
+	cancel         context.CancelFunc
+	closing        atomic.Bool
+	updates        chan func()
+	saves          chan workspace.State
+	saved          chan struct{}
+	historyJobs    chan historyWrite
+	historyPending map[string][]byte
+	historyVersion map[string]uint64
+	live           map[string]*liveSession
+	terminals      []workspace.Session
+	catalogRecords []agents.Record
+	catalogLoaded  bool
+	discoveryRoots *agents.Roots
+	catalogRefresh chan struct{}
+	core           *hc.Client
+	ending         []*terminal.Terminal // local terminals closed but maybe not yet ended
+	coreVersion    string
+	coreRunning    bool   // connecting, connected or reconnecting
+	coreErr        string // why the last connection failed
+	install        coreInstall
+	coreServer     coreServer
+	installerArgv  []string // the installer; nil is the official one
+	agentsFound    map[string]bool
+	pathRefreshed  time.Time
+	focused        bool
+	badge          int
+	alertFn        func(id, title, body string) // nil in tests
+	alertDelay     time.Duration
+	alerting       map[string]bool
+	splitID        string // the terminal beside the one in front
+	splitPercent   float32
+	changeScope    string // "" the working tree, "session" the agent's own changes
+	review         sessionChanges
+	reviewRequest  uint64
+	// changeFolds are the folders folded in the change trees, by scope and
+	// path; foldsChanged counts their changes, for the trees kept.
+	changeFolds             map[string]bool
+	foldsChanged            int
+	changeTree, sessionTree changeRows
+	changeList, sessionList ui.ListState
+	// commit is the commit the graph panel shows, nil for the graph.
+	commit         *commitView
+	monitorTargets chan []processTarget
+	search         string
+	collapsed      map[string]bool
+	// showAll lists all of a project's sessions, not the latest alone.
+	showAll              map[string]bool
 	panel                string
 	showRight, focusMode bool
 	root                 string
@@ -137,19 +154,32 @@ type App struct {
 	lastRefresh          time.Time
 	git                  gitrepo.Status
 	graph                []gitrepo.GraphRow
-	gitError             string
-	loading              bool
-	request              uint64
-	gitRequest           uint64
-	previewRequest       uint64
-	// docs are the files open to edit, by path; shownDoc the one in front
+	// gitRoots are the repositories the Git panels can show; gitChoice the
+	// one chosen, as the list names it.
+	gitRoots       []string
+	gitChoice      string
+	gitError       string
+	graphStale     bool // the history was not read with the last status
+	loading        bool
+	request        uint64
+	gitRequest     uint64
+	previewRequest uint64
+	// docs are the files open to edit, by path; shown what showed them
 	// when they were last released.
-	docs     map[string]*document
-	shownDoc *document
-	code     *editor.Theme
-	codeFor  *ui.Theme
+	docs  map[string]*document
+	shown docsShown
+	// fileTabs are the files open in tabs; popup the one over the window.
+	fileTabs  []*preview
+	popup     *preview
+	popupOpen bool
+	// gaps is theme with its dividers unseen, made for gapsFor.
+	gaps, gapsFor *ui.Theme
+	code          *editor.Theme
+	codeFor       *ui.Theme
 	// closeAnyway closes the window over unsaved edits, once asked.
-	closeAnyway          bool
+	closeAnyway bool
+	// openers are the apps installed that the project can open in.
+	openers              []opener
 	preview              *preview
 	projectForm          projectForm
 	sessionForm          sessionForm
@@ -160,7 +190,7 @@ type App struct {
 	confirmText          string
 	confirmAction        func()
 	message              string
-	messageUntil         time.Time
+	toast                bool // message is yet to show
 	settings             settingsForm
 	palette              commandPalette
 	paletteList          ui.ListState
@@ -168,7 +198,7 @@ type App struct {
 
 func newApp(store *workspace.Store, state workspace.State) *App {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{state: state, store: store, theme: makeTheme(fontList(state.UIFont, uiFont)), ctx: ctx, cancel: cancel, updates: make(chan func(), 128), saves: make(chan workspace.State, 1), saved: make(chan struct{}), live: map[string]*liveSession{}, collapsed: map[string]bool{}, panel: "文件", showRight: true, files: map[string][]workspace.Entry{}, expanded: map[string]bool{}, fileLoading: map[string]bool{}, fileErrors: map[string]string{}, docs: map[string]*document{}}
+	a := &App{state: state, store: store, theme: makeTheme(fontList(state.UIFont, uiFont)), ctx: ctx, cancel: cancel, updates: make(chan func(), 128), saves: make(chan workspace.State, 1), saved: make(chan struct{}), live: map[string]*liveSession{}, collapsed: map[string]bool{}, showAll: map[string]bool{}, panel: panelFiles, showRight: true, files: map[string][]workspace.Entry{}, expanded: map[string]bool{}, fileLoading: map[string]bool{}, fileErrors: map[string]string{}, docs: map[string]*document{}, changeFolds: map[string]bool{}}
 	restoreCtrlC()
 	a.alertDelay, a.alerting = 150*time.Millisecond, map[string]bool{}
 	a.splitPercent = 50
@@ -177,6 +207,16 @@ func newApp(store *workspace.Store, state workspace.State) *App {
 	a.historyVersion = map[string]uint64{}
 	a.catalogRefresh = make(chan struct{}, 1)
 	a.monitorTargets = make(chan []processTarget, 1)
+	// Programs named by hand were the agent 自定义 before the interface
+	// spoke English.
+	for i := range a.state.Sessions {
+		if a.state.Sessions[i].Agent == "自定义" {
+			a.state.Sessions[i].Agent = agentCustom
+		}
+	}
+	if a.state.LastAgent == "自定义" {
+		a.state.LastAgent = agentCustom
+	}
 	// Legacy Shell entries were terminal tabs, not agent conversations. Their
 	// files remain on disk; the new list only contains agent conversations.
 	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.Agent == "Shell" })
@@ -263,6 +303,9 @@ func (a *App) forget(ids ...string) {
 }
 
 func Run(data, project, smoke string) error {
+	leaveAgentSession()
+	// Local terminals end with the window, also when it is killed.
+	procjob.Contain()
 	mygo.App.SetName("AgentDesk")
 	mygo.App.SetPath(mygo.PathUserData, data)
 	if smoke == "" && !mygo.App.RequestSingleInstanceLock() {
@@ -272,6 +315,7 @@ func Run(data, project, smoke string) error {
 	if err != nil {
 		return err
 	}
+	i18n.Set(state.Language)
 	a := newApp(store, state)
 	if project != "" {
 		p, err := workspace.NormalizeProject(workspace.Project{Root: project})
@@ -305,13 +349,19 @@ func Run(data, project, smoke string) error {
 		}
 	})
 	mygo.App.WhenReady(func() {
-		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AgentDesk", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 48, BackgroundColor: "#0b0e16", StateKey: "workspace", Content: ui.View(a.view)})
+		// The ground the first frame paints, so that opening and resizing
+		// show no flash of the other theme.
+		ground := "#e9ebef"
+		if a.state.Theme == "dark" || a.state.Theme == "" && mygo.Theme.IsDark() {
+			ground = "#0b0e16"
+		}
+		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AgentDesk", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: ground, StateKey: "workspace", Content: ui.View(a.view)})
 		a.win.OnClose(func(e *mygo.CloseEvent) {
 			if a.closeAnyway || a.unsaved() == 0 {
 				return
 			}
 			e.PreventDefault()
-			a.ask(fmt.Sprintf("%d 个文件有未保存的修改。仍然关闭？", a.unsaved()), func() {
+			a.ask(Tf("%d files have unsaved changes. Close anyway?", a.unsaved()), func() {
 				a.closeAnyway = true
 				a.win.Close()
 			})
@@ -329,6 +379,8 @@ func Run(data, project, smoke string) error {
 		}
 		a.startDiscovery()
 		a.findAgents()
+		a.findOpeners()
+		go sweepPastes(time.Now())
 		if smoke == "" {
 			a.startCore()
 		}
@@ -336,6 +388,7 @@ func Run(data, project, smoke string) error {
 			a.focused = true
 			if time.Since(a.lastRefresh) > 2*time.Second {
 				a.findAgents()
+				a.findOpeners()
 				a.refresh()
 				a.refreshCatalog()
 			}
@@ -417,6 +470,7 @@ func (a *App) save() {
 	s := a.state
 	s.Projects = slices.Clone(s.Projects)
 	s.Sessions = slices.Clone(s.Sessions)
+	s.Removed = maps.Clone(s.Removed)
 	if l := a.live[s.ActiveSession]; l != nil && !l.History {
 		s.ActiveSession = l.SessionID
 	} else if s.Session(s.ActiveSession) == nil {
@@ -432,7 +486,7 @@ func (a *App) save() {
 		a.saves <- s
 	}
 }
-func (a *App) notify(text string) { a.message = text; a.messageUntil = time.Now().Add(7 * time.Second) }
+func (a *App) notify(text string) { a.message, a.toast = text, true }
 
 func (a *App) shutdown() {
 	if a.closing.Swap(true) {
@@ -487,6 +541,8 @@ func (a *App) selectProject(id string) {
 	a.root = p.Root
 	a.git = gitrepo.Status{}
 	a.graph = nil
+	a.gitRoots = nil
+	a.commit = nil
 	a.files = map[string][]workspace.Entry{}
 	a.resetWatch(*p)
 	a.preview = nil
@@ -517,9 +573,15 @@ func (a *App) refresh() {
 	a.gitError = ""
 	a.fileLoading = map[string]bool{}
 	a.fileErrors = map[string]string{}
+	// The main folder shows its files at first, the extra ones folded.
 	for _, r := range p.Roots() {
-		a.expanded[treeKey(r, "")] = true
-		a.loadDir(*p, r, "")
+		k := treeKey(r, "")
+		if _, set := a.expanded[k]; !set {
+			a.expanded[k] = r == p.Root
+		}
+		if a.expanded[k] {
+			a.loadDir(*p, r, "")
+		}
 	}
 	a.rebuildTree()
 	a.loadGit()
@@ -530,19 +592,38 @@ func (a *App) loadGit() {
 		a.loadSessionChanges()
 	}
 	a.gitRequest++
-	root, req := a.root, a.gitRequest
+	asked, req := a.root, a.gitRequest
+	var roots []string
+	if p := a.state.Project(a.state.ActiveProject); p != nil {
+		roots = p.Roots()
+	}
 	if a.gitCancel != nil {
 		a.gitCancel()
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.gitCancel = cancel
 	a.loading = true
+	// The history walks the whole graph (--topo-order), slow in a large
+	// repository: it is read only while the graph shows, and otherwise
+	// marked stale, as the watcher refreshes every 2 s under an agent.
+	withGraph := a.graphShown()
 	go func() {
+		// A folder in no repository shows those right under it.
+		var repos []string
+		for _, r := range roots {
+			repos = append(repos, gitrepo.Repositories(ctx, r)...)
+		}
+		root := asked
+		if len(repos) > 0 && !slices.ContainsFunc(repos, func(r string) bool { return workspace.SamePath(r, asked) }) {
+			root = repos[0]
+		}
 		status, err := gitrepo.ReadStatus(ctx, root)
 		var graph []gitrepo.GraphRow
 		if err == nil {
 			// Known before a change opens, which then starts one Git, not two.
 			_, _ = gitrepo.Toplevel(ctx, root)
+		}
+		if err == nil && withGraph {
 			history, herr := gitrepo.History(ctx, root)
 			if herr == nil {
 				graph = gitrepo.Layout(history)
@@ -551,18 +632,25 @@ func (a *App) loadGit() {
 			}
 		}
 		a.post(func() {
-			if req != a.gitRequest || root != a.root {
+			if req != a.gitRequest || asked != a.root {
 				return
 			}
+			a.root, a.gitRoots = root, repos
 			a.loading = false
 			a.git = status
-			a.graph = graph
+			a.graphStale = !withGraph
+			if withGraph {
+				a.graph = graph
+			}
 			if err != nil {
 				a.gitError = err.Error()
 			}
 		})
 	}()
 }
+
+// graphShown: the commit graph is on screen.
+func (a *App) graphShown() bool { return a.panel == panelGraph && a.showRight && !a.focusMode }
 
 func treeKey(root, path string) string { return root + "\x00" + path }
 func (a *App) loadDir(project workspace.Project, root, path string) {
@@ -690,7 +778,7 @@ func (a *App) saveProject() {
 			}
 			for _, other := range a.state.Projects {
 				if other.ID != p.ID && workspace.SamePath(other.Root, p.Root) {
-					a.projectForm.Error = "此主目录已在工作区中"
+					a.projectForm.Error = T("This main folder is already in the workspace")
 					return
 				}
 			}
@@ -707,7 +795,7 @@ func (a *App) saveProject() {
 }
 func (a *App) pickDirectory(extra bool) {
 	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "选择项目目录", Directory: true, Multiple: extra})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: T("Choose a project folder"), Directory: true, Multiple: extra})
 		a.post(func() {
 			if err != nil {
 				a.projectForm.Error = err.Error()
@@ -732,7 +820,7 @@ func (a *App) pickDirectory(extra bool) {
 	}()
 }
 func (a *App) removeProject(id string) {
-	a.ask("从工作台移除此项目及其会话？项目文件会保留。", func() {
+	a.ask(T("Remove this project and its sessions from AgentDesk? Its files stay."), func() {
 		if a.state.ActiveProject == id {
 			a.state.ActiveSession = ""
 		}
@@ -747,6 +835,7 @@ func (a *App) removeProject(id string) {
 			a.forget(s.ID)
 		}
 		a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.ProjectID == id })
+		a.fileTabs = slices.DeleteFunc(a.fileTabs, func(p *preview) bool { return p.ProjectID == id })
 		a.state.Projects = slices.DeleteFunc(a.state.Projects, func(p workspace.Project) bool { return p.ID == id })
 		if a.state.ActiveProject == id {
 			a.state.ActiveProject = ""
@@ -784,30 +873,30 @@ func (a *App) snapshot(id string, t *terminal.Terminal) {
 
 func (a *App) statusText() string {
 	if a.loading {
-		return "正在读取 Git…"
+		return T("Reading Git…")
 	}
 	if a.gitError != "" {
-		if title, _ := gitProblem(a.gitError); title == "不是 Git 仓库" {
-			return "本地工作区"
+		if notRepository(a.gitError) {
+			return T("Local workspace")
 		}
-		return "Git 不可用"
+		return T("Git unavailable")
 	}
 	if a.git.Branch != "" {
 		return a.git.Branch
 	}
-	return "本地工作区"
+	return T("Local workspace")
 }
 
 func humanTime(t time.Time) string {
 	d := time.Since(t)
 	if d < time.Minute {
-		return "刚刚"
+		return T("now")
 	}
 	if d < time.Hour {
-		return fmt.Sprintf("%d 分钟", int(d.Minutes()))
+		return Tf("%d min", int(d.Minutes()))
 	}
 	if d < 24*time.Hour {
-		return fmt.Sprintf("%d 小时", int(d.Hours()))
+		return Tf("%d h", int(d.Hours()))
 	}
 	return t.Format("01/02")
 }
