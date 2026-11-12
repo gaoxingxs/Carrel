@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"agentdesk/internal/i18n"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -65,6 +66,27 @@ type State struct {
 	// interface and for terminals and code; empty is the platform's.
 	UIFont       string `json:"uiFont,omitempty"`
 	TerminalFont string `json:"terminalFont,omitempty"`
+	// LetterSpacing is the terminal's cell width in percent of the font's
+	// advance; 0 is 100.
+	LetterSpacing float32 `json:"letterSpacing,omitempty"`
+	// Openers are the apps the title bar opens the project in, in order;
+	// null is the defaults, and empty none.
+	Openers []string `json:"openers"`
+	// FilePopup opens files over the window rather than in tabs; AutoSave
+	// saves edits as typing pauses; WordWrap wraps long lines.
+	FilePopup bool `json:"filePopup,omitempty"`
+	AutoSave  bool `json:"autoSave,omitempty"`
+	WordWrap  bool `json:"wordWrap,omitempty"`
+	// ChangesTree lists changed files by folder.
+	ChangesTree bool `json:"changesTree,omitempty"`
+	// Language is the interface's: "zh", or "" for English.
+	Language string `json:"language,omitempty"`
+	// Removed are the agent conversations taken off the list, by session
+	// ID, with when: one its agent writes to since comes back.
+	Removed map[string]time.Time `json:"removed,omitempty"`
+	// LocalTerminals keeps terminals in this process though herdr-core is
+	// installed.
+	LocalTerminals bool `json:"localTerminals,omitempty"`
 }
 
 func DefaultState() State {
@@ -82,7 +104,7 @@ func ID() string {
 func NormalizeProject(p Project) (Project, error) {
 	root, err := directory(p.Root)
 	if err != nil {
-		return p, fmt.Errorf("主目录: %w", err)
+		return p, fmt.Errorf(i18n.T("Main folder: %w"), err)
 	}
 	p.Root = root
 	if strings.TrimSpace(p.Name) == "" {
@@ -100,7 +122,7 @@ func NormalizeProject(p Project) (Project, error) {
 		}
 		dir, err := directory(path)
 		if err != nil {
-			return p, fmt.Errorf("附加目录: %w", err)
+			return p, fmt.Errorf(i18n.T("Extra folder: %w"), err)
 		}
 		if !seen[pathKey(dir)] {
 			extra = append(extra, dir)
@@ -113,7 +135,7 @@ func NormalizeProject(p Project) (Project, error) {
 
 func directory(path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
-		return "", errors.New("请选择目录")
+		return "", errors.New(i18n.T("Choose a folder"))
 	}
 	path, err := filepath.Abs(strings.TrimSpace(path))
 	if err != nil {
@@ -128,7 +150,7 @@ func directory(path string) (string, error) {
 		return "", err
 	}
 	if !info.IsDir() {
-		return "", errors.New("路径不是文件夹")
+		return "", errors.New(i18n.T("The path is not a folder"))
 	}
 	return filepath.Clean(path), nil
 }
@@ -165,10 +187,10 @@ func Resolve(p Project, root, relative string) (string, error) {
 		}
 	}
 	if !allowed {
-		return "", errors.New("目录不属于此项目")
+		return "", errors.New(i18n.T("The folder is not in this project"))
 	}
 	if filepath.IsAbs(relative) {
-		return "", errors.New("需要相对路径")
+		return "", errors.New(i18n.T("A relative path is needed"))
 	}
 	full, err := filepath.EvalSymlinks(filepath.Join(root, relative))
 	if err != nil {
@@ -176,7 +198,7 @@ func Resolve(p Project, root, relative string) (string, error) {
 	}
 	rel, err := filepath.Rel(base, full)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", errors.New("路径超出项目目录")
+		return "", errors.New(i18n.T("The path leads outside the project"))
 	}
 	return full, nil
 }
