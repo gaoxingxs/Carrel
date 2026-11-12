@@ -71,7 +71,11 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 	if d := a.preview.Doc; d == nil || !strings.Contains(d.state.Buffer.String(), "func main() {}") {
 		t.Fatal("file content missing from native preview")
 	}
-	click(t, tt, "返回终端")
+	tt.Advance(time.Second) // the tab grown in
+	click(t, tt, "关闭 main.go")
+	if a.preview != nil || len(a.fileTabs) != 0 {
+		t.Fatal("closing the file's tab did not bring the terminal back")
+	}
 	write("main.go", "package main\n\nfunc main() { println(\"native\") }\n")
 	waitUI(t, tt, func() bool { return !a.loading && len(a.git.Changes) == 1 })
 	click(t, tt, "变更")
@@ -100,6 +104,7 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 	click(t, tt, "取消暂存 main.go")
 	waitUI(t, tt, func() bool { return !a.loading && len(a.git.Changes) == 1 && a.git.Changes[0].Index == " " })
 	click(t, tt, "图谱")
+	waitUI(t, tt, func() bool { return !a.loading && len(a.graph) > 0 })
 	if len(a.graph) != 4 || len(a.graph[0].Edges) != 2 {
 		t.Fatal("merge graph lost parents")
 	}
@@ -278,4 +283,91 @@ func TestEditAndSaveFile(t *testing.T) {
 	}
 	a.checkDocuments()
 	waitUI(t, tt, func() bool { return d.state.Buffer.String() == "reloaded\n" })
+}
+
+func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
+	a := testApp(t)
+	root := t.TempDir()
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "files"}
+	a.state.Projects = []workspace.Project{p}
+	a.selectProject(p.ID)
+	tt := ui.NewTester(a.view, 1440, 900)
+	waitUI(t, tt, func() bool { return len(a.fileRows) >= 4 })
+
+	// Tabs: each file its own, opening one again brings its tab back.
+	a.state.AutoSave, a.state.WordWrap = true, true
+	click(t, tt, "文件 "+root+"/a.md")
+	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc != nil })
+	first := a.preview
+	click(t, tt, "文件 "+root+"/b.md")
+	waitUI(t, tt, func() bool { return a.preview != nil && a.preview != first })
+	click(t, tt, "文件 "+root+"/a.md")
+	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc == first.Doc })
+	if len(a.fileTabs) != 2 {
+		t.Fatalf("%d tabs, want 2", len(a.fileTabs))
+	}
+	if !a.preview.Doc.state.SoftWrap {
+		t.Fatal("word wrap not applied")
+	}
+	a.cycleTab(1)
+	if a.preview == nil || filepath.Base(a.preview.Doc.Path) != "b.md" {
+		t.Fatal("Ctrl+Tab did not reach the next file tab")
+	}
+
+	// Auto save writes once typing pauses, and shows no save button.
+	d := a.preview.Doc
+	d.state.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "auto "})
+	tt.Frame()
+	if tt.HasText("保存") {
+		t.Fatal("save button shown with auto save")
+	}
+	waitUI(t, tt, func() bool { b, _ := os.ReadFile(filepath.Join(root, "b.md")); return string(b) == "auto b.md\n" })
+	waitUI(t, tt, func() bool { return !d.dirty() })
+
+	// The popup: over the window, the tabs left as they were; closing it
+	// over unsaved edits asks first.
+	a.state.AutoSave, a.state.FilePopup = false, true
+	tabs := len(a.fileTabs)
+	click(t, tt, "文件 "+root+"/c.md")
+	waitUI(t, tt, func() bool { return a.popup != nil })
+	if len(a.fileTabs) != tabs {
+		t.Fatal("popup opened a tab")
+	}
+	pd := a.popup.Doc
+	pd.state.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
+	tt.Frame()
+	tt.Advance(time.Second) // the popup risen in
+	click(t, tt, "关闭 c.md")
+	if !a.confirmOpen || a.popup == nil {
+		t.Fatal("closing the popup dropped unsaved edits without asking")
+	}
+	click(t, tt, "确认")
+	if a.popup != nil || a.docs[pd.Path] != nil {
+		t.Fatal("discarded popup still open")
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "c.md")); string(b) != "c.md\n" {
+		t.Fatalf("discarded edits written: %q", b)
+	}
+
+	// A diff in the popup closes as a file does.
+	d = a.newDocument(workspace.File{Path: filepath.Join(root, "c.md"), Text: "c.md\n"})
+	a.docs[d.Path] = d
+	before := editor.NewBuffer("old\n")
+	a.showDocument(&preview{Title: "c.md · 变更", Doc: d, Changes: &editor.DiffState{Old: before, New: d.state.Buffer, Layout: editor.DiffSplit}})
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	click(t, tt, "关闭 c.md · 变更")
+	for i := 0; i < 20; i++ {
+		tt.Move(float32(300+i*10), 300)
+		tt.Advance(20 * time.Millisecond)
+	}
+	if a.popup != nil {
+		t.Fatal("diff popup still open")
+	}
 }

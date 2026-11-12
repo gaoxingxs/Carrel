@@ -126,6 +126,16 @@ func coreApp(t *testing.T, dir string) (*App, *hc.Client) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
+	// The core keeps terminals after their window: a test's go with it.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		terms, _ := c.List(ctx, a.coreLabels(), true)
+		for _, term := range terms {
+			_ = c.Kill(ctx, term.Address)
+			_ = c.Remove(ctx, term.Address)
+		}
+	})
 	terms, err := c.List(ctx, a.coreLabels(), true)
 	if err != nil {
 		t.Fatal(err)

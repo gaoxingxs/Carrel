@@ -66,7 +66,7 @@ func TestSessionChangesExcludeThePersonsEdits(t *testing.T) {
 	if len(a.review.changes) != 1 || a.review.changes[0].Path != "agent.go" {
 		t.Fatalf("session changes: %+v", a.review.changes)
 	}
-	if !tt.HasText("此会话 1") || !tt.HasText("工作区 2") {
+	if !tt.HasText("此会话") || !tt.HasText("工作区") || !tt.HasText("1") || !tt.HasText("2") {
 		t.Fatal("scope counts missing")
 	}
 	click(t, tt, "差异 agent.go")
@@ -74,7 +74,8 @@ func TestSessionChangesExcludeThePersonsEdits(t *testing.T) {
 	if c := a.preview.Changes; c == nil || c.Old.String() != "" || c.New.String() != "package main\n\nfunc agent() {}\n" {
 		t.Fatal("session diff not shown")
 	}
-	click(t, tt, "返回终端")
+	tt.Advance(time.Second) // the tab grown in
+	click(t, tt, "关闭 agent.go · 此会话")
 	click(t, tt, "变更范围 工作区")
 	if a.changeScope != "" || !tt.HasText("README.md") {
 		t.Fatalf("working tree scope lost: scope=%q", a.changeScope)

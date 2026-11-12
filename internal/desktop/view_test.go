@@ -1,9 +1,11 @@
 package desktop
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -107,7 +109,7 @@ func TestNativeWorkspaceForms(t *testing.T) {
 	}
 	click(t, tt, "取消")
 	click(t, tt, "变更")
-	if a.panel != "变更" {
+	if a.panel != panelChanges {
 		t.Fatal("tab switch failed")
 	}
 	tt.Key(appMod, ui.KeyB)
@@ -204,5 +206,41 @@ func TestSecondLaunchProjectArgument(t *testing.T) {
 	again, _ := workspace.NormalizeProject(workspace.Project{Root: cwd})
 	if a.addProject(again) != id || len(a.state.Projects) != 1 {
 		t.Fatal("same folder added twice")
+	}
+}
+
+func TestOlderSessionsFoldBehindShowMore(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Name: "AgentDesk", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	for i := range 8 {
+		a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: fmt.Sprintf("会话 %d", i), Updated: time.Now().Add(-time.Duration(i) * time.Hour)})
+	}
+	// The oldest is in front, so it stays listed.
+	a.state.ActiveSession = a.state.Sessions[7].ID
+	tt := ui.NewTester(a.view, 1440, 900)
+	if !tt.HasText("会话 4") || tt.HasText("会话 5") || !tt.HasText("会话 7") || !tt.HasText("显示更多 · 2") {
+		t.Fatal("older sessions not folded behind show more")
+	}
+	click(t, tt, "显示更多 · 2")
+	if !tt.HasText("会话 5") || !tt.HasText("收起") {
+		t.Fatal("show more did not list them all")
+	}
+	click(t, tt, "收起")
+	if tt.HasText("会话 5") {
+		t.Fatal("did not fold again")
+	}
+	a.search = "会话 6"
+	tt.Frame()
+	if !tt.HasText("会话 6") || tt.HasText("显示更多") {
+		t.Fatal("a search should list every match")
+	}
+	a.search = ""
+	if err := tt.RightClick("项目 AgentDesk"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(tt.Menu(), openLabel(fileManager())) {
+		t.Fatalf("no file manager in the project menu: %v", tt.Menu())
 	}
 }

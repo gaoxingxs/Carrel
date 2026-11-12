@@ -1,0 +1,227 @@
+package desktop
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"agentdesk/internal/gitrepo"
+	"agentdesk/internal/workspace"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestChangeTreeFoldersFirstAndJoined(t *testing.T) {
+	changes := []gitrepo.Change{{Path: "z.go"}, {Path: "internal/desktop/view.go"}, {Path: "internal/desktop/a.go"}, {Path: "docs/a/b.md"}, {Path: "docs/c.md"}}
+	var got []string
+	for _, n := range changeTree(changes, func(string) bool { return false }) {
+		got = append(got, strings.Repeat("  ", n.Depth)+n.Name)
+	}
+	want := []string{"docs", "  a", "    b.md", "  c.md", "internal/desktop", "  a.go", "  view.go", "z.go"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("tree:\n%s", strings.Join(got, "\n"))
+	}
+	rows := changeTree(changes, func(dir string) bool { return dir == "internal/desktop" })
+	if len(rows) != 6 || rows[4].Files != 2 {
+		t.Fatalf("folded: %+v", rows)
+	}
+}
+
+func TestSessionMarksLeaveTerminals(t *testing.T) {
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+	t.Setenv("CLAUDE_EFFORT", "high")
+	leaveAgentSession()
+	for _, k := range []string{"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_EFFORT"} {
+		if _, ok := os.LookupEnv(k); ok {
+			t.Fatalf("%s inherited", k)
+		}
+	}
+	// Set by the person, without an agent's marks, it stays.
+	t.Setenv("CLAUDE_EFFORT", "low")
+	leaveAgentSession()
+	if os.Getenv("CLAUDE_EFFORT") != "low" {
+		t.Fatal("the person's setting removed")
+	}
+	env := clearSessionMarks(map[string]string{"TERM": "xterm-256color"})
+	if v, ok := env["CLAUDE_CODE_CHILD_SESSION"]; !ok || v != "" || env["TERM"] != "xterm-256color" {
+		t.Fatalf("core terminal env: %v", env)
+	}
+}
+
+func TestTitleNamesADetectedConversation(t *testing.T) {
+	for title, want := range map[string]string{
+		"✳ Fix the sidebar spacing":   "Fix the sidebar spacing",
+		"⠂ 修复侧栏间距":                    "修复侧栏间距",
+		"✳ Claude Code":               "",
+		`C:\WINDOWS\system32\cmd.exe`: "",
+		"Windows PowerShell":          "",
+		"":                            "",
+	} {
+		if got := titleName(title, "Claude Code"); got != want {
+			t.Errorf("%q: %q, want %q", title, got, want)
+		}
+	}
+	a := testApp(t)
+	a.state.Sessions = []workspace.Session{{ID: "s", Agent: "Claude Code", Name: "Claude Code · 15:04", Origin: "detected"}, {ID: "named", Agent: "Claude Code", Name: "我的", Origin: "detected", CustomName: true}}
+	l := &liveSession{SessionID: "s", title: "✳ Review the project"}
+	a.nameFromTitle(l)
+	if a.state.Session("s").Name != "Review the project" {
+		t.Fatalf("name: %q", a.state.Session("s").Name)
+	}
+	l.SessionID = "named"
+	a.nameFromTitle(l)
+	if a.state.Session("named").Name != "我的" {
+		t.Fatal("a name the person gave was replaced")
+	}
+}
+
+func TestProjectsReorderByDragging(t *testing.T) {
+	a := testApp(t)
+	for _, name := range []string{"甲", "乙", "丙"} {
+		a.state.Projects = append(a.state.Projects, workspace.Project{ID: workspace.ID(), Name: name, Root: t.TempDir()})
+	}
+	a.state.ActiveProject = a.state.Projects[0].ID
+	tt := ui.NewTester(a.view, 1300, 820)
+	tt.Frame()
+	drag := func(from, to string) {
+		t.Helper()
+		src, ok := tt.Find("项目 " + from)
+		dst, ok2 := tt.Find("项目 " + to)
+		if !ok || !ok2 {
+			t.Fatal("project header not found")
+		}
+		x, y := src.X+src.W/2, src.Y+src.H/2
+		tt.Press(x, y)
+		for i := 1; i <= 6; i++ {
+			tt.Move(x, y+(dst.Y+dst.H/2-y)*float32(i)/6)
+		}
+		tt.Release(x, dst.Y+dst.H/2)
+		tt.Advance(time.Second)
+	}
+	names := func() []string {
+		var out []string
+		for _, p := range a.state.Projects {
+			out = append(out, p.Name)
+		}
+		return out
+	}
+	drag("甲", "丙")
+	if got := names(); !slices.Equal(got, []string{"乙", "丙", "甲"}) {
+		t.Fatalf("moved down: %v", got)
+	}
+	drag("甲", "乙")
+	if got := names(); !slices.Equal(got, []string{"甲", "乙", "丙"}) {
+		t.Fatalf("moved up: %v", got)
+	}
+	if a.state.ActiveProject != a.state.Projects[0].ID {
+		t.Fatal("a drag selected another project")
+	}
+}
+
+func TestFoldedProjectShowsItsAgents(t *testing.T) {
+	a := testApp(t)
+	front := workspace.Project{ID: workspace.ID(), Name: "前台", Root: t.TempDir()}
+	folded := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{front, folded}
+	working := fixtureTerminal(t, a, folded)
+	waiting := fixtureTerminal(t, a, folded)
+	a.state.ActiveProject, a.state.ActiveSession = front.ID, ""
+	a.collapsed[folded.ID] = true
+	tt := ui.NewTester(a.view, 1300, 820)
+	a.setStatus(working, a.live[working], agentStatus{State: "working"})
+	tt.Frame()
+	if _, ok := tt.Find("1 个工作中"); !ok {
+		t.Fatal("agent at work not shown on the folded project")
+	}
+	a.setStatus(waiting, a.live[waiting], agentStatus{State: "blocked", Kind: "permission"})
+	tt.Frame()
+	if _, ok := tt.Find("1 个等待你"); !ok {
+		t.Fatal("agent waiting not shown on the folded project")
+	}
+	// The marks, which paint themselves again while shown, go once the
+	// agents rest.
+	a.setStatus(working, a.live[working], agentStatus{State: "idle"})
+	a.setStatus(waiting, a.live[waiting], agentStatus{State: "idle"})
+	tt.Frame()
+	_, stillWorking := tt.Find("1 个工作中")
+	_, stillWaiting := tt.Find("1 个等待你")
+	if stillWorking || stillWaiting {
+		t.Fatal("marks shown with no agent at work")
+	}
+}
+
+func TestCommitOpensFromTheGraph(t *testing.T) {
+	a := testApp(t)
+	root := t.TempDir()
+	ctx := context.Background()
+	git := func(args ...string) {
+		t.Helper()
+		if _, err := gitrepo.Run(ctx, root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		_ = os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700)
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-b", "main")
+	git("config", "user.name", "AgentDesk Test")
+	git("config", "user.email", "test@example.invalid")
+	write("main.go", "package main\n")
+	git("add", ".")
+	git("commit", "-m", "初始化")
+	write("main.go", "package main\n\nfunc main() {}\n")
+	write("internal/ui/view.go", "package ui\n")
+	git("add", ".")
+	git("commit", "-m", "加入视图\n\n正文第一行")
+	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "仓库"}
+	a.state.Projects = []workspace.Project{p}
+	a.selectProject(p.ID)
+	tt := ui.NewTester(a.view, 1440, 900)
+	click(t, tt, "图谱")
+	waitUI(t, tt, func() bool { return !a.loading && len(a.graph) == 2 })
+	click(t, tt, "提交 加入视图")
+	waitUI(t, tt, func() bool { return a.commit != nil && !a.commit.Loading })
+	if a.commit.Err != "" || !tt.HasText("正文第一行") || !tt.HasText("view.go") {
+		t.Fatalf("commit details: %+v", a.commit)
+	}
+	click(t, tt, "差异 main.go")
+	waitUI(t, tt, func() bool { return a.preview != nil })
+	d := a.preview.Doc
+	if c := a.preview.Changes; c == nil || c.Old.String() != "package main\n" || c.New.String() != "package main\n\nfunc main() {}\n" || c.Editable || !d.state.ReadOnly || d.rev == "" {
+		t.Fatal("the commit's change did not open, to read")
+	}
+	// As a tree, the files lie under their folders.
+	click(t, tt, "按文件夹显示")
+	if !a.state.ChangesTree || !tt.HasText("internal/ui") {
+		t.Fatal("commit files not shown as a tree")
+	}
+	click(t, tt, "返回图谱")
+	if a.commit != nil {
+		t.Fatal("back did not return to the graph")
+	}
+}
+
+func TestOpenWithArrowOpensItsMenu(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder", Argv: []string{"explorer.exe"}}, {ID: "vscode", Name: "VS Code", Icon: "vscode", Argv: []string{"code"}}}
+	tt := ui.NewTester(a.view, 1300, 820)
+	tt.Frame()
+	click(t, tt, "打开方式")
+	if menu := tt.Menu(); !slices.Contains(menu, "VS Code") {
+		t.Fatalf("menu: %v", menu)
+	}
+	if err := tt.ChooseMenuItem("设置打开方式…"); err != nil || !a.settingsOpen {
+		t.Fatal("menu item not chosen", err)
+	}
+}

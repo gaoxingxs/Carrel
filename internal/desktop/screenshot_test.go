@@ -1,11 +1,14 @@
 package desktop
 
 import (
+	"context"
 	"image/png"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"agentdesk/internal/gitrepo"
 	"agentdesk/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -25,7 +28,15 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	s1 := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "重构会话恢复", Updated: time.Now()}
 	s2 := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: "补充 Git 快照测试", Updated: time.Now().Add(-time.Minute)}
 	s3 := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "检查 macOS 字体", Updated: time.Now().Add(-time.Hour)}
-	a.state.Sessions = []workspace.Session{s1, s2, s3}
+	s4 := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Gemini CLI", Name: "整理发布说明", Updated: time.Now().Add(-26 * time.Hour)}
+	s5 := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "OpenCode", Name: "审阅安装脚本", Updated: time.Now().Add(-50 * time.Hour)}
+	s6 := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Pi", Name: "hello", Updated: time.Now().Add(-75 * time.Hour)}
+	// A folded project whose agents work and wait.
+	q := workspace.Project{ID: workspace.ID(), Name: "herdr-app", Root: t.TempDir()}
+	a.state.Projects = append(a.state.Projects, q)
+	a.collapsed[q.ID] = true
+	busy, asking := fixtureTerminal(t, a, q), fixtureTerminal(t, a, q)
+	a.state.Sessions = []workspace.Session{s1, s2, s3, s4, s5, s6}
 	a.live[first].SessionID, a.live[second].SessionID, a.live[third].SessionID = s1.ID, s2.ID, s3.ID
 	a.live[first].Detected.Name, a.live[second].Detected.Name, a.live[third].Detected.Name = "Claude Code", "Codex", "Claude Code"
 	a.live[first].Term.Feed([]byte("\x1b[1m● 正在重构 internal/desktop/sessions.go\x1b[0m\r\n  读取 3 个文件…\r\n"))
@@ -36,9 +47,27 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	a.setStatus(first, a.live[first], agentStatus{State: "working"})
 	a.setStatus(second, a.live[second], agentStatus{State: "done", Seen: true})
 	a.setStatus(third, a.live[third], agentStatus{State: "blocked", Kind: "permission", Msg: "允许写入 src/fonts_darwin.go？"})
+	a.setStatus(busy, a.live[busy], agentStatus{State: "working"})
+	a.setStatus(asking, a.live[asking], agentStatus{State: "blocked", Kind: "question"})
 	a.state.Theme = os.Getenv("AGENTDESK_SCREENSHOT_THEME")
 	t.Cleanup(func() { usePalette(true) })
+	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder"}, {ID: "vscode", Name: "VS Code", Icon: "vscode"}, {ID: "terminal", Name: "Windows Terminal", Icon: "terminal"}}
+	for _, name := range []string{"README.md", "go.mod", "main.go"} {
+		if err := os.WriteFile(filepath.Join(p.Root, name), []byte("package main\n\nfunc main() {\n\tprintln(\"AgentDesk\")\n}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.Mkdir(filepath.Join(p.Root, "internal"), 0700)
+	a.root = p.Root
+	a.refresh()
 	tt := ui.NewTester(a.view, 1440, 860)
+	waitUI(t, tt, func() bool { return len(a.fileRows) >= 5 })
+	// "tab" or "popup": main.go open there.
+	if mode := os.Getenv("AGENTDESK_SCREENSHOT_FILE"); mode != "" {
+		a.state.FilePopup = mode == "popup"
+		a.openFile(p.Root, "main.go")
+		waitUI(t, tt, func() bool { return a.frontDocument() != nil })
+	}
 	if os.Getenv("AGENTDESK_SCREENSHOT_SETTINGS") != "" {
 		a.openSettings()
 	}
@@ -55,4 +84,78 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	}
 	defer f.Close()
 	_ = png.Encode(f, tt.Image())
+}
+
+// TestScreenshotGitPanels shows the changes as a tree, then a commit opened
+// from the graph, as PNGs beside AGENTDESK_SCREENSHOT_GIT, for review.
+func TestScreenshotGitPanels(t *testing.T) {
+	out := os.Getenv("AGENTDESK_SCREENSHOT_GIT")
+	if out == "" {
+		t.Skip()
+	}
+	a := testApp(t)
+	root := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if _, err := gitrepo.Run(context.Background(), root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		_ = os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700)
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-b", "main")
+	git("config", "user.name", "高广星")
+	git("config", "user.email", "test@example.invalid")
+	for _, f := range []string{"main.go", "internal/desktop/view.go", "internal/desktop/status.go", "internal/gitrepo/git.go", "README.md"} {
+		write(f, "package x\n")
+	}
+	git("add", ".")
+	git("commit", "-m", "初始化原生工作台")
+	write("internal/desktop/view.go", "package x\n\nfunc view() {}\n")
+	write("internal/desktop/commits.go", "package x\n")
+	git("add", ".")
+	git("commit", "-m", "提交可以点开查看\n\n图谱中的提交打开后显示完整说明、作者和改动的文件，\n文件以只读的差异打开。")
+	base, err := gitrepo.Snapshot(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("internal/desktop/status.go", "package x\n\nvar dot = 1\n")
+	write("internal/gitrepo/graph.go", "package x\n")
+	write("README.md", "# AgentDesk\n")
+	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "agentdesk"}
+	a.state.Projects = []workspace.Project{p}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "提交详情", Updated: time.Now(), Baseline: base, BaselineRoot: root}
+	a.state.Sessions = []workspace.Session{s}
+	a.state.Theme = os.Getenv("AGENTDESK_SCREENSHOT_THEME")
+	t.Cleanup(func() { usePalette(true) })
+	a.selectProject(p.ID)
+	a.state.ActiveSession = s.ID
+	a.state.ChangesTree = true
+	a.panel = panelChanges
+	tt := ui.NewTester(a.view, 1440, 860)
+	waitUI(t, tt, func() bool { return !a.loading && len(a.git.Changes) == 3 })
+	save := func(name string) {
+		t.Helper()
+		tt.Advance(time.Second)
+		f, err := os.Create(filepath.Join(filepath.Dir(out), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		_ = png.Encode(f, tt.Image())
+	}
+	save("git-changes-tree.png")
+	click(t, tt, "图谱")
+	waitUI(t, tt, func() bool { return !a.loading && len(a.graph) == 2 })
+	save("git-graph.png")
+	click(t, tt, "提交 提交可以点开查看")
+	waitUI(t, tt, func() bool { return a.commit != nil && !a.commit.Loading })
+	click(t, tt, "差异 internal/desktop/view.go")
+	waitUI(t, tt, func() bool { return a.preview != nil })
+	save("git-commit.png")
 }

@@ -58,7 +58,7 @@ func TestCoreStartFailureCanBeRetried(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: shellDir(t)}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "自定义", Name: "坏程序", Command: []string{"agentdesk-no-such-program"}, Created: time.Now()}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: agentCustom, Name: "坏程序", Command: []string{"agentdesk-no-such-program"}, Created: time.Now()}
 	if err := a.launch(s, p); err != nil {
 		t.Fatal(err)
 	}
