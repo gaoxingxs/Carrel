@@ -3,6 +3,7 @@ package hc
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -116,7 +117,7 @@ func TestCoreTerminalInNativeView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream, err := c.Attach(ctx, tm.Address, 100, 30, 2000)
+	stream, err := c.Attach(ctx, tm.Address, 100, 30, 2000, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +176,7 @@ func TestCoreTerminalInNativeView(t *testing.T) {
 		t.Fatalf("detach ended the program: %+v %v", now, err)
 	}
 
-	again, err := c.Attach(ctx, tm.Address, 80, 24, 2000)
+	again, err := c.Attach(ctx, tm.Address, 80, 24, 2000, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,4 +223,44 @@ func underRoot(root int, procs []agentproc.Process, name string) bool {
 		}
 	}
 	return false
+}
+
+// colorProbe asks the terminal its background (OSC 11), as agents do to
+// choose light or dark colors, and writes the answer to PROBE_OUT.
+const colorProbe = `$e=[char]27; [Console]::Write("$e]11;?$e\"); Start-Sleep -Milliseconds 1500; $r=""; while([Console]::KeyAvailable){$r+=[Console]::ReadKey($true).KeyChar}; Set-Content -Path $env:PROBE_OUT -Value ($r -replace "$e","ESC")`
+
+// The core answers a program's color queries with the colors the caller
+// gave as it started the program, then with those of the viewer attached.
+func TestDisplayAnswersColorQueries(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the probe is a PowerShell script")
+	}
+	c := connect(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	for _, attach := range []bool{false, true} {
+		out := filepath.Join(dir, fmt.Sprint(attach))
+		tm, err := c.Run(ctx, RunOptions{Argv: []string{"powershell.exe", "-NoLogo", "-NoProfile", "-Command", colorProbe}, Labels: spike, Size: &Size{100, 30},
+			Env: map[string]string{"TERM": "xterm-256color", "PROBE_OUT": out}, Display: &Display{Bg: "#f7f8fa", Fg: "#1f2328"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "rgb:f7f7/f8f8/fafa"
+		if attach {
+			s, err := c.Attach(ctx, tm.Address, 100, 30, 0, &Display{Bg: "#fefefe"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			want = "rgb:fefe/fefe/fefe"
+		}
+		waitFor(t, "the probe's answer", 15*time.Second, nil, func() bool {
+			b, _ := os.ReadFile(out)
+			return len(b) > 0
+		})
+		if b, _ := os.ReadFile(out); !strings.Contains(string(b), "]11;"+want) {
+			t.Fatalf("attached=%v: answered %q, want %s", attach, b, want)
+		}
+	}
 }

@@ -3,6 +3,7 @@
 package hc
 
 import (
+	"agentdesk/internal/i18n"
 	"bufio"
 	"bytes"
 	"context"
@@ -106,7 +107,7 @@ func Connect(ctx context.Context, program string) (*Client, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err = cmd.Start(); err != nil {
-		return nil, fmt.Errorf("无法运行 hc connect: %w", err)
+		return nil, fmt.Errorf(i18n.T("couldn't run hc connect: %w"), err)
 	}
 	c := &Client{cmd: cmd, stdin: stdin, calls: map[uint64]chan reply{}, routes: map[uint32]*route{}, done: make(chan struct{})}
 	r := bufio.NewReaderSize(stdout, 64<<10)
@@ -131,7 +132,7 @@ func Connect(ctx context.Context, program string) (*Client, error) {
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		return nil, fmt.Errorf("herdr-core 握手失败: %w %s", err, stderr.String())
+		return nil, fmt.Errorf(i18n.T("herdr-core handshake failed: %w %s"), err, stderr.String())
 	}
 	go c.read(r)
 	return c, nil
@@ -193,7 +194,7 @@ func (c *Client) read(r *bufio.Reader) {
 	c.mu.Lock()
 	c.closed = true
 	for id, ch := range c.calls {
-		ch <- reply{Error: &Error{Message: "与 herdr-core 的连接已断开"}}
+		ch <- reply{Error: &Error{Message: i18n.T("The connection to herdr-core was lost")}}
 		delete(c.calls, id)
 	}
 	routes := c.routes
@@ -252,7 +253,7 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return errors.New("与 herdr-core 的连接已断开")
+		return errors.New(i18n.T("The connection to herdr-core was lost"))
 	}
 	c.calls[id] = ch
 	c.mu.Unlock()
@@ -288,4 +289,30 @@ func (c *Client) Close() error {
 		<-c.done
 	}
 	return c.cmd.Wait()
+}
+
+// Command is hc run with args, without a console window, outside
+// AgentDesk's job, as a server it starts outlives AgentDesk.
+func Command(ctx context.Context, program string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, program, args...)
+	hideWindow(cmd)
+	return cmd
+}
+
+// ServerStatus is what `hc server status` says of the core server.
+type ServerStatus struct {
+	Version  string `json:"version"`
+	PID      int    `json:"pid"`
+	UptimeMs int64  `json:"uptime_ms"`
+	Live     int    `json:"live"`
+}
+
+// ReadServerStatus asks program, an hc, how its core server is.
+func ReadServerStatus(ctx context.Context, program string) (ServerStatus, error) {
+	var s ServerStatus
+	out, err := Command(ctx, program, "server", "status").Output()
+	if err == nil {
+		err = json.Unmarshal(bytes.TrimSpace(out), &s)
+	}
+	return s, err
 }

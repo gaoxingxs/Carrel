@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"agentdesk/internal/hc"
 	"agentdesk/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
 )
 
 // Terminals run in herdr-core when it is installed, so they outlive the
@@ -327,11 +329,11 @@ func (a *App) attachCore(id string, live *liveSession, t hc.Terminal) error {
 	if old != nil {
 		_ = old.Close()
 	}
-	c, address := a.core, t.Address
+	c, address, display := a.core, t.Address, coreDisplay()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 		defer cancel()
-		s, err := c.Attach(ctx, address, cols, rows, 2000)
+		s, err := c.Attach(ctx, address, cols, rows, 2000, display)
 		if err != nil {
 			why := err.Error()
 			a.post(func() {
@@ -363,10 +365,10 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 	labels[labelProject] = p.ID
 	labels[labelAgent] = s.Agent
 	labels[labelName] = s.Name
-	opts := hc.RunOptions{Argv: s.Command, Cwd: dir, Labels: labels, Size: &hc.Size{Cols: cols, Rows: rows}, Env: map[string]string{
-		"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "AgentDesk",
+	opts := hc.RunOptions{Argv: s.Command, Cwd: dir, Labels: labels, Size: &hc.Size{Cols: cols, Rows: rows}, Display: coreDisplay(), Env: clearSessionMarks(map[string]string{
+		"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "AgentDesk", "COLORFGBG": colorFgBg(),
 		"AGENTDESK_PROJECT_ROOT": p.Root, "AGENTDESK_EXTRA_DIRS": strings.Join(p.Extra, string(os.PathListSeparator)),
-	}}
+	})}
 	c := a.core
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
@@ -374,7 +376,7 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 		t, err := c.Run(ctx, opts)
 		var stream *hc.Stream
 		if err == nil {
-			stream, err = c.Attach(ctx, t.Address, cols, rows, 0)
+			stream, err = c.Attach(ctx, t.Address, cols, rows, 0, opts.Display)
 		}
 		if err != nil {
 			why := err.Error()
@@ -456,7 +458,7 @@ func (a *App) backendName() string {
 	if a.core != nil {
 		return "herdr-core " + a.coreVersion
 	}
-	return "本地终端"
+	return T("Local terminals")
 }
 
 // shellNames are the executable names a local terminal's own process has.
@@ -490,4 +492,40 @@ func matchShell(self int, procs []agentproc.Process, names []string, claimed map
 		}
 	}
 	return best, bestStart
+}
+
+// coreDisplay is what core terminals look like in the theme in use, which
+// the core tells programs that ask: agents choose their light or dark
+// colors by the background (OSC 11), which is otherwise the core's own dark
+// one.
+func coreDisplay() *hc.Display {
+	t := terminalTheme()
+	hex := func(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+	return &hc.Display{Fg: hex(t.Foreground), Bg: hex(t.Background), Cursor: hex(t.Cursor)}
+}
+
+// colorFgBg is the theme as COLORFGBG has it, the text's color and the
+// background's among the 16: agents read it when the terminal does not
+// answer for its colors, as a local one does not, its query lost in ConPTY.
+func colorFgBg() string {
+	if dark {
+		return "15;0"
+	}
+	return "0;15"
+}
+
+// redisplayCore attaches the core terminals again with the theme in use, as
+// the core learns a viewer's colors only as it attaches. Programs started
+// since, or asking again, see the new background.
+func (a *App) redisplayCore() {
+	if a.core == nil {
+		return
+	}
+	for id, l := range a.live {
+		if l.Conn == nil || l.Address == "" || !l.Running || l.Lost {
+			continue
+		}
+		cols, rows := l.Term.Size()
+		_ = a.attachCore(id, l, hc.Terminal{Address: l.Address, Cols: cols, Rows: rows})
+	}
 }

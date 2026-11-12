@@ -46,6 +46,17 @@ type RunOptions struct {
 	Env    map[string]string `json:"env,omitempty"`
 	Labels map[string]string `json:"labels,omitempty"`
 	Size   *Size             `json:"size,omitempty"`
+	// Display answers the program's queries of the terminal's colors
+	// from its start, before a viewer attaches.
+	Display *Display `json:"display,omitempty"`
+}
+
+// Display is what the viewer's terminal looks like, which the core tells
+// programs that ask (OSC 10, 11 and 12): its colors as #rrggbb.
+type Display struct {
+	Fg     string `json:"fg,omitempty"`
+	Bg     string `json:"bg,omitempty"`
+	Cursor string `json:"cursor,omitempty"`
 }
 
 type Size struct {
@@ -101,11 +112,16 @@ type Stream struct {
 }
 
 // Attach replays the screen and up to history lines of scrollback first.
-func (c *Client) Attach(ctx context.Context, address string, cols, rows, history int) (*Stream, error) {
+// display, if given, is what the core tells programs that ask from now on.
+func (c *Client) Attach(ctx context.Context, address string, cols, rows, history int, display *Display) (*Stream, error) {
 	var r struct {
 		Channel uint32 `json:"channel"`
 	}
-	if err := c.Call(ctx, "terminal.attach", map[string]any{"terminal": address, "cols": cols, "rows": rows, "history": history}, &r); err != nil {
+	params := map[string]any{"terminal": address, "cols": cols, "rows": rows, "history": history}
+	if display != nil {
+		params["display"] = display
+	}
+	if err := c.Call(ctx, "terminal.attach", params, &r); err != nil {
 		return nil, err
 	}
 	return &Stream{c: c, channel: r.Channel, rt: c.route(r.Channel)}, nil

@@ -116,7 +116,7 @@ func TestCompareLocalAndCore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s, err := c.Attach(ctx, tm.Address, 120, 32, 0)
+			s, err := c.Attach(ctx, tm.Address, 120, 32, 0, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
