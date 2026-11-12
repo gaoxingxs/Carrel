@@ -1,6 +1,7 @@
 package gitrepo
 
 import (
+	"agentdesk/internal/i18n"
 	"bytes"
 	"context"
 	"errors"
@@ -30,7 +31,7 @@ type limitedBuffer struct {
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if b.Len()+len(p) > b.max {
-		return 0, errors.New("Git 输出超过 4 MB")
+		return 0, errors.New(i18n.T("Git's output is over 4 MB"))
 	}
 	return b.Buffer.Write(p)
 }
@@ -127,4 +128,41 @@ func Unstage(ctx context.Context, root, path string) error {
 		}
 	}
 	return err
+}
+
+// CommitDetail is what a commit holds beyond its line in the history: its
+// whole message, its author's address and its files, as changed from its
+// first parent, or from nothing for a root commit.
+type CommitDetail struct {
+	Message, Email string
+	Files          []Change
+}
+
+// ReadCommit reads a commit's message and files, with two Git processes at
+// once, as Git starts slowly on Windows.
+func ReadCommit(ctx context.Context, root string, c Commit) (CommitDetail, error) {
+	var d CommitDetail
+	var files string
+	var filesErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if len(c.Parents) == 0 {
+			files, filesErr = Run(ctx, root, "diff-tree", "--root", "-r", "--no-commit-id", "--name-status", "-z", "-M", "--no-ext-diff", c.Hash)
+		} else {
+			files, filesErr = Run(ctx, root, "diff", "--name-status", "-z", "-M", "--no-ext-diff", c.Parents[0], c.Hash)
+		}
+	}()
+	out, err := Run(ctx, root, "show", "-s", "--format=%ae%x00%B", c.Hash)
+	<-done
+	if err != nil {
+		return d, err
+	}
+	if filesErr != nil {
+		return d, filesErr
+	}
+	d.Email, d.Message, _ = strings.Cut(out, "\x00")
+	d.Message = strings.TrimSpace(d.Message)
+	d.Files = parseNameStatus(files)
+	return d, nil
 }

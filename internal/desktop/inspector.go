@@ -2,58 +2,119 @@ package desktop
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"agentdesk/internal/gitrepo"
+	"agentdesk/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
+// The inspector's panels.
+const (
+	panelFiles   = "files"
+	panelChanges = "changes"
+	panelGraph   = "graph"
+)
+
+// panelIcons are the inspector's panels, by the icon each shows.
+var panelIcons = []struct{ id, name, icon string }{{panelFiles, "Files", "files"}, {panelChanges, "Changes", "changes"}, {panelGraph, "Graph", "branch"}}
+
 func (a *App) inspector(c *ui.Context) {
-	ui.Column(c.Key("inspector")).Fill().Background(bgSide).MinWidth(0).BorderWidth(0, 0, 0, 1).BorderColor(border).Children(func() {
+	card(ui.Column(c.Key("inspector")).Fill().MinWidth(0), bgSide).Children(func() {
 		p := a.state.Project(a.state.ActiveProject)
-		ui.Row(c).Height(38).Shrink(0).Padding(0, 6, 0, 8).Gap(2).Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-			for _, name := range []string{"文件", "变更", "图谱"} {
-				e := ui.ButtonBase(c.Key(name)).Label(name).Height(38).PaddingX(9).Gap(6).Center().FontSize(12).TextColor(muted)
-				if a.panel == name {
+		ui.Row(c).Height(36).Shrink(0).Padding(0, 2, 0, 4).Gap(2).Children(func() {
+			for _, panel := range panelIcons {
+				id, name := panel.id, T(panel.name)
+				e := ui.ButtonBase(c.Key(id)).Label(name).Tooltip(name).Height(26).PaddingX(7).Gap(5).Center().Radius(6).TextColor(muted)
+				if a.panel == id {
 					e.TextColor(fg)
 				} else if e.Hovered() {
-					e.TextColor(fg.Mix(muted, .3))
+					e.TextColor(fg).Background(fg.Alpha(.05))
 				}
 				e.Transition(fade).Children(func() {
-					ui.Text(c, name)
-					if name == "变更" && len(a.git.Changes) > 0 {
-						ui.Textf(c, "%d", len(a.git.Changes)).FontSize(10).TextColor(accent).Padding(0, 5).Radius(7).Background(accent.Alpha(.14)).
-							ContentTransition(ui.ContentTransition{Numeric: true})
+					if a.panel == id {
+						ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(6).Background(selected).
+							IgnoreInput(true).ZIndex(-1).Transition(ui.ElementTransition{Animation: &slide, Match: panelMark{}})
 					}
-					if a.panel == name {
-						ui.Box(c.Key("mark")).Absolute().Left(9).Right(9).Bottom(0).Height(2).Radius(1).Background(accent).
-							IgnoreInput(true).Transition(ui.ElementTransition{Animation: &slide, Match: panelMark{}})
+					icon(c, panel.icon).Size(15, 15)
+					if id == panelChanges && len(a.git.Changes) > 0 {
+						ui.Textf(c, "%d", len(a.git.Changes)).FontSize(10).TextColor(accent).ContentTransition(ui.ContentTransition{Numeric: true})
 					}
-				}).OnClick(func() { a.panel = name })
+				}).OnClick(func() { a.panel = id })
 			}
 			ui.Spacer(c)
-			if a.panel == "文件" && p != nil {
-				iconButton(c, "edit-roots", "folder", "编辑项目目录").OnClick(func() { a.editProject(a.state.ActiveProject) })
+			if a.panel == panelFiles && p != nil {
+				iconButton(c, "edit-roots", "folder", T("Edit project folders")).Size(26, 26).OnClick(func() { a.editProject(a.state.ActiveProject) })
 			}
-			iconButton(c, "refresh", "refresh", "刷新 · "+shortcut("R")).OnClick(a.refresh)
+			if a.panel == panelChanges && p != nil || a.panel == panelGraph && a.commit != nil {
+				ic, label := "tree", T("Group by folder")
+				if a.state.ChangesTree {
+					ic, label = "list", T("Show as a list")
+				}
+				iconButton(c, "change-layout", ic, label).Size(26, 26).OnClick(func() {
+					a.state.ChangesTree = !a.state.ChangesTree
+					a.save()
+				})
+			}
+			iconButton(c, "refresh", "refresh", T("Refresh")+" · "+shortcut("R")).Size(26, 26).OnClick(a.refresh)
 		})
 		if p == nil {
-			a.emptyPanel(c, "folder", "项目文件将在这里显示")
+			a.emptyPanel(c, "folder", T("Project files show here"))
 			return
 		}
-		if a.panel != "文件" && len(p.Extra) > 0 {
-			ui.Select(c.Key("git-root"), &a.root, p.Roots()).Label("Git 目录").Height(30).FontSize(11).Margin(10).OnChange(func() { a.git = gitrepo.Status{}; a.graph = nil; a.gitError = ""; a.loadGit() })
+		if a.panel != panelFiles && len(a.gitRoots) > 1 {
+			a.repoSelect(c, *p)
 		}
-		switch a.panel {
-		case "变更":
-			a.changesView(c)
-		case "图谱":
-			a.graphView(c)
-		default:
-			a.filesView(c)
+		ui.Column(c.Key("panel")).Grow(1).MinHeight(0).Children(func() {
+			switch a.panel {
+			case panelChanges:
+				a.changesView(c)
+			case panelGraph:
+				a.graphView(c)
+			default:
+				a.filesView(c)
+			}
+		})
+		a.branchLine(c)
+	})
+}
+
+// branchLine is where the project's Git stands: the branch, how far it is
+// from its upstream, and how many files changed.
+func (a *App) branchLine(c *ui.Context) {
+	name, sync := a.statusText(), ""
+	if a.git.Branch != "" && !a.loading && a.gitError == "" {
+		name, sync = branchParts(a.git.Branch)
+	}
+	ui.Row(c.Key("branch-line")).Height(28).Shrink(0).Padding(0, 8).Gap(6).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
+		icon(c, "branch").Size(12, 12).TextColor(faint)
+		ui.Text(c, name).Font(a.monoFont()).FontSize(11).TextColor(muted).SingleLine().Shrink(1).MinWidth(0).Tooltip(a.git.Branch)
+		if sync != "" {
+			ui.Text(c, sync).Font(a.monoFont()).FontSize(11).TextColor(faint).SingleLine().Shrink(0)
+		}
+		if n := len(a.git.Changes); n > 0 {
+			ui.Textf(c, "±%d", n).Font(a.monoFont()).FontSize(11).TextColor(faint).Shrink(0)
 		}
 	})
 }
+
+// branchParts splits Git's branch line, "main...origin/main [ahead 1,
+// behind 2]", into the branch and arrows for ahead and behind.
+func branchParts(line string) (name, sync string) {
+	name, rest, _ := strings.Cut(line, " [")
+	name, _, _ = strings.Cut(name, "...")
+	rest = strings.TrimSuffix(rest, "]")
+	for _, part := range strings.Split(rest, ", ") {
+		if n, ok := strings.CutPrefix(part, "ahead "); ok {
+			sync += "↑" + n + " "
+		} else if n, ok := strings.CutPrefix(part, "behind "); ok {
+			sync += "↓" + n + " "
+		}
+	}
+	return name, strings.TrimSpace(sync)
+}
+
 func (a *App) emptyPanel(c *ui.Context, ic, text string) {
 	ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Padding(20).Children(func() {
 		emptyIcon(c, ic, muted)
@@ -69,8 +130,8 @@ func emptyIcon(c *ui.Context, ic string, col ui.Color) {
 func (a *App) filesView(c *ui.Context) {
 	if p := a.state.Project(a.state.ActiveProject); p != nil {
 		if msg := a.fileErrors[treeKey(p.Root, "")]; msg != "" {
-			a.problemPanel(c, "folder", "无法打开主目录", msg, func() {
-				button(c, "fix-root", "编辑项目").OnClick(func() { a.editProject(p.ID) })
+			a.problemPanel(c, "folder", T("Can't open the main folder"), msg, func() {
+				button(c, "fix-root", T("Edit project")).OnClick(func() { a.editProject(p.ID) })
 			})
 			return
 		}
@@ -79,7 +140,7 @@ func (a *App) filesView(c *ui.Context) {
 	ui.List(c.Key("files"), &a.fileList, len(a.fileRows), func(i int) {
 		n := a.fileRows[i]
 		k := treeKey(n.Root, n.Path)
-		e := ui.ButtonBase(c.Key(k)).Label("文件 "+n.Root+"/"+n.Path).Height(26).Margin(0, 6).Padding(0, 8, 0, 6+float32(n.Depth)*14).Gap(6).Radius(5).Background(hover.Alpha(0))
+		e := ui.ButtonBase(c.Key(k)).Label(Tf("File %s", n.Root+"/"+n.Path)).Height(24).Margin(0, 2).Padding(0, 8, 0, 6+float32(n.Depth)*14).Gap(6).Radius(5).Background(hover.Alpha(0))
 		if e.Hovered() {
 			e.Background(hover)
 		}
@@ -98,9 +159,9 @@ func (a *App) filesView(c *ui.Context) {
 			}
 			ui.Text(c, n.Name).SingleLine().Grow(1).FontSize(12)
 			if n.Path == "" {
-				tag := "附加"
+				tag := T("Extra")
 				if p := a.state.Project(a.state.ActiveProject); p != nil && n.Root == p.Root {
-					tag = "主目录"
+					tag = T("Main")
 				}
 				ui.Text(c, tag).FontSize(9).TextColor(faint).Padding(0, 5).Radius(4).Border(1, border)
 			}
@@ -118,7 +179,7 @@ func (a *App) filesView(c *ui.Context) {
 				a.openFile(n.Root, n.Path)
 			}
 		})
-	}).Grow(1).Padding(6, 0)
+	}).Grow(1).Padding(0, 0, 4, 0)
 }
 func fileColor(name string) ui.Color {
 	switch filepath.Ext(name) {
@@ -147,7 +208,7 @@ func (a *App) changesView(c *ui.Context) {
 		a.changeScope = ""
 	}
 	if a.loading && len(a.git.Changes) == 0 {
-		a.emptyPanel(c, "refresh", "读取变更…")
+		a.emptyPanel(c, "refresh", T("Reading changes…"))
 		return
 	}
 	if a.gitError != "" {
@@ -156,25 +217,33 @@ func (a *App) changesView(c *ui.Context) {
 		return
 	}
 	if len(a.git.Changes) == 0 {
-		a.emptyPanel(c, "check", "工作区干净")
+		a.emptyPanel(c, "check", T("Nothing changed"))
+		return
+	}
+	if a.state.ChangesTree {
+		a.changeTreeView(c, "change-tree", "", &a.changeTree, &a.changeList, a.git.Changes, func(ch gitrepo.Change, indent float32) {
+			ui.Row(c.Key(ch.Path)).Height(26).Padding(0, 2).Gap(2).Children(func() {
+				status := ch.Worktree
+				if status == " " {
+					status = ch.Index
+				}
+				a.changeLine(c, ch, status, indent).OnClick(func() { a.openDiff(ch) })
+				a.indexButtons(c, ch, 24)
+			})
+		})
 		return
 	}
 	ui.List(c.Key("changes"), nil, len(a.git.Changes), func(i int) {
 		ch := a.git.Changes[i]
-		ui.Row(c.Key(ch.Path)).Height(40).Padding(0, 6).Gap(2).Children(func() {
+		ui.Row(c.Key(ch.Path)).Height(36).Padding(0, 2).Gap(2).Children(func() {
 			status := ch.Worktree
 			if status == " " {
 				status = ch.Index
 			}
 			a.changeRow(c, ch, status).OnClick(func() { a.openDiff(ch) })
-			if ch.Index != " " && ch.Index != "?" {
-				iconButton(c, "unstage", "arrow", "取消暂存 "+ch.Path).OnClick(func() { a.changeIndex(ch, false) })
-			}
-			if ch.Worktree != " " {
-				iconButton(c, "stage", "plus", "暂存 "+ch.Path).OnClick(func() { a.changeIndex(ch, true) })
-			}
+			a.indexButtons(c, ch, 28)
 		})
-	}).Grow(1).Padding(6, 0)
+	}).Grow(1).Padding(0, 0, 4, 0)
 }
 
 // graphColor is a lane's color in the palette in use.
@@ -184,8 +253,15 @@ func graphColor(i int) ui.Color {
 }
 
 func (a *App) graphView(c *ui.Context) {
+	if a.graphStale && !a.loading {
+		a.loadGit()
+	}
+	if a.commit != nil {
+		a.commitPanel(c, a.commit)
+		return
+	}
 	if a.loading && len(a.graph) == 0 {
-		a.emptyPanel(c, "refresh", "读取提交…")
+		a.emptyPanel(c, "refresh", T("Reading commits…"))
 		return
 	}
 	if a.gitError != "" {
@@ -194,18 +270,17 @@ func (a *App) graphView(c *ui.Context) {
 		return
 	}
 	if len(a.graph) == 0 {
-		a.emptyPanel(c, "branch", "还没有提交")
+		a.emptyPanel(c, "branch", T("No commits yet"))
 		return
 	}
-	ui.Row(c).Height(38).PaddingX(14).Children(func() {
-		icon(c, "branch").Size(14, 14).TextColor(accent)
-		ui.Text(c, strings.Split(a.git.Branch, "...")[0]).FontSize(11).TextColor(muted).MarginX(6).SingleLine().Grow(1)
-		ui.Textf(c, "%d", len(a.graph)).FontSize(10).TextColor(muted)
-	})
 	ui.List(c.Key("graph"), nil, len(a.graph), func(i int) {
 		row := a.graph[i]
 		width := float32(max(2, row.Width))*13 + 10
-		ui.Row(c.Key(row.Commit.Hash)).Height(61).Padding(0, 12, 0, 8).Gap(4).Children(func() {
+		e := ui.ButtonBase(c.Key(row.Commit.Hash)).Label(Tf("Commit %s", row.Commit.Subject)).Height(61).Padding(0, 12, 0, 8).Gap(4).Background(hover.Alpha(0))
+		if e.Hovered() {
+			e.Background(hover)
+		}
+		e.Transition(fade).Children(func() {
 			ui.Box(c).Width(width).Height(61).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { a.drawGraph(p, r, row, i) })
 			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
 				ui.Text(c, row.Commit.Subject).FontSize(12).SingleLine().Tooltip(row.Commit.Subject)
@@ -217,9 +292,8 @@ func (a *App) graphView(c *ui.Context) {
 					ui.Text(c, row.Commit.Refs).FontSize(9).TextColor(green).SingleLine().Tooltip(row.Commit.Refs)
 				}
 			})
-		}).Tooltip(row.Commit.Hash + "\n" + row.Commit.Time.Format("2006-01-02 15:04"))
+		}).Tooltip(row.Commit.Hash + "\n" + row.Commit.Time.Format("2006-01-02 15:04")).OnClick(func() { a.openCommit(row.Commit) })
 	}).Grow(1)
-	ui.Text(c, "最近 160 条 · 所有本地引用").FontSize(9).TextColor(muted).Padding(10, 14)
 }
 
 func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index int) {
@@ -239,4 +313,36 @@ func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index in
 	}
 	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, 4.5), graphColor(row.Color))
 	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, 2), bgSide)
+}
+
+// indexButtons stage a change, or take it out of the index.
+func (a *App) indexButtons(c *ui.Context, ch gitrepo.Change, size float32) {
+	if ch.Index != " " && ch.Index != "?" {
+		iconButton(c, "unstage", "arrow", Tf("Unstage %s", ch.Path)).Size(size, size).OnClick(func() { a.changeIndex(ch, false) })
+	}
+	if ch.Worktree != " " {
+		iconButton(c, "stage", "plus", Tf("Stage %s", ch.Path)).Size(size, size).OnClick(func() { a.changeIndex(ch, true) })
+	}
+}
+
+// repoSelect chooses the repository the Git panels show, among the
+// project's folders and those right under a folder in no repository.
+func (a *App) repoSelect(c *ui.Context, p workspace.Project) {
+	labels := make([]string, len(a.gitRoots))
+	for i, r := range a.gitRoots {
+		labels[i] = filepath.Base(r)
+		if !slices.ContainsFunc(p.Roots(), func(root string) bool { return workspace.SamePath(root, r) }) {
+			labels[i] = filepath.Base(filepath.Dir(r)) + "/" + labels[i]
+		}
+		if workspace.SamePath(r, a.root) {
+			a.gitChoice = labels[i]
+		}
+	}
+	ui.Select(c.Key("git-root"), &a.gitChoice, labels).Label(T("Git folder")).Height(30).FontSize(11).Margin(4, 4, 6, 4).OnChange(func() {
+		if i := slices.Index(labels, a.gitChoice); i >= 0 {
+			a.root = a.gitRoots[i]
+			a.git, a.graph, a.commit, a.gitError = gitrepo.Status{}, nil, nil, ""
+			a.loadGit()
+		}
+	})
 }

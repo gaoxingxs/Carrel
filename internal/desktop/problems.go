@@ -28,13 +28,16 @@ func (a *App) problemPanel(c *ui.Context, ic, title, detail string, actions func
 // an error, and a missing Git needs no error text.
 func gitProblem(err string) (title, detail string) {
 	switch {
-	case strings.Contains(err, "not a git repository"):
-		return "不是 Git 仓库", ""
+	case notRepository(err):
+		return T("Not a Git repository"), ""
 	case strings.Contains(err, "executable file not found"), strings.Contains(err, "file does not exist"):
-		return "未找到 Git", ""
+		return T("Git not found"), ""
 	}
-	return "无法读取 Git 信息", err
+	return T("Couldn't read Git"), err
 }
+
+// notRepository: Git failed as the folder is in no repository.
+func notRepository(err string) bool { return strings.Contains(err, "not a git repository") }
 
 // relaunch replaces a terminal that could not start with a new one.
 func (a *App) relaunch(id string) {

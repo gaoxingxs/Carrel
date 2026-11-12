@@ -195,3 +195,89 @@ func TestSnapshotSeesOnlyLaterChanges(t *testing.T) {
 		t.Fatalf("snapshots: %v %v\n%s\n%s", err, err2, before, after)
 	}
 }
+
+func TestReadCommit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	ctx := context.Background()
+	root := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		if _, err := Run(ctx, root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("init", "-b", "main")
+	run("config", "user.name", "Test")
+	run("config", "user.email", "test@example.invalid")
+	write("a.txt", "a\n")
+	write("old 名.txt", "rename me, as I am long enough to be found again\n")
+	run("add", ".")
+	run("commit", "-m", "initial")
+	write("a.txt", "a2\n")
+	write("b.txt", "b\n")
+	run("mv", "old 名.txt", "new 名.txt")
+	run("add", ".")
+	run("commit", "-m", "second\n\nThe body,\nover two lines.")
+	history, err := History(ctx, root)
+	if err != nil || len(history) != 2 {
+		t.Fatal(history, err)
+	}
+	d, err := ReadCommit(ctx, root, history[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Email != "test@example.invalid" || d.Message != "second\n\nThe body,\nover two lines." {
+		t.Fatalf("message: %+v", d)
+	}
+	got := map[string]Change{}
+	for _, f := range d.Files {
+		got[f.Path] = f
+	}
+	if len(got) != 3 || got["a.txt"].Index != "M" || got["b.txt"].Index != "A" || got["new 名.txt"].Index != "R" || got["new 名.txt"].Original != "old 名.txt" {
+		t.Fatalf("files: %+v", d.Files)
+	}
+	// The first commit changes from nothing.
+	if d, err = ReadCommit(ctx, root, history[1]); err != nil || len(d.Files) != 2 || d.Files[0].Index != "A" {
+		t.Fatalf("root commit: %+v %v", d, err)
+	}
+}
+
+func TestRepositoriesOneLevelDown(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	ctx := context.Background()
+	base := t.TempDir()
+	if _, err := Toplevel(ctx, base); err == nil {
+		t.Skip("the temporary folder is inside a repository")
+	}
+	for _, dir := range []string{"b", "a", "plain", filepath.Join("deep", "c")} {
+		full := filepath.Join(base, dir)
+		if err := os.MkdirAll(full, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if dir != "plain" {
+			if _, err := Run(ctx, full, "init", "-q"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got := Repositories(ctx, base)
+	if want := []string{filepath.Join(base, "a"), filepath.Join(base, "b")}; strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("repositories under a plain folder = %v, want %v", got, want)
+	}
+	if got = Repositories(ctx, filepath.Join(base, "a")); len(got) != 1 || got[0] != filepath.Join(base, "a") {
+		t.Fatalf("a repository's own = %v", got)
+	}
+	if got = Repositories(ctx, filepath.Join(base, "plain")); len(got) != 0 {
+		t.Fatalf("a folder with none = %v", got)
+	}
+}

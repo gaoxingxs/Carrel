@@ -1,6 +1,7 @@
 package gitrepo
 
 import (
+	"agentdesk/internal/i18n"
 	"context"
 	"errors"
 	"io"
@@ -72,7 +73,7 @@ func Snapshot(ctx context.Context, root string) (string, error) {
 	}
 	tree = strings.TrimSpace(tree)
 	if tree == "" {
-		return "", errors.New("Git: 未能记录工作区")
+		return "", errors.New(i18n.T("Git: couldn't record the working tree"))
 	}
 	return tree, nil
 }
@@ -112,4 +113,25 @@ func parseNameStatus(text string) []Change {
 		changes = append(changes, ch)
 	}
 	return changes
+}
+
+// Repositories are those whose changes a folder shows: the one it is in,
+// else those in the folders right under it, by name. Deeper ones are not
+// looked for.
+func Repositories(ctx context.Context, dir string) []string {
+	if _, err := Toplevel(ctx, dir); err == nil {
+		return []string{dir}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var repos []string
+	for _, e := range entries {
+		sub := filepath.Join(dir, e.Name())
+		if _, err := os.Lstat(filepath.Join(sub, ".git")); e.IsDir() && err == nil {
+			repos = append(repos, sub)
+		}
+	}
+	return repos
 }
