@@ -140,7 +140,7 @@ func TestSweepRemovesOnlyStaleFiles(t *testing.T) {
 	_ = os.Chtimes(filepath.Join(dir, "history", gone+".vt"), old, old)
 	_ = os.MkdirAll(filepath.Join(dir, "runtime"), 0700)
 	_ = os.WriteFile(filepath.Join(dir, "runtime", "x.json"), nil, 0600)
-	tmp := filepath.Join(dir, ".agentdesk-123")
+	tmp := filepath.Join(dir, ".carrel-123")
 	_ = os.WriteFile(tmp, nil, 0600)
 	_ = os.Chtimes(tmp, old, old)
 
@@ -159,5 +159,55 @@ func TestSweepRemovesOnlyStaleFiles(t *testing.T) {
 	}
 	if err = store.DeleteHistory(keep); err != nil {
 		t.Fatal("deleting a missing snapshot is not an error", err)
+	}
+}
+
+func TestAdoptMovesTheEarlierData(t *testing.T) {
+	base := t.TempDir()
+	from, dir := filepath.Join(base, "AgentDesk"), filepath.Join(base, "Carrel")
+	write := func(path, text string) {
+		t.Helper()
+		_ = os.MkdirAll(filepath.Dir(path), 0700)
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(path string) string {
+		b, _ := os.ReadFile(path)
+		return string(b)
+	}
+	write(filepath.Join(from, "workspace.json"), "old")
+	write(filepath.Join(from, "history", "a.vt"), "a")
+	write(filepath.Join(from, "window-state.json"), "old window")
+	if moved, err := Adopt(dir, from); err != nil || !moved {
+		t.Fatal(moved, err)
+	}
+	if read(filepath.Join(dir, "workspace.json")) != "old" || read(filepath.Join(dir, "history", "a.vt")) != "a" || exists(from) {
+		t.Fatal("not moved whole")
+	}
+	if moved, _ := Adopt(dir, from); moved {
+		t.Fatal("adopted twice")
+	}
+
+	// A launch while the earlier app still ran made a directory: the
+	// earlier data replaces what it has.
+	_ = os.RemoveAll(dir)
+	write(filepath.Join(from, "workspace.json"), "old")
+	write(filepath.Join(from, "history", "a.vt"), "a")
+	write(filepath.Join(from, "window-state.json"), "old window")
+	write(filepath.Join(dir, "workspace.json"), "empty")
+	write(filepath.Join(dir, "window-state.json"), "new window")
+	write(filepath.Join(dir, "history", "b.vt"), "b")
+	if moved, err := Adopt(dir, from); err != nil || !moved {
+		t.Fatal(moved, err)
+	}
+	if read(filepath.Join(dir, "workspace.json")) != "old" || read(filepath.Join(dir, "history", "a.vt")) != "a" || read(filepath.Join(dir, "window-state.json")) != "old window" || exists(from) {
+		t.Fatal("not merged")
+	}
+
+	// The earlier app, started again, keeps what it then saves.
+	write(filepath.Join(from, "workspace.json"), "later")
+	if moved, _ := Adopt(dir, from); moved || read(filepath.Join(dir, "workspace.json")) != "old" {
+		t.Fatal("adopted twice")
 	}
 }

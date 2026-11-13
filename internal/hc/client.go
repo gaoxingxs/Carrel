@@ -3,20 +3,33 @@
 package hc
 
 import (
-	"agentdesk/internal/i18n"
 	"bufio"
 	"bytes"
+	"carrel/internal/i18n"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+// Session is the hc session the hc run here reaches, as HC_SESSION says: a
+// core of its own. "" is hc's default, the core other apps share, which
+// starts their kept terminals again as it starts.
+var Session string
+
+// inSession has cmd reach Session.
+func inSession(cmd *exec.Cmd) {
+	if Session != "" {
+		cmd.Env = append(os.Environ(), "HC_SESSION="+Session)
+	}
+}
 
 const (
 	kindData   = 0
@@ -96,6 +109,7 @@ func Connect(ctx context.Context, program string) (*Client, error) {
 	}
 	cmd := exec.Command(program, "connect")
 	hideWindow(cmd)
+	inSession(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -291,11 +305,12 @@ func (c *Client) Close() error {
 	return c.cmd.Wait()
 }
 
-// Command is hc run with args, without a console window, outside
-// AgentDesk's job, as a server it starts outlives AgentDesk.
+// Command is hc run with args in Session, without a console window,
+// outside Carrel's job, as a server it starts outlives Carrel.
 func Command(ctx context.Context, program string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, program, args...)
 	hideWindow(cmd)
+	inSession(cmd)
 	return cmd
 }
 

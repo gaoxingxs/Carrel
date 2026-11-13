@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"agentdesk/internal/workspace"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -153,7 +153,7 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 		return a.runCore(id, live, s, p, dir)
 	}
 	live.shellNames = shellNames(s.Command)
-	t, err := a.newTerminal(id, live, terminal.Options{Command: s.Command, Dir: dir, Env: []string{"COLORFGBG=" + colorFgBg(), "AGENTDESK_PROJECT_ROOT=" + p.Root, "AGENTDESK_EXTRA_DIRS=" + strings.Join(p.Extra, string(os.PathListSeparator))}})
+	t, err := a.newTerminal(id, live, terminal.Options{Command: s.Command, Dir: dir, Env: []string{"COLORFGBG=" + colorFgBg(), "CARREL_PROJECT_ROOT=" + p.Root, "CARREL_EXTRA_DIRS=" + strings.Join(p.Extra, string(os.PathListSeparator))}})
 	if err != nil {
 		return err
 	}
@@ -215,6 +215,7 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 			}
 		})
 	}
+	opts.OpenLink = func(link string) bool { return a.openTerminalLink(id, link) }
 	opts.OnPaste = func(d transfer.Data) bool { return a.pasteFiles(live, d) }
 	opts.OnKey = func(_ ui.Modifiers, _ ui.Key) bool {
 		live.lastInput = time.Now()
@@ -401,7 +402,8 @@ func (a *App) restoreSnapshot(id string, b []byte) {
 	if s == nil {
 		return
 	}
-	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), MinimumContrast: minContrast(), Font: a.terminalFont(), Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true})
+	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), MinimumContrast: minContrast(), Font: a.terminalFont(), Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true,
+		OpenLink: func(link string) bool { return a.openTerminalLink(id, link) }})
 	if err != nil {
 		a.notify(err.Error())
 		return

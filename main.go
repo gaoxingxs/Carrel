@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"agentdesk/internal/desktop"
+	"carrel/internal/desktop"
 )
 
 func main() {
@@ -14,14 +14,15 @@ func main() {
 	project := flag.String("project", "", "打开或添加项目")
 	smoke := flag.String("smoke", "", "运行原生窗口与终端自检，结果写入指定目录")
 	flag.Parse()
+	legacy := "" // where the app kept its data as AgentDesk
 	if *data == "" {
 		base, err := os.UserConfigDir()
 		if err != nil {
 			log.Fatal(err)
 		}
-		*data = filepath.Join(base, "AgentDesk")
+		*data, legacy = filepath.Join(base, "Carrel"), filepath.Join(base, "AgentDesk")
 	}
-	if err := desktop.Run(*data, *project, *smoke); err != nil {
+	if err := desktop.Run(*data, legacy, *project, *smoke); err != nil {
 		log.Fatal(err)
 	}
 }

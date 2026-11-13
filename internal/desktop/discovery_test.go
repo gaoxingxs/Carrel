@@ -6,14 +6,14 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/agentproc"
-	"agentdesk/internal/agents"
-	"agentdesk/internal/workspace"
+	"carrel/internal/agentproc"
+	"carrel/internal/agents"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
-func fixtureTerminal(t *testing.T, a *App, p workspace.Project) string {
+func fixtureTerminal(t testing.TB, a *App, p workspace.Project) string {
 	t.Helper()
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")

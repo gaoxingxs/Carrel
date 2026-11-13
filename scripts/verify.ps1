@@ -5,7 +5,7 @@ try {
     go tool mygo build -skip-installer
     if ($LASTEXITCODE -ne 0) { throw '构建失败' }
     $env:MYGO_GHOSTTY_VT = (Resolve-Path -LiteralPath 'dist\windows-amd64\ghostty-vt.dll').Path
-    $env:AGENTDESK_TEST_CLI = '1'
+    $env:CARREL_TEST_CLI = '1'
     go test ./... -count=1
     if ($LASTEXITCODE -ne 0) { throw '测试失败' }
     go vet ./...
@@ -14,7 +14,7 @@ try {
     $reportDir = Join-Path $repoRoot 'artifacts\verification'
     $dataDir = Join-Path $repoRoot ('artifacts\verification-data-' + $runName)
     New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
-    $exe = Join-Path $repoRoot 'dist\windows-amd64\AgentDesk.exe'
+    $exe = Join-Path $repoRoot 'dist\windows-amd64\Carrel.exe'
     $argsForApp = @('--data', ('"{0}"' -f $dataDir), '--project', ('"{0}"' -f $repoRoot), '--smoke', ('"{0}"' -f $reportDir))
     $process = Start-Process -FilePath $exe -ArgumentList $argsForApp -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $reportDir 'stderr.log')
     $clock = [Diagnostics.Stopwatch]::StartNew()

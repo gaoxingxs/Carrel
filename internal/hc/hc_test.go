@@ -12,20 +12,20 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/agentproc"
+	"carrel/internal/agentproc"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
 // These run against the user's real core and need the terminal library:
-// AGENTDESK_TEST_HC=1 MYGO_GHOSTTY_VT=…/ghostty-vt.dll. Every terminal they
+// CARREL_TEST_HC=1 MYGO_GHOSTTY_VT=…/ghostty-vt.dll. Every terminal they
 // start carries the spike label and is killed and removed afterwards.
-var spike = map[string]string{"agentdesk.spike": "1"}
+var spike = map[string]string{"carrel.spike": "1"}
 
 func connect(t *testing.T) *Client {
 	t.Helper()
-	if os.Getenv("AGENTDESK_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
-		t.Skip("set AGENTDESK_TEST_HC=1 and MYGO_GHOSTTY_VT")
+	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
+		t.Skip("set CARREL_TEST_HC=1 and MYGO_GHOSTTY_VT")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -128,9 +128,9 @@ func TestCoreTerminalInNativeView(t *testing.T) {
 	tt := ui.NewTester(view(term), 1000, 600)
 	waitFor(t, "prompt", 15*time.Second, tt, func() bool { return strings.Contains(term.Text(), "PS ") })
 
-	tt.Type("echo AGENTDESK_HC_OK")
+	tt.Type("echo CARREL_HC_OK")
 	tt.Key(0, ui.KeyEnter)
-	waitFor(t, "typed echo", 5*time.Second, tt, func() bool { return strings.Count(term.Text(), "AGENTDESK_HC_OK") >= 2 })
+	waitFor(t, "typed echo", 5*time.Second, tt, func() bool { return strings.Count(term.Text(), "CARREL_HC_OK") >= 2 })
 
 	tt.Type("echo 中文输入验证")
 	tt.Key(0, ui.KeyEnter)
@@ -187,7 +187,7 @@ func TestCoreTerminalInNativeView(t *testing.T) {
 	}
 	defer term2.Close()
 	tt2 := ui.NewTester(view(term2), 1000, 600)
-	waitFor(t, "history after reattach", 5*time.Second, tt2, func() bool { return strings.Contains(term2.Text(), "AGENTDESK_HC_OK") })
+	waitFor(t, "history after reattach", 5*time.Second, tt2, func() bool { return strings.Contains(term2.Text(), "CARREL_HC_OK") })
 
 	tt2.Type("exit 7")
 	tt2.Key(0, ui.KeyEnter)

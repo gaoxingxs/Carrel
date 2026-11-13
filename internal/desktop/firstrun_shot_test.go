@@ -10,7 +10,7 @@ import (
 )
 
 func TestScreenshotFirstRun(t *testing.T) {
-	out := os.Getenv("AGENTDESK_SCREENSHOT_FIRSTRUN") // a PNG path, for reviewing the layout
+	out := os.Getenv("CARREL_SCREENSHOT_FIRSTRUN") // a PNG path, for reviewing the layout
 	if out == "" {
 		t.Skip()
 	}

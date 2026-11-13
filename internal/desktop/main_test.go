@@ -1,11 +1,12 @@
 package desktop
 
 import (
+	"errors"
 	"os"
 	"testing"
 
-	"agentdesk/internal/i18n"
-	"agentdesk/internal/procjob"
+	"carrel/internal/i18n"
+	"carrel/internal/procjob"
 )
 
 // TestMain has the shells the tests start end with the test binary, as the
@@ -14,5 +15,7 @@ import (
 func TestMain(m *testing.M) {
 	procjob.Contain()
 	i18n.Set("zh")
+	// The shell draws file icons once the app runs, which tests do not.
+	fileIcon = func(string, int) ([]byte, error) { return nil, errors.New("no shell") }
 	os.Exit(m.Run())
 }

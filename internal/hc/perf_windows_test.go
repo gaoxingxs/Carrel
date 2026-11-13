@@ -13,7 +13,7 @@ import (
 	"time"
 	"unsafe"
 
-	"agentdesk/internal/agentproc"
+	"carrel/internal/agentproc"
 	"github.com/egoist/mygo/plugins/terminal"
 	"golang.org/x/sys/windows"
 )

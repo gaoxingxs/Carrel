@@ -9,13 +9,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"agentdesk/internal/agentproc"
-	"agentdesk/internal/agents"
-	"agentdesk/internal/gitrepo"
-	"agentdesk/internal/hc"
-	"agentdesk/internal/i18n"
-	"agentdesk/internal/procjob"
-	"agentdesk/internal/workspace"
+	"carrel/internal/agentproc"
+	"carrel/internal/agents"
+	"carrel/internal/gitrepo"
+	"carrel/internal/hc"
+	"carrel/internal/i18n"
+	"carrel/internal/procjob"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
@@ -107,8 +107,9 @@ type App struct {
 	core           *hc.Client
 	ending         []*terminal.Terminal // local terminals closed but maybe not yet ended
 	coreVersion    string
-	coreRunning    bool   // connecting, connected or reconnecting
-	coreErr        string // why the last connection failed
+	coreRunning    bool     // connecting, connected or reconnecting
+	legacyKeys     []string // labelLegacy values of the terminals AgentDesk left for this workspace
+	coreErr        string   // why the last connection failed
 	install        coreInstall
 	coreServer     coreServer
 	installerArgv  []string // the installer; nil is the official one
@@ -134,7 +135,17 @@ type App struct {
 	commit         *commitView
 	monitorTargets chan []processTarget
 	search         string
-	collapsed      map[string]bool
+	// open are the projects that list their sessions; the rest fold.
+	// unfolded is when each was last opened, as its rows come in.
+	open     map[string]bool
+	unfolded map[string]time.Time
+	// activity is what each project's agents do, and running the sessions
+	// whose agents run, both counted each frame; slots and buckets group the
+	// sessions by project each frame, kept to reuse.
+	activity map[string]activity
+	running  map[string]bool
+	slots    map[string]int
+	buckets  [][]int
 	// showAll lists all of a project's sessions, not the latest alone.
 	showAll              map[string]bool
 	panel                string
@@ -179,7 +190,10 @@ type App struct {
 	// closeAnyway closes the window over unsaved edits, once asked.
 	closeAnyway bool
 	// openers are the apps installed that the project can open in.
-	openers              []opener
+	openers  []opener
+	toolForm toolForm
+	// pictures are the pictures read for openers, by path; nil while read.
+	pictures             map[string]ui.ImageSource
 	preview              *preview
 	projectForm          projectForm
 	sessionForm          sessionForm
@@ -198,7 +212,7 @@ type App struct {
 
 func newApp(store *workspace.Store, state workspace.State) *App {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{state: state, store: store, theme: makeTheme(fontList(state.UIFont, uiFont)), ctx: ctx, cancel: cancel, updates: make(chan func(), 128), saves: make(chan workspace.State, 1), saved: make(chan struct{}), live: map[string]*liveSession{}, collapsed: map[string]bool{}, showAll: map[string]bool{}, panel: panelFiles, showRight: true, files: map[string][]workspace.Entry{}, expanded: map[string]bool{}, fileLoading: map[string]bool{}, fileErrors: map[string]string{}, docs: map[string]*document{}, changeFolds: map[string]bool{}}
+	a := &App{state: state, store: store, theme: makeTheme(fontList(state.UIFont, uiFont)), ctx: ctx, cancel: cancel, updates: make(chan func(), 128), saves: make(chan workspace.State, 1), saved: make(chan struct{}), live: map[string]*liveSession{}, open: map[string]bool{}, unfolded: map[string]time.Time{}, showAll: map[string]bool{}, panel: panelFiles, showRight: true, files: map[string][]workspace.Entry{}, expanded: map[string]bool{}, fileLoading: map[string]bool{}, fileErrors: map[string]string{}, docs: map[string]*document{}, changeFolds: map[string]bool{}, pictures: map[string]ui.ImageSource{}}
 	restoreCtrlC()
 	a.alertDelay, a.alerting = 150*time.Millisecond, map[string]bool{}
 	a.splitPercent = 50
@@ -302,21 +316,36 @@ func (a *App) forget(ids ...string) {
 	}
 }
 
-func Run(data, project, smoke string) error {
+// Run opens the workspace in data, first bringing in the data the app kept
+// as AgentDesk in legacy.
+func Run(data, legacy, project, smoke string) error {
 	leaveAgentSession()
 	// Local terminals end with the window, also when it is killed.
 	procjob.Contain()
-	mygo.App.SetName("AgentDesk")
+	mygo.App.SetName("Carrel")
 	mygo.App.SetPath(mygo.PathUserData, data)
+	hc.Session = coreSession
 	if smoke == "" && !mygo.App.RequestSingleInstanceLock() {
 		return nil
+	}
+	// Moved from under a running AgentDesk, its data would go on without it.
+	waiting := workspace.Pending(data, legacy) && legacyRunning()
+	var adoptErr error
+	if !waiting {
+		_, adoptErr = workspace.Adopt(data, legacy)
 	}
 	store, state, err := workspace.OpenStore(data)
 	if err != nil {
 		return err
 	}
 	i18n.Set(state.Language)
+	if waiting {
+		store.Warning = T("Close AgentDesk, then open Carrel again to bring its projects here")
+	} else if adoptErr != nil {
+		store.Warning = Tf("Couldn't bring AgentDesk's projects here: %v", adoptErr)
+	}
 	a := newApp(store, state)
+	a.legacyKeys = legacyKeys(data, legacy)
 	if project != "" {
 		p, err := workspace.NormalizeProject(workspace.Project{Root: project})
 		if err != nil {
@@ -355,7 +384,7 @@ func Run(data, project, smoke string) error {
 		if a.state.Theme == "dark" || a.state.Theme == "" && mygo.Theme.IsDark() {
 			ground = "#0b0e16"
 		}
-		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "AgentDesk", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: ground, StateKey: "workspace", Content: ui.View(a.view)})
+		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Carrel", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: ground, StateKey: "workspace", Content: ui.View(a.view)})
 		a.win.OnClose(func(e *mygo.CloseEvent) {
 			if a.closeAnyway || a.unsaved() == 0 {
 				return
@@ -526,6 +555,9 @@ func (a *App) selectProject(id string) {
 		return
 	}
 	a.state.ActiveProject = id
+	if !a.open[id] {
+		a.unfold(id)
+	}
 	if s := a.terminalInfo(a.state.ActiveSession); s == nil || s.ProjectID != id {
 		a.state.ActiveSession = ""
 		for _, t := range a.terminals {
@@ -820,7 +852,7 @@ func (a *App) pickDirectory(extra bool) {
 	}()
 }
 func (a *App) removeProject(id string) {
-	a.ask(T("Remove this project and its sessions from AgentDesk? Its files stay."), func() {
+	a.ask(T("Remove this project and its sessions from Carrel? Its files stay."), func() {
 		if a.state.ActiveProject == id {
 			a.state.ActiveSession = ""
 		}

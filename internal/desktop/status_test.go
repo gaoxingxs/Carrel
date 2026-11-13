@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/hc"
-	"agentdesk/internal/workspace"
+	"carrel/internal/hc"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -141,7 +141,7 @@ func TestLocalBellNeedsYou(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	waitUI(t, tt, func() bool { return a.live[id].Status.State == stateAttention })
 	waitUI(t, tt, func() bool { return len(*alerts) > 0 })
-	if len(*alerts) != 1 || !strings.Contains(strings.Join(*alerts, " "), "AGENTDESK_FIXTURE_NEEDS_YOU") {
+	if len(*alerts) != 1 || !strings.Contains(strings.Join(*alerts, " "), "CARREL_FIXTURE_NEEDS_YOU") {
 		t.Fatalf("notification text not passed on: %v", *alerts)
 	}
 	a.focused = true
@@ -150,8 +150,8 @@ func TestLocalBellNeedsYou(t *testing.T) {
 }
 
 func TestCoreAgentReportsStatus(t *testing.T) {
-	if os.Getenv("AGENTDESK_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
-		t.Skip("set AGENTDESK_TEST_HC=1 and MYGO_GHOSTTY_VT")
+	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
+		t.Skip("set CARREL_TEST_HC=1 and MYGO_GHOSTTY_VT")
 	}
 	fixture := buildFixture(t)
 	root := shellDir(t)

@@ -1,7 +1,7 @@
 package workspace
 
 import (
-	"agentdesk/internal/i18n"
+	"carrel/internal/i18n"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -72,11 +72,19 @@ type State struct {
 	// Openers are the apps the title bar opens the project in, in order;
 	// null is the defaults, and empty none.
 	Openers []string `json:"openers"`
+	// Tools are the apps added to open the project in, beside those found.
+	Tools []Tool `json:"tools,omitempty"`
+	// OpenerIcons are the pictures chosen for the apps, by ID: an image,
+	// an .ico, or a program whose icon shows.
+	OpenerIcons map[string]string `json:"openerIcons,omitempty"`
 	// FilePopup opens files over the window rather than in tabs; AutoSave
 	// saves edits as typing pauses; WordWrap wraps long lines.
 	FilePopup bool `json:"filePopup,omitempty"`
 	AutoSave  bool `json:"autoSave,omitempty"`
 	WordWrap  bool `json:"wordWrap,omitempty"`
+	// MarkdownSource opens Markdown files as their text rather than as
+	// they read.
+	MarkdownSource bool `json:"markdownSource,omitempty"`
 	// ChangesTree lists changed files by folder.
 	ChangesTree bool `json:"changesTree,omitempty"`
 	// Language is the interface's: "zh", or "" for English.
@@ -87,6 +95,16 @@ type State struct {
 	// LocalTerminals keeps terminals in this process though herdr-core is
 	// installed.
 	LocalTerminals bool `json:"localTerminals,omitempty"`
+}
+
+// Tool is an app added to open the project in: Command, from PATH or a
+// path, given Args and then the folders, or the main folder alone with One.
+type Tool struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Command string   `json:"command"`
+	Args    []string `json:"args,omitempty"`
+	One     bool     `json:"one,omitempty"`
 }
 
 func DefaultState() State {

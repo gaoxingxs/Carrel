@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/agents"
-	"agentdesk/internal/gitrepo"
-	"agentdesk/internal/i18n"
-	"agentdesk/internal/workspace"
+	"carrel/internal/agents"
+	"carrel/internal/gitrepo"
+	"carrel/internal/i18n"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,7 +42,7 @@ func TestRemovedSessionStaysAwayUntilItsAgentWritesAgain(t *testing.T) {
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
-	a.state.ActiveProject = p.ID
+	a.state.ActiveProject, a.open[p.ID] = p.ID, true
 	at := time.Now().Add(-time.Hour)
 	rec := agents.Record{Agent: "Codex", ID: "c1", Cwd: p.Root, Title: "修复登录", Created: at, Updated: at, Path: filepath.Join(p.Root, "c1.jsonl")}
 	a.catalogRecords, a.catalogLoaded = []agents.Record{rec}, true

@@ -1,7 +1,7 @@
 package workspace
 
 import (
-	"agentdesk/internal/i18n"
+	"carrel/internal/i18n"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -120,7 +120,7 @@ func (s *Store) Sweep(keep map[string]bool, before time.Time) error {
 		for _, item := range items {
 			name := item.Name()
 			id, snapshot := strings.CutSuffix(name, ".vt")
-			stale := (snapshot && dir != s.Dir && !keep[id]) || strings.HasPrefix(name, ".agentdesk-")
+			stale := (snapshot && dir != s.Dir && !keep[id]) || strings.HasPrefix(name, ".carrel-") || strings.HasPrefix(name, ".agentdesk-")
 			if !stale || item.IsDir() {
 				continue
 			}
@@ -133,7 +133,7 @@ func (s *Store) Sweep(keep map[string]bool, before time.Time) error {
 }
 
 func atomicWrite(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".agentdesk-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".carrel-*")
 	if err != nil {
 		return err
 	}

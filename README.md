@@ -1,4 +1,4 @@
-# AgentDesk
+# Carrel
 
 一个使用 **Go + MyGo v0.8.3 Native UI** 开发的 Agent CLI 桌面工作台。窗口、文件树、Git 面板、弹窗和终端均由原生 UI 绘制，没有 WebView 或 JavaScript 前端。
 
@@ -6,13 +6,13 @@
 
 ## 使用
 
-Windows 直接打开 `dist/windows-amd64/AgentDesk.exe`。请保留同目录的 `ghostty-vt.dll`，它是原生终端的模拟器。
+Windows 直接打开 `dist/windows-amd64/Carrel.exe`。请保留同目录的 `ghostty-vt.dll`，它是原生终端的模拟器。
 
 1. 首次打开按引导添加项目（主目录，可加多个附加目录），并可一键安装 herdr-core。
 2. 新建终端（Ctrl+Shift+T），直接运行 `claude`、`codex` 等；或用“启动 Agent”选择 Claude Code、Codex、Gemini CLI、OpenCode 或自定义程序。
 3. 右侧可浏览文件、查看差异和提交图谱；“此会话”只显示 Agent 启动后的改动。命令面板（Ctrl+Shift+P）可以找到所有命令、会话和项目。
 
-各 Agent 使用本机安装的 CLI 与其已有配置。程序不会安装 Agent、代填登录信息或自动发送模型请求。未安装的 CLI 会显示清晰错误。附加目录会传给 Claude/Codex 的 `--add-dir` 和 Gemini 的 `--include-directories`；所有进程也会收到 `AGENTDESK_PROJECT_ROOT` 与 `AGENTDESK_EXTRA_DIRS` 环境变量。OpenCode 和自定义程序如需更多目录权限，按其 CLI 的配置或启动参数设置。
+各 Agent 使用本机安装的 CLI 与其已有配置。程序不会安装 Agent、代填登录信息或自动发送模型请求。未安装的 CLI 会显示清晰错误。附加目录会传给 Claude/Codex 的 `--add-dir` 和 Gemini 的 `--include-directories`；所有进程也会收到 `CARREL_PROJECT_ROOT` 与 `CARREL_EXTRA_DIRS` 环境变量。OpenCode 和自定义程序如需更多目录权限，按其 CLI 的配置或启动参数设置。
 
 在终端里直接运行 `claude`、`codex` 等 CLI 也会被识别，并加入项目的会话列表。
 
@@ -42,7 +42,7 @@ Windows 直接打开 `dist/windows-amd64/AgentDesk.exe`。请保留同目录的 
 | Ctrl+Shift+C / Ctrl+Shift+V | ⌘C / ⌘V | 终端复制 / 粘贴 |
 | Ctrl+鼠标滚轮 | ⌘+触控板缩放 | 缩放终端文字 |
 
-文件预览为只读。变更面板支持暂存、取消暂存和差异预览；图谱显示所有本地引用的最近 160 个提交，包含真实的分支和合并关系。多个目录可以独立选择 Git 仓库。空仓库和非 Git 目录均可正常作为工作区使用。
+Markdown 文件默认按渲染效果显示，标题栏右侧可切换预览与源码。标题栏的“打开方式”可在 VS Code、Cursor、Windsurf、Winc、文件管理器和终端中打开项目；设置里可以排序、开关、为每个应用换图标（图片、.ico、程序或快捷方式），也可以添加自己的应用（程序、参数，是否只传主目录）。变更面板支持暂存、取消暂存和差异预览；图谱显示所有本地引用的最近 160 个提交，包含真实的分支和合并关系。多个目录可以独立选择 Git 仓库。空仓库和非 Git 目录均可正常作为工作区使用。
 
 ## 开发与构建
 
@@ -57,7 +57,7 @@ MyGo CLI 会下载并校验终端 DLL，然后把它放入产物目录。普通 
 
 ```powershell
 # 指定项目与独立数据目录
-.\dist\windows-amd64\AgentDesk.exe --project D:\code\my-project --data D:\agentdesk-data
+.\dist\windows-amd64\Carrel.exe --project D:\code\my-project --data D:\carrel-data
 
 # 普通测试和静态检查
 go test ./...
@@ -65,24 +65,24 @@ go vet ./...
 
 # 包含真实终端绘制、生命周期以及本机已安装 CLI 的 --version 检查
 $env:MYGO_GHOSTTY_VT = (Resolve-Path .\dist\windows-amd64\ghostty-vt.dll).Path
-$env:AGENTDESK_TEST_CLI = '1'
+$env:CARREL_TEST_CLI = '1'
 go test ./... -count=1
 
-# 连接本机 herdr-core 的终端、分离与恢复；测试终端带 agentdesk 标签，结束后清除
-$env:AGENTDESK_TEST_HC = '1'
+# 连接本机 herdr-core 的终端、分离与恢复；测试终端带 carrel 标签，结束后清除
+$env:CARREL_TEST_HC = '1'
 go test ./internal/hc ./internal/desktop -count=1
 
 # 1000 会话的原生 UI 重绘基准
 go test ./internal/desktop -run '^$' -bench BenchmarkNativeWorkspace1000Sessions -benchtime=1s
 ```
 
-`go tool mygo build`（不加 `-skip-installer`）还会生成按用户安装、无需管理员权限的安装包 `dist/windows-amd64/agentdesk-setup-<版本>-amd64.exe`；`scripts/verify-installer.ps1` 静默安装到临时目录、运行安装后的自检、卸载并确认没有残留。
+`go tool mygo build`（不加 `-skip-installer`）还会生成按用户安装、无需管理员权限的安装包 `dist/windows-amd64/carrel-setup-<版本>-amd64.exe`；`scripts/verify-installer.ps1` 静默安装到临时目录、运行安装后的自检、卸载并确认没有残留。
 
 `scripts/verify.ps1` 执行构建、测试、静态检查和真实窗口自检。自检临时显示应用窗口，执行一条 Shell 回显命令，输出截图与性能采样后自动关闭。不会启动 Agent 任务。
 
 ## 数据与资源开销
 
-默认数据位于 `%APPDATA%/AgentDesk`（其他平台使用 `os.UserConfigDir()`），包含 `workspace.json`、`history/*.vt` 和窗口布局。配置与快照原子写入；文件和 Git 查询、配置和快照写盘在后台执行。使用本机终端时，退出会关闭各伪终端。
+默认数据位于 `%APPDATA%/Carrel`（其他平台使用 `os.UserConfigDir()`），包含 `workspace.json`、`history/*.vt` 和窗口布局。本程序原名 AgentDesk：首次启动会把 `%APPDATA%/AgentDesk` 的数据移到这里，并接管它留在 herdr-core 里的终端；AgentDesk 仍在运行时会提示先关闭它。配置与快照原子写入；文件和 Git 查询、配置和快照写盘在后台执行。使用本机终端时，退出会关闭各伪终端。
 
 - 会话、文件、差异和图谱列表只绘制可见行。
 - 文件树按展开加载，不扫描整个仓库。监听项目根目录、已展开目录和 Git 元数据，450 ms 合并事件；窗口重新获得焦点时也会刷新。

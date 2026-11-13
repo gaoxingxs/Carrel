@@ -1,7 +1,10 @@
 package desktop
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	imagepng "image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -10,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/workspace"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -207,5 +210,86 @@ func TestPasteImageIntoTerminal(t *testing.T) {
 	if !a.pasteFiles(l, transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, []byte("\x89PNG"))))) {
 		t.Fatal("image paste not taken")
 	}
-	waitUI(t, tt, func() bool { return strings.Contains(l.Term.Text(), "agentdesk-paste") })
+	waitUI(t, tt, func() bool { return strings.Contains(l.Term.Text(), "carrel-paste") })
+}
+
+func TestAddedAppsAndTheirIcons(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder", Argv: []string{"explorer.exe"}}}
+	tt := ui.NewTester(a.view, 1300, 900)
+	a.openSettings()
+	tt.Frame()
+	click(t, tt, "添加应用…")
+	if !a.toolForm.Open {
+		t.Fatal("the form did not open")
+	}
+	program, _ := os.Executable()
+	typeField(t, tt, "名称", "我的工具")
+	typeField(t, tt, "可执行文件", program)
+	typeField(t, tt, "启动参数", `--launcher "a b"`)
+	click(t, tt, "仅主目录")
+	click(t, tt, "保存")
+	if a.toolForm.Open || len(a.state.Tools) != 1 {
+		t.Fatalf("not added: %+v", a.state.Tools)
+	}
+	tool := a.state.Tools[0]
+	if tool.Name != "我的工具" || tool.Command != program || !slices.Equal(tool.Args, []string{"--launcher", "a b"}) || !tool.One || !slices.Contains(a.state.Openers, tool.ID) {
+		t.Fatalf("saved %+v, chosen %v", tool, a.state.Openers)
+	}
+	waitUI(t, tt, func() bool {
+		return slices.ContainsFunc(a.chosenOpeners(), func(o opener) bool { return o.ID == tool.ID })
+	})
+
+	// A picture chosen shows in place of the program's.
+	png := filepath.Join(t.TempDir(), "icon.png")
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	var buf bytes.Buffer
+	if err := imagepng.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(png, buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.setOpenerIcon(tool.ID, png)
+	waitUI(t, tt, func() bool { return a.pictures[png] != nil })
+
+	// Edited from its menu, and removed.
+	click(t, tt, "我的工具 的更多操作")
+	if err := tt.ChooseMenuItem("编辑…"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.toolForm.Open || a.toolForm.Args != `--launcher "a b"` {
+		t.Fatalf("edit form: %+v", a.toolForm)
+	}
+	typeField(t, tt, "名称", "2")
+	click(t, tt, "保存")
+	if len(a.state.Tools) != 1 || a.state.Tools[0].Name != "我的工具2" {
+		t.Fatalf("not edited: %+v", a.state.Tools)
+	}
+	waitUI(t, tt, func() bool { _, ok := tt.Find("我的工具2 的更多操作"); return ok })
+	click(t, tt, "我的工具2 的更多操作")
+	if err := tt.ChooseMenuItem("移除"); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.state.Tools) != 0 || slices.Contains(a.state.Openers, tool.ID) || a.state.OpenerIcons[tool.ID] != "" {
+		t.Fatalf("not removed: %+v %v", a.state.Tools, a.state.Openers)
+	}
+}
+
+func TestWincOpensThroughItsLauncher(t *testing.T) {
+	local := t.TempDir()
+	exe := filepath.Join(local, "Programs", "winc", "winc.exe")
+	if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	o := wincOpener(local)
+	if len(o.Argv) != 2 || o.Argv[1] != "--launcher" || !strings.EqualFold(filepath.Base(o.Argv[0]), "winc.exe") || o.Image != o.Argv[0] || o.Icon != "" {
+		t.Fatalf("winc: %+v", o)
+	}
 }

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"agentdesk/internal/gitrepo"
-	"agentdesk/internal/workspace"
+	"carrel/internal/gitrepo"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"agentdesk/internal/agentproc"
-	"agentdesk/internal/agents"
-	"agentdesk/internal/workspace"
+	"carrel/internal/agentproc"
+	"carrel/internal/agents"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 )
 

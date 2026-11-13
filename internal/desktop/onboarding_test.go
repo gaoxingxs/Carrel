@@ -52,8 +52,8 @@ func TestCoreInstallFailureThenSuccess(t *testing.T) {
 	}
 	click(t, tt, "返回终端")
 
-	if findHC() == "" || os.Getenv("AGENTDESK_TEST_HC") != "1" {
-		t.Skip("success connects to an installed herdr-core: set AGENTDESK_TEST_HC=1")
+	if findHC() == "" || os.Getenv("CARREL_TEST_HC") != "1" {
+		t.Skip("success connects to an installed herdr-core: set CARREL_TEST_HC=1")
 	}
 	a.installerArgv = fakeInstaller("INSTALLED", 0)
 	click(t, tt, "重试")

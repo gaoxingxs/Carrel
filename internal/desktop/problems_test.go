@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/workspace"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,8 +44,8 @@ func TestMissingRootOffersToEditTheProject(t *testing.T) {
 }
 
 func TestCoreStartFailureCanBeRetried(t *testing.T) {
-	if os.Getenv("AGENTDESK_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
-		t.Skip("set AGENTDESK_TEST_HC=1 and MYGO_GHOSTTY_VT")
+	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
+		t.Skip("set CARREL_TEST_HC=1 and MYGO_GHOSTTY_VT")
 	}
 	a, c := coreApp(t, t.TempDir())
 	filter := a.coreLabels()
@@ -58,7 +58,7 @@ func TestCoreStartFailureCanBeRetried(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: shellDir(t)}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: agentCustom, Name: "坏程序", Command: []string{"agentdesk-no-such-program"}, Created: time.Now()}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: agentCustom, Name: "坏程序", Command: []string{"carrel-no-such-program"}, Created: time.Now()}
 	if err := a.launch(s, p); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestCoreStartFailureCanBeRetried(t *testing.T) {
 	a.state.ActiveSession = s.ID
 	tt := ui.NewTester(a.view, 1300, 820)
 	waitUI(t, tt, func() bool { l := a.live[s.ID]; return l != nil && l.StartErr != "" && !l.Running })
-	if !tt.HasText("无法启动") || !strings.Contains(a.live[s.ID].StartErr, "agentdesk-no-such-program") {
+	if !tt.HasText("无法启动") || !strings.Contains(a.live[s.ID].StartErr, "carrel-no-such-program") {
 		t.Fatalf("start failure not explained: %q", a.live[s.ID].StartErr)
 	}
 	click(t, tt, "重试")

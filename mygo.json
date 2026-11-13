@@ -1,6 +1,6 @@
 {
-  "name": "AgentDesk",
-  "identifier": "dev.agentdesk.app",
+  "name": "Carrel",
+  "identifier": "dev.carrel.app",
   "version": "0.1.0",
   "macos": { "minimumSystemVersion": "13.0" }
 }

@@ -114,6 +114,7 @@ func (a *App) dialogs(c *ui.Context) {
 	})
 	a.popupView(c)
 	a.settingsDialog(c)
+	a.toolDialog(c)
 	a.paletteView(c)
 	modal(c, "confirm-dialog", &a.confirmOpen, 450, func() {
 		ui.Text(c, a.confirmText).FontSize(14).FontWeight(600).Margin(0, 0, 8, 0)

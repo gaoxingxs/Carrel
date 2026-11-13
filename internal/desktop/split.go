@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"agentdesk/internal/workspace"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )

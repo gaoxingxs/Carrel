@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/workspace"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
-func testApp(t *testing.T) *App {
+func testApp(t testing.TB) *App {
 	t.Helper()
 	store, state, err := workspace.OpenStore(t.TempDir())
 	if err != nil {
@@ -125,9 +125,9 @@ func TestNativeWorkspaceForms(t *testing.T) {
 
 func TestSessionRenameAndFilter(t *testing.T) {
 	a := testApp(t)
-	p := workspace.Project{ID: workspace.ID(), Name: "AgentDesk", Root: t.TempDir()}
+	p := workspace.Project{ID: workspace.ID(), Name: "Carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
-	a.state.ActiveProject = p.ID
+	a.state.ActiveProject, a.open[p.ID] = p.ID, true
 	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "实现原生终端", Updated: time.Now()}, {ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: "检查 Git 图谱", Updated: time.Now().Add(-time.Hour)}}
 	tt := ui.NewTester(a.view, 1440, 900)
 	if err := tt.RightClick("会话 实现原生终端"); err != nil {
@@ -155,11 +155,11 @@ func TestSessionRenameAndFilter(t *testing.T) {
 
 func TestNativeScreenshots(t *testing.T) {
 	a := testApp(t)
-	p := workspace.Project{ID: workspace.ID(), Name: "AgentDesk", Root: t.TempDir()}
+	p := workspace.Project{ID: workspace.ID(), Name: "Carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
 	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "原生终端与会话管理", Updated: time.Now()}, {ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: "检查 Git 分支与合并", Updated: time.Now().Add(-time.Hour)}, {ID: workspace.ID(), ProjectID: p.ID, Agent: "Gemini CLI", Name: "梳理项目结构", Updated: time.Now().Add(-2 * time.Hour)}}
-	a.fileRows = []treeNode{{Entry: workspace.Entry{Name: "AgentDesk", Dir: true}, Root: p.Root}, {Entry: workspace.Entry{Name: "internal", Path: "internal", Dir: true}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "main.go", Path: "main.go"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "go.mod", Path: "go.mod"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "mygo.json", Path: "mygo.json"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "README.md", Path: "README.md"}, Root: p.Root, Depth: 1}}
+	a.fileRows = []treeNode{{Entry: workspace.Entry{Name: "Carrel", Dir: true}, Root: p.Root}, {Entry: workspace.Entry{Name: "internal", Path: "internal", Dir: true}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "main.go", Path: "main.go"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "go.mod", Path: "go.mod"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "mygo.json", Path: "mygo.json"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "README.md", Path: "README.md"}, Root: p.Root, Depth: 1}}
 	a.expanded[treeKey(p.Root, "")] = true
 	tt := ui.NewTester(a.view, 1440, 900)
 	dir := filepath.Join("..", "..", "artifacts")
@@ -188,10 +188,10 @@ func TestSecondLaunchProjectArgument(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"AgentDesk.exe", "--project", "repo"}, filepath.Join(cwd, "repo")},
-		{[]string{"AgentDesk.exe", "--data", "x", "-project=" + cwd}, cwd},
-		{[]string{"AgentDesk.exe"}, ""},
-		{[]string{"AgentDesk.exe", "--project"}, ""},
+		{[]string{"Carrel.exe", "--project", "repo"}, filepath.Join(cwd, "repo")},
+		{[]string{"Carrel.exe", "--data", "x", "-project=" + cwd}, cwd},
+		{[]string{"Carrel.exe"}, ""},
+		{[]string{"Carrel.exe", "--project"}, ""},
 	} {
 		if got := projectArg(tc.args, cwd); got != tc.want {
 			t.Fatalf("%v: %q", tc.args, got)
@@ -211,9 +211,9 @@ func TestSecondLaunchProjectArgument(t *testing.T) {
 
 func TestOlderSessionsFoldBehindShowMore(t *testing.T) {
 	a := testApp(t)
-	p := workspace.Project{ID: workspace.ID(), Name: "AgentDesk", Root: t.TempDir()}
+	p := workspace.Project{ID: workspace.ID(), Name: "Carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
-	a.state.ActiveProject = p.ID
+	a.state.ActiveProject, a.open[p.ID] = p.ID, true
 	for i := range 8 {
 		a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: fmt.Sprintf("会话 %d", i), Updated: time.Now().Add(-time.Duration(i) * time.Hour)})
 	}
@@ -237,7 +237,7 @@ func TestOlderSessionsFoldBehindShowMore(t *testing.T) {
 		t.Fatal("a search should list every match")
 	}
 	a.search = ""
-	if err := tt.RightClick("项目 AgentDesk"); err != nil {
+	if err := tt.RightClick("项目 Carrel"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(tt.Menu(), openLabel(fileManager())) {

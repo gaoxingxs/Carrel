@@ -66,7 +66,7 @@ type Size struct {
 
 func (c *Client) Run(ctx context.Context, o RunOptions) (Terminal, error) {
 	if o.Env == nil {
-		o.Env = map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "AgentDesk"}
+		o.Env = map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "Carrel"}
 	}
 	var t Terminal
 	err := c.Call(ctx, "terminal.run", o, &t)

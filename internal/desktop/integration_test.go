@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/gitrepo"
-	"agentdesk/internal/workspace"
+	"carrel/internal/gitrepo"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -41,7 +41,7 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 		}
 	}
 	git("init", "-b", "main")
-	git("config", "user.name", "AgentDesk Test")
+	git("config", "user.name", "Carrel Test")
 	git("config", "user.email", "test@example.invalid")
 	write := func(name, text string) {
 		t.Helper()
@@ -57,11 +57,11 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 	git("add", ".")
 	git("commit", "-m", "接入真实伪终端")
 	git("checkout", "main")
-	write("README.md", "# AgentDesk\n")
+	write("README.md", "# Carrel\n")
 	git("add", ".")
 	git("commit", "-m", "补充开发说明")
 	git("merge", "--no-ff", "feature/terminal", "-m", "合并原生终端")
-	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "AgentDesk"}
+	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "Carrel"}
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
 	tt := ui.NewTester(a.view, 1440, 900)
@@ -165,7 +165,7 @@ func (a *App) restartForTest(id string) error {
 }
 
 func TestInstalledAgentLaunch(t *testing.T) {
-	if os.Getenv("AGENTDESK_TEST_CLI") != "1" {
+	if os.Getenv("CARREL_TEST_CLI") != "1" {
 		t.Skip("opt-in local CLI --version checks")
 	}
 	for _, agent := range []struct{ name, program string }{{"Claude Code", "claude"}, {"Codex", "codex"}} {
@@ -288,7 +288,7 @@ func TestEditAndSaveFile(t *testing.T) {
 func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 	a := testApp(t)
 	root := t.TempDir()
-	for _, name := range []string{"a.md", "b.md", "c.md"} {
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(name+"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -301,12 +301,12 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 
 	// Tabs: each file its own, opening one again brings its tab back.
 	a.state.AutoSave, a.state.WordWrap = true, true
-	click(t, tt, "文件 "+root+"/a.md")
+	click(t, tt, "文件 "+root+"/a.txt")
 	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc != nil })
 	first := a.preview
-	click(t, tt, "文件 "+root+"/b.md")
+	click(t, tt, "文件 "+root+"/b.txt")
 	waitUI(t, tt, func() bool { return a.preview != nil && a.preview != first })
-	click(t, tt, "文件 "+root+"/a.md")
+	click(t, tt, "文件 "+root+"/a.txt")
 	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc == first.Doc })
 	if len(a.fileTabs) != 2 {
 		t.Fatalf("%d tabs, want 2", len(a.fileTabs))
@@ -315,7 +315,7 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 		t.Fatal("word wrap not applied")
 	}
 	a.cycleTab(1)
-	if a.preview == nil || filepath.Base(a.preview.Doc.Path) != "b.md" {
+	if a.preview == nil || filepath.Base(a.preview.Doc.Path) != "b.txt" {
 		t.Fatal("Ctrl+Tab did not reach the next file tab")
 	}
 
@@ -326,14 +326,14 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 	if tt.HasText("保存") {
 		t.Fatal("save button shown with auto save")
 	}
-	waitUI(t, tt, func() bool { b, _ := os.ReadFile(filepath.Join(root, "b.md")); return string(b) == "auto b.md\n" })
+	waitUI(t, tt, func() bool { b, _ := os.ReadFile(filepath.Join(root, "b.txt")); return string(b) == "auto b.txt\n" })
 	waitUI(t, tt, func() bool { return !d.dirty() })
 
 	// The popup: over the window, the tabs left as they were; closing it
 	// over unsaved edits asks first.
 	a.state.AutoSave, a.state.FilePopup = false, true
 	tabs := len(a.fileTabs)
-	click(t, tt, "文件 "+root+"/c.md")
+	click(t, tt, "文件 "+root+"/c.txt")
 	waitUI(t, tt, func() bool { return a.popup != nil })
 	if len(a.fileTabs) != tabs {
 		t.Fatal("popup opened a tab")
@@ -342,7 +342,7 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 	pd.state.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
 	tt.Frame()
 	tt.Advance(time.Second) // the popup risen in
-	click(t, tt, "关闭 c.md")
+	click(t, tt, "关闭 c.txt")
 	if !a.confirmOpen || a.popup == nil {
 		t.Fatal("closing the popup dropped unsaved edits without asking")
 	}
@@ -350,24 +350,58 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 	if a.popup != nil || a.docs[pd.Path] != nil {
 		t.Fatal("discarded popup still open")
 	}
-	if b, _ := os.ReadFile(filepath.Join(root, "c.md")); string(b) != "c.md\n" {
+	if b, _ := os.ReadFile(filepath.Join(root, "c.txt")); string(b) != "c.txt\n" {
 		t.Fatalf("discarded edits written: %q", b)
 	}
 
 	// A diff in the popup closes as a file does.
-	d = a.newDocument(workspace.File{Path: filepath.Join(root, "c.md"), Text: "c.md\n"})
+	d = a.newDocument(workspace.File{Path: filepath.Join(root, "c.txt"), Text: "c.txt\n"})
 	a.docs[d.Path] = d
 	before := editor.NewBuffer("old\n")
-	a.showDocument(&preview{Title: "c.md · 变更", Doc: d, Changes: &editor.DiffState{Old: before, New: d.state.Buffer, Layout: editor.DiffSplit}})
+	a.showDocument(&preview{Title: "c.txt · 变更", Doc: d, Changes: &editor.DiffState{Old: before, New: d.state.Buffer, Layout: editor.DiffSplit}})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	click(t, tt, "关闭 c.md · 变更")
+	click(t, tt, "关闭 c.txt · 变更")
 	for i := 0; i < 20; i++ {
 		tt.Move(float32(300+i*10), 300)
 		tt.Advance(20 * time.Millisecond)
 	}
 	if a.popup != nil {
 		t.Fatal("diff popup still open")
+	}
+}
+
+func TestMarkdownPreviewAndSource(t *testing.T) {
+	a := testApp(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# 标题\n\n正文 **加粗**\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "md"}
+	a.state.Projects = []workspace.Project{p}
+	a.selectProject(p.ID)
+	tt := ui.NewTester(a.view, 1440, 900)
+	waitUI(t, tt, func() bool { return len(a.fileRows) >= 2 })
+	click(t, tt, "文件 "+root+"/README.md")
+	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc != nil })
+	d := a.preview.Doc
+	tt.Frame()
+	if !tt.HasText("标题") || tt.HasText("# 标题") {
+		t.Fatal("Markdown not shown as it reads")
+	}
+	// It follows edits.
+	d.state.Buffer.Edit(editor.Edit{Start: d.state.Buffer.Len(), End: d.state.Buffer.Len(), Text: "\n新段落\n"})
+	tt.Frame()
+	if !tt.HasText("新段落") {
+		t.Fatal("preview did not follow the edit")
+	}
+	click(t, tt, "显示源码")
+	if !d.source || !a.state.MarkdownSource || tt.HasText("显示源码") || !tt.HasText("显示预览") {
+		t.Fatal("source not shown")
+	}
+	click(t, tt, "显示预览")
+	if d.source || a.state.MarkdownSource {
+		t.Fatal("preview not shown again")
 	}
 }

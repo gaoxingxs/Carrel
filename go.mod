@@ -1,4 +1,4 @@
-module agentdesk
+module carrel
 
 go 1.27.3
 

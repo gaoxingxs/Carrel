@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"agentdesk/internal/gitrepo"
+	"carrel/internal/gitrepo"
 	"github.com/egoist/mygo/ui"
 )
 

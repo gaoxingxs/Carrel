@@ -8,20 +8,20 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/gitrepo"
-	"agentdesk/internal/workspace"
+	"carrel/internal/gitrepo"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestScreenshotAgentsAtWork(t *testing.T) {
-	out := os.Getenv("AGENTDESK_SCREENSHOT") // a PNG path, for reviewing the layout
+	out := os.Getenv("CARREL_SCREENSHOT") // a PNG path, for reviewing the layout
 	if out == "" {
 		t.Skip()
 	}
 	a := testApp(t)
-	p := workspace.Project{ID: workspace.ID(), Name: "agentdesk", Root: t.TempDir()}
+	p := workspace.Project{ID: workspace.ID(), Name: "carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
-	a.state.ActiveProject = p.ID
+	a.state.ActiveProject, a.open[p.ID] = p.ID, true
 	first := fixtureTerminal(t, a, p)
 	second := fixtureTerminal(t, a, p)
 	third := fixtureTerminal(t, a, p)
@@ -34,13 +34,12 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	// A folded project whose agents work and wait.
 	q := workspace.Project{ID: workspace.ID(), Name: "herdr-app", Root: t.TempDir()}
 	a.state.Projects = append(a.state.Projects, q)
-	a.collapsed[q.ID] = true
 	busy, asking := fixtureTerminal(t, a, q), fixtureTerminal(t, a, q)
 	a.state.Sessions = []workspace.Session{s1, s2, s3, s4, s5, s6}
 	a.live[first].SessionID, a.live[second].SessionID, a.live[third].SessionID = s1.ID, s2.ID, s3.ID
 	a.live[first].Detected.Name, a.live[second].Detected.Name, a.live[third].Detected.Name = "Claude Code", "Codex", "Claude Code"
 	a.live[first].Term.Feed([]byte("\x1b[1m● 正在重构 internal/desktop/sessions.go\x1b[0m\r\n  读取 3 个文件…\r\n"))
-	a.live[second].Term.Feed([]byte("codex> 运行 go test ./internal/gitrepo\r\n\x1b[32mok\x1b[0m  agentdesk/internal/gitrepo  3.5s\r\n"))
+	a.live[second].Term.Feed([]byte("codex> 运行 go test ./internal/gitrepo\r\n\x1b[32mok\x1b[0m  carrel/internal/gitrepo  3.5s\r\n"))
 	a.state.ActiveSession = first
 	a.splitID = second
 	a.focused = true
@@ -49,11 +48,11 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	a.setStatus(third, a.live[third], agentStatus{State: "blocked", Kind: "permission", Msg: "允许写入 src/fonts_darwin.go？"})
 	a.setStatus(busy, a.live[busy], agentStatus{State: "working"})
 	a.setStatus(asking, a.live[asking], agentStatus{State: "blocked", Kind: "question"})
-	a.state.Theme = os.Getenv("AGENTDESK_SCREENSHOT_THEME")
+	a.state.Theme = os.Getenv("CARREL_SCREENSHOT_THEME")
 	t.Cleanup(func() { usePalette(true) })
-	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder"}, {ID: "vscode", Name: "VS Code", Icon: "vscode"}, {ID: "terminal", Name: "Windows Terminal", Icon: "terminal"}}
+	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder"}, {ID: "vscode", Name: "VS Code", Icon: "vscode"}, {ID: "terminal", Name: "Windows Terminal", Icon: "terminal"}, {ID: "winc", Name: "Winc", Argv: []string{"winc.exe"}}, {ID: "tool", Name: "Zed", Tool: true}}
 	for _, name := range []string{"README.md", "go.mod", "main.go"} {
-		if err := os.WriteFile(filepath.Join(p.Root, name), []byte("package main\n\nfunc main() {\n\tprintln(\"AgentDesk\")\n}\n"), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(p.Root, name), []byte("package main\n\nfunc main() {\n\tprintln(\"Carrel\")\n}\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -62,16 +61,24 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	a.refresh()
 	tt := ui.NewTester(a.view, 1440, 860)
 	waitUI(t, tt, func() bool { return len(a.fileRows) >= 5 })
-	// "tab" or "popup": main.go open there.
-	if mode := os.Getenv("AGENTDESK_SCREENSHOT_FILE"); mode != "" {
+	// "tab" or "popup": main.go open there; "markdown": the README in a tab.
+	if mode := os.Getenv("CARREL_SCREENSHOT_FILE"); mode != "" {
 		a.state.FilePopup = mode == "popup"
-		a.openFile(p.Root, "main.go")
+		name := "main.go"
+		if mode == "markdown" {
+			name = "README.md"
+			readme := "# Carrel\n\n每个 Agent 各就其位：**终端**、文件与 Git 放在同一个原生窗口里。\n\n## 使用\n\n1. 添加项目\n2. 新建终端，运行 `claude`\n\n> 关闭窗口只是分离，程序继续运行。\n\n```go\nfunc main() {\n\tprintln(\"Carrel\")\n}\n```\n\n| 快捷键 | 功能 |\n| --- | --- |\n| Ctrl+Shift+T | 新建终端 |\n| Ctrl+Shift+P | 命令面板 |\n"
+			if err := os.WriteFile(filepath.Join(p.Root, name), []byte(readme), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a.openFile(p.Root, name)
 		waitUI(t, tt, func() bool { return a.frontDocument() != nil })
 	}
-	if os.Getenv("AGENTDESK_SCREENSHOT_SETTINGS") != "" {
+	if os.Getenv("CARREL_SCREENSHOT_SETTINGS") != "" {
 		a.openSettings()
 	}
-	if q, ok := os.LookupEnv("AGENTDESK_SCREENSHOT_PALETTE"); ok {
+	if q, ok := os.LookupEnv("CARREL_SCREENSHOT_PALETTE"); ok {
 		a.openPalette()
 		a.palette.Query = q
 	}
@@ -87,9 +94,9 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 }
 
 // TestScreenshotGitPanels shows the changes as a tree, then a commit opened
-// from the graph, as PNGs beside AGENTDESK_SCREENSHOT_GIT, for review.
+// from the graph, as PNGs beside CARREL_SCREENSHOT_GIT, for review.
 func TestScreenshotGitPanels(t *testing.T) {
-	out := os.Getenv("AGENTDESK_SCREENSHOT_GIT")
+	out := os.Getenv("CARREL_SCREENSHOT_GIT")
 	if out == "" {
 		t.Skip()
 	}
@@ -126,12 +133,12 @@ func TestScreenshotGitPanels(t *testing.T) {
 	}
 	write("internal/desktop/status.go", "package x\n\nvar dot = 1\n")
 	write("internal/gitrepo/graph.go", "package x\n")
-	write("README.md", "# AgentDesk\n")
-	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "agentdesk"}
+	write("README.md", "# Carrel\n")
+	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "carrel"}
 	a.state.Projects = []workspace.Project{p}
 	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "提交详情", Updated: time.Now(), Baseline: base, BaselineRoot: root}
 	a.state.Sessions = []workspace.Session{s}
-	a.state.Theme = os.Getenv("AGENTDESK_SCREENSHOT_THEME")
+	a.state.Theme = os.Getenv("CARREL_SCREENSHOT_THEME")
 	t.Cleanup(func() { usePalette(true) })
 	a.selectProject(p.ID)
 	a.state.ActiveSession = s.ID

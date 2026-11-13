@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"agentdesk/internal/hc"
+	"carrel/internal/hc"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -91,20 +91,20 @@ func (a *App) updateCore() {
 }
 
 // restartCore restarts the core server. That ends the programs in all its
-// terminals, also other apps', so it asks first.
+// terminals, so it asks first.
 func (a *App) restartCore() {
 	path := a.coreServer.Path
 	if path == "" {
 		return
 	}
-	a.ask(T("Restart the herdr-core server? The programs in its terminals end, also those of other apps."), func() {
+	a.ask(T("Restart the herdr-core server? The programs in its terminals end."), func() {
 		a.coreTask("Restarting the herdr-core server…", "Restart failed", []string{path, "server", "restart"}, nil)
 	})
 }
 
 // coreTask runs argv off the UI thread, then connects and reads the
 // server's state again. ok, if given, says whether it worked besides its
-// exit code. Whatever it starts outlives AgentDesk, as the server must.
+// exit code. Whatever it starts outlives Carrel, as the server must.
 func (a *App) coreTask(task, fail string, argv []string, ok func() bool) {
 	if a.install.Running {
 		return

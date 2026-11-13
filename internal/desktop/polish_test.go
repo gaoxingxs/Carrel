@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/gitrepo"
-	"agentdesk/internal/workspace"
+	"carrel/internal/gitrepo"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -130,7 +130,6 @@ func TestFoldedProjectShowsItsAgents(t *testing.T) {
 	working := fixtureTerminal(t, a, folded)
 	waiting := fixtureTerminal(t, a, folded)
 	a.state.ActiveProject, a.state.ActiveSession = front.ID, ""
-	a.collapsed[folded.ID] = true
 	tt := ui.NewTester(a.view, 1300, 820)
 	a.setStatus(working, a.live[working], agentStatus{State: "working"})
 	tt.Frame()
@@ -152,6 +151,101 @@ func TestFoldedProjectShowsItsAgents(t *testing.T) {
 	if stillWorking || stillWaiting {
 		t.Fatal("marks shown with no agent at work")
 	}
+	// A turn finished, or failed, unseen shows too, until it is seen.
+	a.setStatus(working, a.live[working], agentStatus{State: "done"})
+	a.setStatus(waiting, a.live[waiting], agentStatus{State: "error"})
+	tt.Frame()
+	if _, ok := tt.Find("1 个已完成"); !ok {
+		t.Fatal("agent finished not shown on the folded project")
+	}
+	if _, ok := tt.Find("1 个失败"); !ok {
+		t.Fatal("agent failed not shown on the folded project")
+	}
+	a.live[working].Status.Seen = true
+	tt.Frame()
+	if _, ok := tt.Find("1 个已完成"); ok {
+		t.Fatal("a finished turn already seen still shows")
+	}
+}
+
+func TestProjectsHeadingFoldsAndUnfoldsAll(t *testing.T) {
+	a := testApp(t)
+	front := workspace.Project{ID: workspace.ID(), Name: "前台", Root: t.TempDir()}
+	other := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{front, other}
+	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: other.ID, Agent: "Codex", Name: "后台的会话", Updated: time.Now()}}
+	tt := ui.NewTester(a.view, 1300, 820)
+	click(t, tt, "全部展开")
+	if !a.open[front.ID] || !a.open[other.ID] {
+		t.Fatal("expand all left a project folded")
+	}
+	tt.Frame()
+	if _, ok := tt.Find("会话 后台的会话"); !ok {
+		t.Fatal("an unfolded project does not list its sessions")
+	}
+	click(t, tt, "全部折叠")
+	if a.anyOpen() {
+		t.Fatal("collapse all left a project open")
+	}
+	click(t, tt, "添加项目")
+	if !a.projectForm.Open {
+		t.Fatal("the heading's plus does not add a project")
+	}
+}
+
+func TestSearchListsSessionsOfFoldedProjects(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: "修复登录", Updated: time.Now()}}
+	a.search = "登录"
+	tt := ui.NewTester(a.view, 1300, 820)
+	tt.Frame()
+	if _, ok := tt.Find("会话 修复登录"); !ok {
+		t.Fatal("a search does not list a match in a folded project")
+	}
+}
+
+func TestOnlyTheChosenProjectOpens(t *testing.T) {
+	a := testApp(t)
+	front := workspace.Project{ID: workspace.ID(), Name: "前台", Root: t.TempDir()}
+	other := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{front, other}
+	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: front.ID, Agent: "Codex", Name: "前台的会话", Updated: time.Now()}, {ID: workspace.ID(), ProjectID: other.ID, Agent: "Codex", Name: "后台的会话", Updated: time.Now()}}
+	a.selectProject(front.ID)
+	tt := ui.NewTester(a.view, 1300, 820)
+	tt.Frame()
+	if _, ok := tt.Find("会话 前台的会话"); !ok {
+		t.Fatal("the chosen project's sessions are folded")
+	}
+	if _, ok := tt.Find("会话 后台的会话"); ok {
+		t.Fatal("a project not chosen lists its sessions")
+	}
+	click(t, tt, "项目 后台")
+	if _, ok := tt.Find("会话 后台的会话"); !ok {
+		t.Fatal("choosing a project leaves its sessions folded")
+	}
+}
+
+func TestChevronOnlyFolds(t *testing.T) {
+	a := testApp(t)
+	front := workspace.Project{ID: workspace.ID(), Name: "前台", Root: t.TempDir()}
+	other := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{front, other}
+	a.state.ActiveProject = front.ID
+	tt := ui.NewTester(a.view, 1300, 820)
+	click(t, tt, "展开 后台")
+	if !a.open[other.ID] || a.state.ActiveProject != front.ID {
+		t.Fatal("the chevron should unfold the project and leave the selection")
+	}
+	click(t, tt, "折叠 后台")
+	if a.open[other.ID] || a.state.ActiveProject != front.ID {
+		t.Fatal("the chevron should fold the project and leave the selection")
+	}
+	click(t, tt, "项目 后台")
+	if a.state.ActiveProject != other.ID {
+		t.Fatal("the header no longer selects its project")
+	}
 }
 
 func TestCommitOpensFromTheGraph(t *testing.T) {
@@ -172,7 +266,7 @@ func TestCommitOpensFromTheGraph(t *testing.T) {
 		}
 	}
 	git("init", "-b", "main")
-	git("config", "user.name", "AgentDesk Test")
+	git("config", "user.name", "Carrel Test")
 	git("config", "user.email", "test@example.invalid")
 	write("main.go", "package main\n")
 	git("add", ".")

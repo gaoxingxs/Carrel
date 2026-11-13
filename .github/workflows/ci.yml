@@ -35,5 +35,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: matrix.os == 'windows-latest'
         with:
-          name: AgentDesk-windows-amd64
+          name: Carrel-windows-amd64
           path: dist/windows-amd64

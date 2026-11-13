@@ -76,6 +76,14 @@ func Identify(p Process) Agent {
 	return Agent{PID: p.PID, Name: agent, ResumeID: resume}
 }
 func splitArgs(s string) []string {
+	if args := SplitArgs(s); len(args) > 0 {
+		return args
+	}
+	return []string{""}
+}
+
+// SplitArgs splits a command line at the spaces outside quotes.
+func SplitArgs(s string) []string {
 	var args []string
 	var part strings.Builder
 	var quote rune
@@ -103,9 +111,6 @@ func splitArgs(s string) []string {
 	}
 	if part.Len() > 0 {
 		args = append(args, part.String())
-	}
-	if len(args) == 0 {
-		return []string{""}
 	}
 	return args
 }

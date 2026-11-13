@@ -33,7 +33,7 @@ func main() {
 	if err := os.WriteFile(path, append(b, '\n'), 0600); err != nil {
 		panic(err)
 	}
-	fmt.Println("AGENTDESK_FIXTURE_READY")
+	fmt.Println("CARREL_FIXTURE_READY")
 	for _, s := range strings.Split(*status, ",") {
 		if s == "" {
 			continue
@@ -50,8 +50,8 @@ func main() {
 		time.Sleep(300 * time.Millisecond)
 	}
 	if *bell {
-		fmt.Print("\x1b]9;AGENTDESK_FIXTURE_NEEDS_YOU\x07\x07")
+		fmt.Print("\x1b]9;CARREL_FIXTURE_NEEDS_YOU\x07\x07")
 	}
 	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
-	fmt.Println("AGENTDESK_FIXTURE_EXIT")
+	fmt.Println("CARREL_FIXTURE_EXIT")
 }

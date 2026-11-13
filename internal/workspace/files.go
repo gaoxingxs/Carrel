@@ -1,8 +1,8 @@
 package workspace
 
 import (
-	"agentdesk/internal/i18n"
 	"bytes"
+	"carrel/internal/i18n"
 	"errors"
 	"io"
 	"os"

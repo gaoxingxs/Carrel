@@ -25,17 +25,17 @@ func refreshPath() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	// Markers: a login profile may print its own lines.
-	out, err := exec.CommandContext(ctx, shell, "-l", "-c", `printf '\n__AGENTDESK_PATH__%s__AGENTDESK_END__\n' "$PATH"`).Output()
+	out, err := exec.CommandContext(ctx, shell, "-l", "-c", `printf '\n__CARREL_PATH__%s__CARREL_END__\n' "$PATH"`).Output()
 	if err != nil {
 		return
 	}
 	s := string(out)
-	start := strings.Index(s, "__AGENTDESK_PATH__")
-	end := strings.Index(s, "__AGENTDESK_END__")
+	start := strings.Index(s, "__CARREL_PATH__")
+	end := strings.Index(s, "__CARREL_END__")
 	if start < 0 || end < start {
 		return
 	}
-	mergePath(strings.Split(s[start+len("__AGENTDESK_PATH__"):end], ":"))
+	mergePath(strings.Split(s[start+len("__CARREL_PATH__"):end], ":"))
 }
 
 func mergePath(found []string) {

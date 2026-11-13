@@ -9,8 +9,8 @@ import (
 // sessionMarks are the variables an agent sets for the programs it runs,
 // which tell an agent started below it that it is a child session. Claude
 // Code keeps no transcript of a child session, so it has no title and
-// cannot be resumed. A terminal of AgentDesk is no agent's child, though
-// AgentDesk, or the herdr-core server it reuses, may have been started from
+// cannot be resumed. A terminal of Carrel is no agent's child, though
+// Carrel, or the herdr-core server it reuses, may have been started from
 // within an agent's session and inherited them.
 var sessionMarks = []string{
 	"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT",
@@ -19,11 +19,11 @@ var sessionMarks = []string{
 }
 
 // inheritedSettings are what an agent passes its children besides the
-// marks: removed from AgentDesk's own environment only when the marks show
+// marks: removed from Carrel's own environment only when the marks show
 // they came from an agent, as the person may set them themselves.
 var inheritedSettings = []string{"CLAUDE_EFFORT", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"}
 
-// leaveAgentSession removes what AgentDesk inherited from an agent's session,
+// leaveAgentSession removes what Carrel inherited from an agent's session,
 // so that its local terminals, and a herdr-core server it starts, are not
 // children of that session.
 func leaveAgentSession() {
@@ -37,7 +37,7 @@ func leaveAgentSession() {
 
 // clearSessionMarks sets each mark empty in env, a terminal's variables,
 // for a server whose own environment has them: agents read an empty
-// variable as one not set. The settings an agent passes on are AgentDesk's
+// variable as one not set. The settings an agent passes on are Carrel's
 // own, rather than the server's.
 func clearSessionMarks(env map[string]string) map[string]string {
 	for _, k := range sessionMarks {

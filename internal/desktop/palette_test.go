@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/workspace"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,7 +25,7 @@ func TestMatchPrefersWholeAndEarly(t *testing.T) {
 
 func TestPaletteFindsAndRuns(t *testing.T) {
 	a := testApp(t)
-	p := workspace.Project{ID: workspace.ID(), Name: "agentdesk", Root: t.TempDir()}
+	p := workspace.Project{ID: workspace.ID(), Name: "carrel", Root: t.TempDir()}
 	other := workspace.Project{ID: workspace.ID(), Name: "其他项目", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p, other}
 	a.state.ActiveProject = p.ID

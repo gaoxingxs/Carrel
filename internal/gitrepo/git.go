@@ -1,8 +1,8 @@
 package gitrepo
 
 import (
-	"agentdesk/internal/i18n"
 	"bytes"
+	"carrel/internal/i18n"
 	"context"
 	"errors"
 	"fmt"

@@ -1,6 +1,6 @@
 package desktop
 
-import "agentdesk/internal/i18n"
+import "carrel/internal/i18n"
 
 // T is s, English, in the language chosen in Settings.
 func T(s string) string { return i18n.T(s) }

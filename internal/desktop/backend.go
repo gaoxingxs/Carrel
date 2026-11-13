@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
-	"agentdesk/internal/agentproc"
-	"agentdesk/internal/hc"
-	"agentdesk/internal/workspace"
+	"carrel/internal/agentproc"
+	"carrel/internal/hc"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
@@ -29,13 +29,19 @@ import (
 // local ConPTY owned by this process.
 
 const (
-	labelApp     = "agentdesk" // the data directory's key: several instances may share one core
-	labelID      = "agentdesk.id"
-	labelProject = "agentdesk.project"
-	labelAgent   = "agentdesk.agent"
-	labelName    = "agentdesk.name"
-	labelSession = "agentdesk.session"
+	labelApp     = "carrel" // the data directory's key: several instances may share one core
+	labelID      = "carrel.id"
+	labelProject = "carrel.project"
+	labelAgent   = "carrel.agent"
+	labelName    = "carrel.name"
+	labelSession = "carrel.session"
+	// labelLegacy is labelApp as AgentDesk named it, and its labels.
+	labelLegacy = "agentdesk"
 )
+
+// coreSession is Carrel's own core. The default one is shared, and starting
+// it brings back the terminals other apps keep.
+const coreSession = "carrel"
 
 var terminalID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
@@ -52,6 +58,48 @@ func storeKey(dir string) string {
 
 func (a *App) coreLabels() map[string]string {
 	return map[string]string{labelApp: storeKey(a.store.Dir)}
+}
+
+// legacyKeys are the keys AgentDesk gave the terminals of this workspace:
+// of the same directory, and of legacy once its data moved here, which no
+// running AgentDesk then uses.
+func legacyKeys(data, legacy string) []string {
+	keys := []string{storeKey(data)}
+	if legacy != "" && !workspace.Pending(data, legacy) {
+		keys = append(keys, storeKey(legacy))
+	}
+	return keys
+}
+
+// legacyRunning reports whether AgentDesk is open.
+func legacyRunning() bool {
+	procs, _ := agentproc.Snapshot()
+	return slices.ContainsFunc(procs, func(p agentproc.Process) bool {
+		return strings.EqualFold(strings.TrimSuffix(filepath.Base(p.Name), ".exe"), "AgentDesk")
+	})
+}
+
+// adoptCore gives the terminals AgentDesk left in the core for this
+// workspace its labels, so they come back as its own.
+func adoptCore(ctx context.Context, c *hc.Client, keys []string, own string) error {
+	for _, key := range keys {
+		terms, err := c.List(ctx, map[string]string{labelLegacy: key}, true)
+		if err != nil {
+			return err
+		}
+		for _, t := range terms {
+			labels := map[string]string{labelLegacy: "", labelApp: own}
+			for k, v := range t.Labels {
+				if name, ok := strings.CutPrefix(k, labelLegacy+"."); ok {
+					labels[k], labels[labelApp+"."+name] = "", v
+				}
+			}
+			if err := c.Label(ctx, t.Address, labels); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // coreConn is a MyGo terminal's Conn before and after its core stream
@@ -173,7 +221,7 @@ func (a *App) startCore() {
 		return
 	}
 	a.coreRunning = true
-	filter := a.coreLabels()
+	filter, legacy := a.coreLabels(), a.legacyKeys
 	go func() {
 		wait := time.Second
 		for a.ctx.Err() == nil {
@@ -181,7 +229,10 @@ func (a *App) startCore() {
 			c, err := hc.Connect(ctx, path)
 			var terms []hc.Terminal
 			if err == nil {
-				if terms, err = c.List(ctx, filter, true); err != nil {
+				if err = adoptCore(ctx, c, legacy, filter[labelApp]); err == nil {
+					terms, err = c.List(ctx, filter, true)
+				}
+				if err != nil {
 					_ = c.Close()
 				}
 			}
@@ -366,9 +417,13 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 	labels[labelAgent] = s.Agent
 	labels[labelName] = s.Name
 	opts := hc.RunOptions{Argv: s.Command, Cwd: dir, Labels: labels, Size: &hc.Size{Cols: cols, Rows: rows}, Display: coreDisplay(), Env: clearSessionMarks(map[string]string{
-		"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "AgentDesk", "COLORFGBG": colorFgBg(),
-		"AGENTDESK_PROJECT_ROOT": p.Root, "AGENTDESK_EXTRA_DIRS": strings.Join(p.Extra, string(os.PathListSeparator)),
+		"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "Carrel", "COLORFGBG": colorFgBg(),
+		"CARREL_PROJECT_ROOT": p.Root, "CARREL_EXTRA_DIRS": strings.Join(p.Extra, string(os.PathListSeparator)),
 	})}
+	// hc run in the terminal reaches the core it runs in.
+	if hc.Session != "" {
+		opts.Env["HC_SESSION"] = hc.Session
+	}
 	c := a.core
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)

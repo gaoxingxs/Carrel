@@ -3,14 +3,19 @@ package desktop
 import (
 	"context"
 	"errors"
+	neturl "net/url"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
-	"agentdesk/internal/gitrepo"
-	"agentdesk/internal/workspace"
+	"carrel/internal/gitrepo"
+	"carrel/internal/workspace"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 // A document is a file open to edit. One with unsaved edits stays while the
@@ -31,6 +36,12 @@ type document struct {
 	// rev is the commit a file is shown as, to read: not the file on disk;
 	// revPath its path in the repository.
 	rev, revPath string
+	// A Markdown file shows as it reads, from text taken from the buffer
+	// as it changes, unless source.
+	source  bool
+	md      *markdown.Options
+	mdText  string
+	mdTaken uint64
 }
 
 func (d *document) dirty() bool {
@@ -54,12 +65,67 @@ func (a *App) newDocument(f workspace.File) *document {
 	d.state.Buffer.SetLanguage(editor.LanguageFor(filepath.Base(f.Path)))
 	d.state.ReadOnly = f.Missing
 	d.state.Label = filepath.Base(f.Path)
+	d.source = a.state.MarkdownSource
 	return d
+}
+
+func isMarkdown(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".md", ".markdown", ".mdx":
+		return true
+	}
+	return false
+}
+
+// markdownView shows d as it reads.
+func (a *App) markdownView(c *ui.Context, d *document) {
+	if d.md == nil {
+		d.md = &markdown.Options{LoadImage: markdown.FileImages(filepath.Dir(d.Path)), OnLink: func(url string) { a.followLink(d, url) }}
+		d.mdTaken = ^uint64(0)
+	}
+	if v := d.state.Buffer.Version(); v != d.mdTaken {
+		d.mdText, d.mdTaken = d.state.Buffer.String(), v
+	}
+	ui.Scroll(c.Key("markdown")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		ui.Column(c).Padding(16, 32, 40, 32).MaxWidth(880).Children(func() {
+			markdown.View(c, d.mdText, d.md)
+		})
+	})
+}
+
+// followLink opens a link of a Markdown file: a heading of it, a page in
+// the browser, or a file beside it here.
+func (a *App) followLink(d *document, url string) {
+	switch {
+	case strings.HasPrefix(url, "#"):
+		d.md.Anchor = url
+		d.md.AnchorVersion++
+	case strings.Contains(url, "://") || strings.HasPrefix(url, "mailto:"):
+		go func() { _ = mygo.Shell.OpenExternal(url) }()
+	default:
+		path, _, _ := strings.Cut(url, "#")
+		if p, err := neturl.PathUnescape(path); err == nil {
+			path = p
+		}
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(filepath.Dir(d.Path), filepath.FromSlash(path))
+		}
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			revealFile(path)
+			return
+		}
+		a.openDocument(path, filepath.Base(path), nil)
+	}
 }
 
 // openDocument shows a file in the editor, or its changes against old when
 // old is given, reading it off the UI thread unless it is open already.
 func (a *App) openDocument(path, title string, old func(ctx context.Context) (string, error)) {
+	a.openDocumentAt(path, title, old, nil)
+}
+
+// openDocumentAt is openDocument with the caret put at a place, when given.
+func (a *App) openDocumentAt(path, title string, old func(ctx context.Context) (string, error), at *editor.Pos) {
 	a.previewRequest++
 	req := a.previewRequest
 	open := a.docs[path]
@@ -107,6 +173,9 @@ func (a *App) openDocument(path, title string, old func(ctx context.Context) (st
 				p.Changes = &editor.DiffState{Old: before, New: d.state.Buffer, Editable: !d.file.Missing, HunkActions: !d.file.Missing}
 			}
 			a.showDocument(p)
+			if at != nil {
+				d.state.GoTo(*at)
+			}
 		})
 	}()
 }
@@ -335,6 +404,17 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 				}
 			})
 		}
+		if p.Changes == nil && isMarkdown(d.Path) {
+			ic, label := "code", T("Show source")
+			if d.source {
+				ic, label = "eye", T("Show preview")
+			}
+			iconButton(c, "markdown-mode", ic, label).Size(26, 26).OnClick(func() {
+				d.source = !d.source
+				a.state.MarkdownSource = d.source
+				a.save()
+			})
+		}
 		if d.rev != "" {
 			ui.Text(c, d.rev).Font(a.monoFont()).FontSize(11).TextColor(accent).Tooltip(T("The commit's version, read-only"))
 		} else if d.state.ReadOnly {
@@ -349,6 +429,10 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 	if p.Changes != nil {
 		p.Changes.Font, p.Changes.Theme, p.Changes.Wrap = font, a.codeTheme(), a.state.WordWrap
 		editor.DiffView(c, p.Changes).Grow(1).FillWidth().MinHeight(0)
+		return
+	}
+	if isMarkdown(d.Path) && !d.source {
+		a.markdownView(c, d)
 		return
 	}
 	d.state.Font, d.state.Theme, d.state.SoftWrap = font, a.codeTheme(), a.state.WordWrap

@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"slices"
 
-	"agentdesk/internal/i18n"
+	"carrel/internal/i18n"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )

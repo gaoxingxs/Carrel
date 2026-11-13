@@ -1,6 +1,48 @@
 package desktop
 
-import "github.com/egoist/mygo/ui"
+import (
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// carrelMark is the app's icon as tools/icon draws it, in its own colors:
+// the dark tile with continuous corners, the alcove lit in it, the desk
+// across it and the books on the desk.
+var carrelMark = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="52 52 920 920">` +
+	`<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232a52"/><stop offset=".6" stop-color="#141833"/><stop offset="1" stop-color="#0c0e1d"/></linearGradient>` +
+	`<radialGradient id="glow" cx="512" cy="560" r="470" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffb560" stop-opacity=".3"/><stop offset="1" stop-color="#ffb560" stop-opacity="0"/></radialGradient>` +
+	`<linearGradient id="lit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe4a8"/><stop offset=".62" stop-color="#ffb35f"/><stop offset="1" stop-color="#f2804a"/></linearGradient></defs>` +
+	`<path d="` + tileOutline() + `" fill="url(#sky)"/><path d="` + tileOutline() + `" fill="url(#glow)"/>` +
+	`<path d="M348 716V372A164 164 0 0 1 676 372V716Z" fill="url(#lit)"/>` +
+	`<g fill="#141833"><rect x="286" y="706" width="452" height="40" rx="20"/><rect x="398" y="670" width="150" height="36" rx="8"/><rect x="414" y="630" width="116" height="34" rx="8"/></g></svg>`))
+
+// tileOutline is the icon's tile as an SVG path: straight sides, and each
+// corner a quarter of a superellipse (exponent 3) reaching 1.53 radii of
+// 210 along the sides, as tools/icon bends it.
+func tileOutline() string {
+	const lo, hi, reach, bend, steps = 52.0, 972.0, 210 * 1.528665, 3.0, 16
+	corners := [4][4]float64{{hi - reach, lo + reach, 1, -1}, {hi - reach, hi - reach, 1, 1}, {lo + reach, hi - reach, -1, 1}, {lo + reach, lo + reach, -1, -1}}
+	var d strings.Builder
+	for i, k := range corners {
+		for j := 0; j <= steps; j++ {
+			u := float64(j) / steps * math.Pi / 2
+			a, b := math.Pow(math.Sin(u), 2/bend), math.Pow(math.Cos(u), 2/bend)
+			if i%2 == 1 {
+				a, b = b, a
+			}
+			cmd := "L"
+			if i == 0 && j == 0 {
+				cmd = "M"
+			}
+			fmt.Fprintf(&d, "%s%.1f %.1f", cmd, k[0]+k[2]*reach*a, k[1]+k[3]*reach*b)
+		}
+	}
+	d.WriteString("Z")
+	return d.String()
+}
 
 // The agents' own marks, drawn in currentColor but Gemini's, which is its
 // gradient. Claude, OpenAI and Google Gemini are from Simple Icons (CC0);

@@ -1,4 +1,4 @@
-# AgentDesk
+# Carrel
 
 - 使用 Go + MyGo **Native UI**，固定 MyGo v0.8.3；不使用 WebView、HTML 或 JavaScript 前端。
 - 主目录 + 多个附加目录共同构成一个项目；界面避免重复标签和解释性文案。

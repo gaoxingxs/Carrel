@@ -133,11 +133,12 @@ func svg(path string) *ui.SVG {
 }
 
 var icons = map[string]*ui.SVG{
-	"logo":     svg(`<path d="m5 5 7 4 7-4v14l-7-4-7 4Z"/><path d="M12 9v6"/>`),
 	"folder":   svg(`<path d="M3 7V5h6l2 2h10v12H3Z"/>`),
 	"plus":     svg(`<path d="M12 5v14M5 12h14"/>`),
 	"terminal": svg(`<path d="m5 6 5 6-5 6m8 0h6"/>`),
 	"chevron":  svg(`<path d="m9 5 7 7-7 7"/>`),
+	"unfold":   svg(`<path d="m7 15 5 4 5-4M7 9l5-4 5 4"/>`),
+	"fold":     svg(`<path d="m7 20 5-4 5 4M7 4l5 4 5-4"/>`),
 	"file":     svg(`<path d="M14 3H5v18h14V8Zm0 0v5h5M8 12h8M8 16h6"/>`),
 	"branch":   svg(`<circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="19" r="2.5"/><path d="M6 7.5v9M18 8.5c0 5-12 3-12 8"/>`),
 	"refresh":  svg(`<path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>`),
@@ -162,6 +163,9 @@ var icons = map[string]*ui.SVG{
 	"changes":  svg(`<path d="M12 4v8M8 8h8M8 19h8"/>`),
 	"back":     svg(`<path d="m15 5-7 7 7 7"/>`),
 	"list":     svg(`<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>`),
+	"app":      svg(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/>`),
+	"eye":      svg(`<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>`),
+	"code":     svg(`<path d="m8 7-5 5 5 5m8-10 5 5-5 5"/>`),
 	"tree":     svg(`<path d="M21 12h-8M21 6H8M21 18h-8M3 6v4a2 2 0 0 0 2 2h3M3 10v6a2 2 0 0 0 2 2h3"/>`),
 }
 
@@ -173,14 +177,25 @@ func icon(c *ui.Context, name string) ui.Element {
 	return ui.Icon(c, i).Size(16, 16).Shrink(0)
 }
 func iconButton(c *ui.Context, key, name, label string) ui.Element {
-	e := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).Size(28, 28).Center().Radius(6).TextColor(muted).Background(fg.Alpha(0))
+	return iconButtonWith(c, key, label, func() { icon(c, name) })
+}
+
+// iconButtonWith is an icon button showing what pic builds.
+func iconButtonWith(c *ui.Context, key, label string, pic func()) ui.Element {
+	return toneButton(c, key, label, muted, pic)
+}
+
+// toneButton is an icon button in tone at rest, in the text's color under
+// the pointer.
+func toneButton(c *ui.Context, key, label string, tone ui.Color, pic func()) ui.Element {
+	e := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).Size(28, 28).Center().Radius(6).TextColor(tone).Background(fg.Alpha(0))
 	// A tint of the text shows on the ground and on any card alike.
 	if e.Pressed() {
 		e.Background(fg.Alpha(.1)).TextColor(fg)
 	} else if e.Hovered() {
 		e.Background(fg.Alpha(.06)).TextColor(fg)
 	}
-	e.Transition(fade).Children(func() { icon(c, name) })
+	e.Transition(fade).Children(pic)
 	return e
 }
 func button(c *ui.Context, key, text string) ui.Element {

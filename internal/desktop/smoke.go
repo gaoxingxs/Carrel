@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"agentdesk/internal/workspace"
+	"carrel/internal/workspace"
 )
 
 // startSmoke exercises a real native window and PTY. It never starts an agent.
@@ -38,13 +38,13 @@ func (a *App) startSmoke(dir string) {
 		// A Windows launcher can hide the first ShowWindow via STARTUPINFO.
 		// Exercise an actually visible native surface after its first frame.
 		a.win.ShowInactive()
-		t.Send([]byte("echo AGENTDESK_NATIVE_PTY_OK\r"))
+		t.Send([]byte("echo CARREL_NATIVE_PTY_OK\r"))
 		deadline := time.Now().Add(12 * time.Second)
 		ok := false
 		for time.Now().Before(deadline) {
 			time.Sleep(150 * time.Millisecond)
 			text := t.Text()
-			if strings.Count(text, "AGENTDESK_NATIVE_PTY_OK") >= 2 {
+			if strings.Count(text, "CARREL_NATIVE_PTY_OK") >= 2 {
 				ok = true
 				break
 			}
@@ -54,7 +54,7 @@ func (a *App) startSmoke(dir string) {
 		badge := make(chan int, 1)
 		a.post(func() {
 			a.focused = false
-			a.setStatus(s.ID, a.live[s.ID], agentStatus{State: "blocked", Kind: "question", Msg: T("AgentDesk self-test")})
+			a.setStatus(s.ID, a.live[s.ID], agentStatus{State: "blocked", Kind: "question", Msg: T("Carrel self-test")})
 			badge <- a.badge
 		})
 		attention := -1

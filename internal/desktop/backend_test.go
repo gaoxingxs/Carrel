@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"agentdesk/internal/agentproc"
-	"agentdesk/internal/hc"
-	"agentdesk/internal/workspace"
+	"carrel/internal/agentproc"
+	"carrel/internal/hc"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,7 +21,7 @@ import (
 // best effort rather than a test failure.
 func shellDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "agentdesk-shell-")
+	dir, err := os.MkdirTemp("", "carrel-shell-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func buildFixture(t *testing.T) string {
 		name += ".exe"
 	}
 	out := filepath.Join(t.TempDir(), name)
-	cmd := exec.Command("go", "build", "-o", out, "agentdesk/tools/agentfixture")
+	cmd := exec.Command("go", "build", "-o", out, "carrel/tools/agentfixture")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build fixture: %v\n%s", err, b)
 	}
@@ -102,7 +102,7 @@ func TestLocalTerminalDetectsAgent(t *testing.T) {
 	term := a.live[id].Term
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") || strings.Contains(term.Text(), "$") })
 	runFixture(tt, fixture, t.TempDir())
-	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "AGENTDESK_FIXTURE_READY") })
+	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "CARREL_FIXTURE_READY") })
 	waitUI(t, tt, detected(a, id, "Codex"))
 	if len(a.state.Sessions) != 1 || a.live[id].SessionID != a.state.Sessions[0].ID {
 		t.Fatalf("agent in a local shell not recorded: %+v", a.state.Sessions)
@@ -146,8 +146,8 @@ func coreApp(t *testing.T, dir string) (*App, *hc.Client) {
 }
 
 func TestCoreTerminalsOutliveTheWindow(t *testing.T) {
-	if os.Getenv("AGENTDESK_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
-		t.Skip("set AGENTDESK_TEST_HC=1 and MYGO_GHOSTTY_VT")
+	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
+		t.Skip("set CARREL_TEST_HC=1 and MYGO_GHOSTTY_VT")
 	}
 	fixture := buildFixture(t)
 	root := shellDir(t)
@@ -209,6 +209,67 @@ func TestCoreTerminalsOutliveTheWindow(t *testing.T) {
 	// Closing the tab ends the terminal and removes its record.
 	b.closeTerminal(id)
 	waitUI(t, tt2, func() bool { items, err := c.List(ctx, filter, true); return err == nil && len(items) == 0 })
+}
+
+func TestAgentDeskTerminalsComeBack(t *testing.T) {
+	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
+		t.Skip("set CARREL_TEST_HC=1 and MYGO_GHOSTTY_VT")
+	}
+	base := t.TempDir()
+	legacy, dir := filepath.Join(base, "AgentDesk"), filepath.Join(base, "Carrel")
+	p := workspace.Project{ID: workspace.ID(), Name: "旧项目", Root: shellDir(t)}
+	state := workspace.DefaultState()
+	state.Projects = []workspace.Project{p}
+	old := &workspace.Store{Dir: legacy}
+	if err := os.MkdirAll(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Save(state); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c, err := hc.Connect(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	// A terminal as AgentDesk labeled it.
+	id := workspace.ID()
+	shell := []string{"cmd.exe"}
+	if runtime.GOOS != "windows" {
+		shell = []string{"sh"}
+	}
+	term, err := c.Run(ctx, hc.RunOptions{Argv: shell, Cwd: p.Root, Labels: map[string]string{labelLegacy: storeKey(legacy), labelLegacy + ".id": id, labelLegacy + ".project": p.ID, labelLegacy + ".agent": "Shell", labelLegacy + ".name": "旧终端"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = c.Kill(ctx, term.Address)
+		_ = c.Remove(ctx, term.Address)
+	})
+
+	if moved, err := workspace.Adopt(dir, legacy); err != nil || !moved {
+		t.Fatal(moved, err)
+	}
+	if err := adoptCore(ctx, c, legacyKeys(dir, legacy), storeKey(dir)); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := coreApp(t, dir)
+	if len(a.terminals) != 1 || a.terminals[0].ID != id || a.terminals[0].ProjectID != p.ID || a.terminals[0].Name != "旧终端" {
+		t.Fatalf("AgentDesk's terminal not brought back: %+v", a.terminals)
+	}
+	got, err := c.Get(ctx, term.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k := range got.Labels {
+		if strings.HasPrefix(k, labelLegacy) {
+			t.Fatalf("AgentDesk's label left: %v", got.Labels)
+		}
+	}
 }
 
 func TestLocalTerminalCtrlCInterrupts(t *testing.T) {

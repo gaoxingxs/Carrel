@@ -1,6 +1,6 @@
 //go:build windows
 
-// Package procjob ends the programs AgentDesk starts when AgentDesk ends,
+// Package procjob ends the programs Carrel starts when Carrel ends,
 // however it ends, unless they are meant to outlive it.
 package procjob
 
@@ -56,7 +56,7 @@ func Contain() {
 }
 
 // Detach starts cmd outside the job, for a program that outlives
-// AgentDesk: the core server, an editor or a file manager it opens.
+// Carrel: the core server, an editor or a file manager it opens.
 func Detach(cmd *exec.Cmd) {
 	if job == 0 {
 		return

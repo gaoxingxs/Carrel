@@ -72,7 +72,7 @@ func (a *App) paletteItems() []paletteItem {
 		items = append(items, paletteItem{Title: name, Hint: T("Tab"), Icon: "terminal", Run: func() { a.selectTab(id) }})
 	}
 	for _, p := range a.state.Projects {
-		items = append(items, paletteItem{Title: p.Name, Hint: T("Project"), Icon: "folder", Run: func() { a.collapsed[p.ID] = false; a.selectProject(p.ID) }})
+		items = append(items, paletteItem{Title: p.Name, Hint: T("Project"), Icon: "folder", Run: func() { a.selectProject(p.ID) }})
 	}
 	sessions := a.sessionOrder
 	if len(sessions) != len(a.state.Sessions) {

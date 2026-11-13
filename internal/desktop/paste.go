@@ -15,7 +15,7 @@ import (
 // a paste of files copied in the file manager pastes their paths.
 
 // pasteDir holds the images pasted, for a week.
-func pasteDir() string { return filepath.Join(os.TempDir(), "agentdesk-paste") }
+func pasteDir() string { return filepath.Join(os.TempDir(), "carrel-paste") }
 
 // pasteFiles takes a paste without text: it reports whether it did.
 func (a *App) pasteFiles(live *liveSession, d transfer.Data) bool {

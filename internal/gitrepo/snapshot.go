@@ -1,7 +1,7 @@
 package gitrepo
 
 import (
-	"agentdesk/internal/i18n"
+	"carrel/internal/i18n"
 	"context"
 	"errors"
 	"io"
@@ -44,7 +44,7 @@ func Snapshot(ctx context.Context, root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tmp, err := os.CreateTemp("", "agentdesk-index-*")
+	tmp, err := os.CreateTemp("", "carrel-index-*")
 	if err != nil {
 		return "", err
 	}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"agentdesk/internal/workspace"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -92,8 +92,11 @@ const cardRadius, cardInset = 9, 3
 // right; the room between drags the window.
 func (a *App) titleBar(c *ui.Context) {
 	bar := c.TitleBar()
-	ui.Row(c.Key("titlebar")).Height(max(bar.Height, titleBarHeight)).Shrink(0).Padding(0, bar.Right+8, 0, bar.Left+gutter+6).Gap(2).Background(bg).DragWindow().Children(func() {
-		icon(c, "logo").Size(18, 18).TextColor(accent).Margin(0, 10, 0, 0)
+	// The mark lines up with the sidebar's content under it: the search
+	// field's edge, a card's hairline, inset and padding in from the ground.
+	left := bar.Left + gutter + 1 + cardInset + 6
+	ui.Row(c.Key("titlebar")).Height(max(bar.Height, titleBarHeight)).Shrink(0).Padding(0, bar.Right+8, 0, left).Gap(2).AlignItems(ui.Center).Background(bg).DragWindow().Children(func() {
+		ui.Image(c, carrelMark).Size(18, 18).Shrink(0).Margin(0, 10, 0, 0)
 		ui.ScrollHorizontal(c.Key("tabs")).Shrink(1).MinWidth(0).Height(titleBarHeight).Children(func() {
 			ui.Row(c).Height(titleBarHeight).Gap(2).Children(func() { a.tabs(c) })
 		})
@@ -135,7 +138,7 @@ func (a *App) branch() string {
 
 func (a *App) sidebar(c *ui.Context) {
 	card(ui.Column(c.Key("sidebar")).Fill(), bgSide).Children(func() {
-		ui.Row(c).Height(42).Shrink(0).Padding(0, 4, 0, 6).Gap(4).Children(func() {
+		ui.Row(c).Height(42).Shrink(0).Padding(0, 6).Children(func() {
 			field := ui.Row(c.Key("filter")).Height(28).Grow(1).MinWidth(0).Padding(0, 8).Gap(7).Radius(7).Background(fg.Alpha(.04)).Border(1, border.Alpha(0))
 			if field.FocusWithin() {
 				field.Background(bgCenter).Border(1, accent)
@@ -147,8 +150,8 @@ func (a *App) sidebar(c *ui.Context) {
 					iconButton(c, "clear-filter", "close", T("Clear")).Size(20, 20).OnClick(func() { a.search = "" })
 				}
 			})
-			iconButton(c, "add-project", "plus", T("Add project")).OnClick(func() { a.editProject("") })
 		})
+		a.projectsHeading(c)
 		rows := a.sidebarRows()
 		a.sideList.Key = func(i int) any {
 			r := rows[i]
@@ -168,11 +171,11 @@ func (a *App) sidebar(c *ui.Context) {
 			if r.Project != nil {
 				a.projectHeader(c, *r.Project, r.Count, i > 0)
 			} else if r.Session != nil {
-				a.sessionRow(c, *r.Session)
+				a.sessionRow(c, *r.Session, r.Nth)
 			} else if r.Of != nil {
 				a.moreRow(c, r)
 			} else {
-				ui.Text(c, T("No sessions")).FontSize(11).TextColor(faint).Padding(6, 30)
+				ui.Text(c, T("No sessions")).FontSize(11).TextColor(faint).Padding(6, 0, 6, sessionIndent+8)
 			}
 		}).Grow(1).Padding(0, 4, 6, 4).Gap(1).Children(func() {
 			if len(rows) == 0 && a.search != "" {
@@ -182,10 +185,81 @@ func (a *App) sidebar(c *ui.Context) {
 	})
 }
 
+// projectsHeading names the list of projects, with what acts on all of
+// them: unfolding or folding every one, and adding another.
+func (a *App) projectsHeading(c *ui.Context) {
+	row := ui.Row(c.Key("projects-heading")).Height(30).Shrink(0).Padding(0, 6, 0, 14).Gap(2)
+	row.Children(func() {
+		ui.Text(c, T("Projects")).FontSize(11).FontWeight(600).TextColor(muted).SingleLine()
+		if n := len(a.state.Projects); n > 0 {
+			ui.Box(c).Height(16).Padding(0, 5).Radius(8).Background(fg.Alpha(.06)).Center().Margin(0, 0, 0, 4).Children(func() {
+				ui.Textf(c, "%d", n).FontSize(10).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
+			})
+		}
+		ui.Box(c).Grow(1)
+		// Quiet until the pointer is over the heading.
+		tone := faint
+		if row.Hovered() {
+			tone = muted
+		}
+		if len(a.state.Projects) > 0 {
+			name, label := "unfold", T("Expand all")
+			if a.anyOpen() {
+				name, label = "fold", T("Collapse all")
+			}
+			toneButton(c, "fold-all", label, tone, func() {
+				icon(c, name).Size(14, 14).ContentTransition(ui.ContentTransition{})
+			}).Size(24, 24).OnClick(func() { a.foldAll(name == "fold") })
+		}
+		toneButton(c, "add-project", T("Add project"), tone, func() { icon(c, "plus").Size(14, 14) }).Size(24, 24).OnClick(func() { a.editProject("") })
+	})
+}
+
+// anyOpen: some project lists its sessions.
+func (a *App) anyOpen() bool {
+	for _, p := range a.state.Projects {
+		if a.open[p.ID] {
+			return true
+		}
+	}
+	return false
+}
+
+// foldAll folds every project, or unfolds them all.
+func (a *App) foldAll(fold bool) {
+	for _, p := range a.state.Projects {
+		if fold {
+			delete(a.open, p.ID)
+		} else if !a.open[p.ID] {
+			a.unfold(p.ID)
+		}
+	}
+}
+
+// unfold lists a project's sessions, which come in one after another.
+func (a *App) unfold(id string) {
+	a.open[id] = true
+	a.unfolded[id] = time.Now()
+}
+
+func (a *App) toggleOpen(id string) {
+	if a.open[id] {
+		delete(a.open, id)
+	} else {
+		a.unfold(id)
+	}
+}
+
+// sessionIndent is how far a project's sessions sit in from it: their
+// marks under its name, its guide line under its chevron.
+const sessionIndent = 18
+
 type sidebarRow struct {
 	Project *workspace.Project
 	Session *workspace.Session
 	Count   int
+	// Nth is a session's place under its project, from 0.
+	Nth int
 	// More counts a project's sessions folded away, or Less folds them
 	// again; Of is that project.
 	More int
@@ -202,13 +276,13 @@ func (a *App) keepShown(s *workspace.Session) bool {
 	if a.sessionSelected(s.ID) {
 		return true
 	}
-	_, l := a.sessionTerminal(s.ID)
-	return l != nil && l.Running
+	return a.running[s.ID]
 }
 
 // sidebarRows lists projects and their sessions, most recent first. It runs
 // every frame, so it reuses its buffers and points into the state.
 func (a *App) sidebarRows() []sidebarRow {
+	a.countActivity()
 	query := strings.ToLower(a.search)
 	sessions := a.state.Sessions
 	newest := func(x, y int) int { return sessions[y].Updated.Compare(sessions[x].Updated) }
@@ -222,29 +296,53 @@ func (a *App) sidebarRows() []sidebarRow {
 		slices.SortStableFunc(order, newest)
 		a.sessionOrder = order
 	}
+	// One pass puts each session under its project, newest first, in
+	// buffers kept from frame to frame.
+	projects := a.state.Projects
+	if a.slots == nil {
+		a.slots = map[string]int{}
+	}
+	clear(a.slots)
+	for i := range projects {
+		a.slots[projects[i].ID] = i
+	}
+	buckets := a.buckets[:min(len(a.buckets), len(projects))]
+	for len(buckets) < len(projects) {
+		buckets = append(buckets, nil)
+	}
+	for i := range buckets {
+		buckets[i] = buckets[i][:0]
+	}
+	for _, j := range order {
+		if k, ok := a.slots[sessions[j].ProjectID]; ok {
+			buckets[k] = append(buckets[k], j)
+		}
+	}
+	a.buckets = buckets
 	rows := a.rows[:0]
-	for i := range a.state.Projects {
-		p := &a.state.Projects[i]
+	for i := range projects {
+		p := &projects[i]
 		all := query == "" || strings.Contains(strings.ToLower(p.Name), query)
+		// A search lists every match, folded or not.
+		open := a.open[p.ID] || query != ""
 		header := len(rows)
 		rows = append(rows, sidebarRow{Project: p})
 		count, hidden := 0, 0
-		// A search lists every match.
 		fold := query == "" && !a.showAll[p.ID]
-		for _, j := range order {
+		for _, j := range buckets[i] {
 			s := &sessions[j]
-			if s.ProjectID != p.ID || (!all && !strings.Contains(strings.ToLower(s.Name+" "+s.Agent), query)) {
+			if !all && !strings.Contains(strings.ToLower(s.Name+" "+s.Agent), query) {
 				continue
 			}
 			count++
-			if a.collapsed[p.ID] {
+			if !open {
 				continue
 			}
 			if fold && count > sessionsShown && !a.keepShown(s) {
 				hidden++
 				continue
 			}
-			rows = append(rows, sidebarRow{Session: s})
+			rows = append(rows, sidebarRow{Session: s, Nth: count - 1 - hidden})
 		}
 		if count == 0 && !all {
 			rows = rows[:header]
@@ -252,7 +350,7 @@ func (a *App) sidebarRows() []sidebarRow {
 		}
 		rows[header].Count = count
 		switch {
-		case a.collapsed[p.ID]:
+		case !open:
 		case count == 0:
 			rows = append(rows, sidebarRow{})
 		case hidden > 0:
@@ -272,13 +370,16 @@ func (a *App) moreRow(c *ui.Context, r sidebarRow) {
 	if r.Less {
 		label = T("Show less")
 	}
-	e := ui.ButtonBase(c.Key("more-"+id)).Label(label).Height(26).Padding(0, 10).Radius(6).TextColor(faint).Background(hover.Alpha(0))
-	if e.Hovered() {
-		e.Background(hover).TextColor(muted)
-	}
-	e.Transition(fade).Children(func() {
-		ui.Text(c, label).FontSize(11).ContentTransition(ui.ContentTransition{Numeric: true})
-	}).OnClick(func() { a.showAll[id] = !r.Less })
+	ui.Row(c.Key("more-row-"+id)).Padding(0, 0, 0, sessionIndent).Children(func() {
+		ui.Box(c.Key("guide")).Absolute().Left(guideX).Top(-1).Bottom(13).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
+		e := ui.ButtonBase(c.Key("more-"+id)).Label(label).Height(26).Padding(0, 8).Radius(6).TextColor(faint).Background(hover.Alpha(0))
+		if e.Hovered() {
+			e.Background(hover).TextColor(muted)
+		}
+		e.Transition(fade).Children(func() {
+			ui.Text(c, label).FontSize(11).ContentTransition(ui.ContentTransition{Numeric: true})
+		}).OnClick(func() { a.showAll[id] = !r.Less })
+	})
 }
 
 // projectDrag is a project dragged by its header to another place in the
@@ -319,14 +420,22 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 			row.Opacity(.4)
 		}
 		e.Transition(fade).Children(func() {
-			ic := icon(c, "chevron").Size(12, 12).TextColor(faint)
+			// The chevron only folds: the rest of the header selects.
+			fold := Tf("Collapse %s", p.Name)
 			turn := float32(90)
-			if a.collapsed[p.ID] {
-				turn = 0
+			if !a.open[p.ID] {
+				fold, turn = Tf("Expand %s", p.Name), 0
 			}
-			ic.Rotate(ic.AnimateTo("turn", turn, ui.Snappy))
+			chevron := ui.ButtonBase(c.Key("fold")).Label(fold).Size(18, 18).Margin(0, -3, 0, -3).Center().Radius(4).TextColor(faint).Background(hover.Alpha(0))
+			if chevron.Hovered() {
+				chevron.TextColor(fg)
+			}
+			chevron.Children(func() {
+				ic := icon(c, "chevron").Size(12, 12)
+				ic.Rotate(ic.AnimateTo("turn", turn, ui.Snappy))
+			}).OnClick(func() { a.toggleOpen(p.ID) })
 			ui.Text(c, p.Name).SingleLine().Grow(1).FontSize(12).FontWeight(600)
-			if a.collapsed[p.ID] {
+			if !a.open[p.ID] {
 				a.projectActivity(c, p.ID)
 				if count > 0 {
 					ui.Textf(c, "%d", count).FontSize(10).TextColor(faint)
@@ -335,9 +444,8 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 		})
 		e.OnClick(func() {
 			if p.ID == a.state.ActiveProject {
-				a.collapsed[p.ID] = !a.collapsed[p.ID]
+				a.toggleOpen(p.ID)
 			} else {
-				a.collapsed[p.ID] = false
 				a.selectProject(p.ID)
 			}
 		})
@@ -372,23 +480,62 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 	})
 }
 
-// projectActivity shows, on a folded project, what its agents are doing:
-// those waiting on the person first, plainly, else those at work.
-func (a *App) projectActivity(c *ui.Context, projectID string) {
-	working, waiting := 0, 0
+// activity is what a project's agents are doing: at work, waiting on the
+// person, or finished or failed unseen.
+type activity struct{ working, waiting, done, failed int }
+
+// countActivity counts what each project's agents are doing, once a frame,
+// for the projects folded, and notes the sessions running.
+func (a *App) countActivity() {
+	if a.activity == nil {
+		a.activity, a.running = map[string]activity{}, map[string]bool{}
+	}
+	clear(a.activity)
+	clear(a.running)
 	for id, l := range a.live {
 		if !l.Running {
 			continue
 		}
-		if t := a.terminalInfo(id); t == nil || t.ProjectID != projectID {
+		if l.SessionID != "" {
+			a.running[l.SessionID] = true
+		}
+		t := a.terminalInfo(id)
+		if t == nil {
 			continue
 		}
-		switch {
-		case l.Status.waits():
-			waiting++
-		case l.Status.State == "working":
-			working++
+		n := a.activity[t.ProjectID]
+		switch st := l.Status; {
+		case st.waits():
+			n.waiting++
+		case st.State == "working":
+			n.working++
+		case st.State == "done" && !st.Seen:
+			n.done++
+		case st.State == "error" && !st.Seen:
+			n.failed++
+		default:
+			continue
 		}
+		a.activity[t.ProjectID] = n
+	}
+}
+
+// projectActivity shows, on a folded project, what its agents are doing:
+// those waiting on the person first, plainly, else those at work; then
+// those finished, and those failed, the person has not looked at.
+func (a *App) projectActivity(c *ui.Context, projectID string) {
+	n := a.activity[projectID]
+	waiting, working := n.waiting, n.working
+	ended := func(key string, count int, col ui.Color, label string) {
+		if count == 0 {
+			return
+		}
+		ui.Row(c.Key(key)).Role(ui.RoleStatus).Label(label).Height(20).Shrink(0).Tooltip(label).Children(func() {
+			appear(c, activityMark(c, markStill, col, 6), ui.Pose{Scale: .4, Fade: 1})
+			if count > 1 {
+				ui.Textf(c, "%d", count).FontSize(10).TextColor(col).ContentTransition(ui.ContentTransition{Numeric: true})
+			}
+		})
 	}
 	switch {
 	case waiting > 0:
@@ -406,6 +553,8 @@ func (a *App) projectActivity(c *ui.Context, projectID string) {
 			}
 		})
 	}
+	ended("done", n.done, green, Tf("%d finished", n.done))
+	ended("failed", n.failed, red, Tf("%d failed", n.failed))
 }
 
 func (a *App) projectIndex(id string) int {
@@ -424,8 +573,36 @@ func (a *App) moveProject(id, to string) {
 	a.save()
 }
 
-func (a *App) sessionRow(c *ui.Context, s workspace.Session) {
-	e := ui.ButtonBase(c.Key(s.ID)).Label(Tf("Session %s", s.Name)).Height(30).Padding(0, 4, 0, 6).Radius(6).Gap(8).Background(hover.Alpha(0))
+// sessionMark is the bar beside the session in front, which slides from
+// session to session.
+type sessionMark struct{}
+
+// sessionRow is a session under its project: in from it, on the project's
+// guide line, which the session in front lights.
+func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth int) {
+	row := ui.Row(c.Key("session-"+s.ID)).Padding(0, 0, 0, sessionIndent)
+	// Rows of a project just unfolded come in one after another; rows
+	// scrolled into view do not.
+	if at, ok := a.unfolded[s.ProjectID]; ok && time.Since(at) < 300*time.Millisecond {
+		in := ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond}, Delay: time.Duration(min(nth, 8)) * 22 * time.Millisecond}
+		row.Transition(ui.ElementTransition{Animation: &in, Enter: &ui.Motion{Y: -6}})
+	}
+	row.Children(func() {
+		ui.Box(c.Key("guide")).Absolute().Left(guideX).Top(-1).Bottom(0).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
+		if a.sessionSelected(s.ID) {
+			ui.Box(c.Key("in-front")).Absolute().Left(guideX - .5).Top(8).Bottom(8).Width(2).Radius(1).Background(accent).IgnoreInput(true).
+				Transition(ui.ElementTransition{Animation: &slide, Match: sessionMark{}})
+		}
+		a.sessionButton(c, s)
+	})
+}
+
+// guideX is where a project's guide line runs, in its session rows: under
+// the middle of its chevron.
+const guideX = 11.5
+
+func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
+	e := ui.ButtonBase(c.Key(s.ID)).Label(Tf("Session %s", s.Name)).Height(30).Grow(1).MinWidth(0).Padding(0, 4, 0, 6).Radius(6).Gap(8).Background(hover.Alpha(0))
 	_, l := a.sessionTerminal(s.ID)
 	running := l != nil && l.Running
 	waits := running && l.Status.waits()
@@ -550,9 +727,7 @@ func (a *App) welcome(c *ui.Context) {
 	col := ui.Column(c.Key("welcome")).Grow(1).FillWidth().Center().Gap(16)
 	appear(c, col, ui.Pose{Y: 10, Fade: 1})
 	col.Children(func() {
-		ui.Box(c).Size(60, 60).Radius(16).Gradient(accent.Alpha(.22), accent.Alpha(.06), 135).Border(1, accent.Alpha(.25)).Center().Children(func() {
-			icon(c, "logo").Size(30, 30).TextColor(accent)
-		})
+		ui.Image(c, carrelMark).Size(60, 60).Shrink(0)
 		ui.Text(c, T("Every agent in its place.")).FontSize(22).FontWeight(700).Margin(8, 0, 10, 0)
 		a.setupCard(c)
 		if a.state.Project(a.state.ActiveProject) != nil {

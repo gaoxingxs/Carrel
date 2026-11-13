@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"agentdesk/internal/hc"
+	"carrel/internal/hc"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
