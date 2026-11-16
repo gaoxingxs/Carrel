@@ -44,9 +44,15 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 - [x] Review an agent's changes from its session
 - [x] Several agents side by side
 - [x] Pi sessions indexed and resumed (`~/.pi/agent/sessions`, `PI_CODING_AGENT_DIR`), as Codex and Claude Code
+- [x] CodeBuddy Code sessions indexed and resumed (`~/.codebuddy/projects`, `CODEBUDDY_CONFIG_DIR`); a session that only ran a slash command is not listed
+- [x] Antigravity CLI conversations indexed and resumed (`agy --conversation`) from its index, `~/.gemini/antigravity-cli/cache/conversation_metadata.json`; its SQLite databases are only stat'ed. A conversation the index has yet to list comes from its transcript and the folder it was last opened from
 - [x] Session names follow the agent: the title set with /rename or /name, else Claude Code's own title (ai-title), else a summary, else the first message; a name given in Carrel stays
 - [x] Each project lists its five latest sessions, those running and the one in front; "show more" lists the rest, a search all matches
 - [x] Files and changes open editable: a code editor, and a side-by-side diff whose new side is the file; Ctrl+S saves, asks before overwriting what an agent wrote since, and keeps unsaved edits across navigation. A change opens with one Git process instead of two in sequence (≈260 → ≈135 ms here)
+- [x] Agents offered: Claude Code, Codex, Antigravity CLI (`agy`, replacing Gemini CLI, whose sessions still resume), CodeBuddy Code (`cbc`), Pi and OpenCode. CodeBuddy reports no OSC 7501 states yet: an agent that reports none is Working while it turns a spinner (braille) before its terminal title and Finished once it stops, as CodeBuddy does for a turn, waiting for approval included; a bell mid-turn still asks for the person
+- [x] One session per conversation: Claude Code, CodeBuddy and Pi start with `--session-id`, so the conversation found running is the one its transcript lists; a found agent binds to its transcript though other agents of its kind run in the folder, unless they are unbound too; a restarted session stays the same session; an agent going on with an earlier conversation it does not name (Codex and Antigravity take no new ID: `-c`, `resume --last`, a picker) is bound to the one it writes to; placeholders of agents whose transcripts are read go once their agents end. A transcript's session is its first, not a subagent's
+- [x] Each agent's command line is set in Settings (`codex --yolo`); its arguments go before the project's folders and what a session adds, and resuming keeps them
+- [x] Agents tab (Ctrl+Shift+A): every agent running, across projects, as cards grouped by Needs you, Working and Idle, filtered by group; a card brings its terminal forward. The board does not mark what is behind it as seen
 
 ## 3. Polish, UX and interaction
 
@@ -58,6 +64,9 @@ OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the cap
 - [x] Interface and terminal fonts chosen in Settings; Segoe UI Variable by default on Windows, YaHei UI behind it for Chinese
 - [x] Open the project in File Explorer, VS Code, Cursor, Windsurf or Windows Terminal from the title bar; which and in what order is set in Settings
 - [x] An image pasted into a terminal is saved as a PNG and its path pasted, as agent CLIs attach it; copied files paste as paths
+- [x] File panel: new file or folder where the person is (nested paths make their folders), and from a row's menu rename (F2), move to the Recycle Bin (Delete), open a terminal there, open with the system app, show in File Explorer, copy the path; open tabs follow a rename and close with a delete
+- [x] File icons after Winc's (Apache-2.0, see NOTICE): a line mark for the kind alone, languages as their letters (TS, PY, GO, RS…), each kind in a color of its own on either theme; folders open and close
+- [x] Scroll bars 4 DIPs wide and faint; lists keep the buttons at the end of their rows clear of them
 - [x] Every empty, loading and error state designed
 - [x] Visual pass: two rows of chrome, command search in the title bar, tabs with the actions of the one in front, a ring on a pane whose agent waits (as cmux), neutral layered palette
 - [x] Motion: hovers fade, the tab and panel marks slide, tabs grow in and collapse out, dialogs and the palette rise in, the center crossfades to a preview. At rest nothing moves, so the window draws no frames; only an agent's mark moves while it works or waits (see below). Measured 2026-11-12: redraw with 1000 sessions unchanged (0.44–0.56 ms); working set +3 MB (97 → 100 MB), Go runtime unchanged

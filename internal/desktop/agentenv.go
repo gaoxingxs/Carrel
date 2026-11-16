@@ -59,7 +59,7 @@ func titleName(title, agent string) string {
 		return ""
 	}
 	lower := strings.ToLower(t)
-	for _, generic := range []string{strings.ToLower(agent), "claude", "claude code", "codex", "gemini", "opencode", "pi", "powershell", "windows powershell", "cmd", "bash", "zsh", "pwsh"} {
+	for _, generic := range []string{strings.ToLower(agent), "claude", "claude code", "codex", "gemini", "opencode", "pi", "agy", "antigravity", "antigravity cli", "codebuddy", "codebuddy code", "cbc", "powershell", "windows powershell", "cmd", "bash", "zsh", "pwsh"} {
 		if lower == generic {
 			return ""
 		}

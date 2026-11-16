@@ -45,7 +45,8 @@ func (a *App) inspector(c *ui.Context) {
 			}
 			ui.Spacer(c)
 			if a.panel == panelFiles && p != nil {
-				iconButton(c, "edit-roots", "folder", T("Edit project folders")).Size(26, 26).OnClick(func() { a.editProject(a.state.ActiveProject) })
+				iconButton(c, "new-file", "file-plus", T("New file")).Size(26, 26).OnClick(func() { a.newHere(false) })
+				iconButton(c, "new-folder", "folder-plus", T("New folder")).Size(26, 26).OnClick(func() { a.newHere(true) })
 			}
 			if a.panel == panelChanges && p != nil || a.panel == panelGraph && a.commit != nil {
 				ic, label := "tree", T("Group by folder")
@@ -127,75 +128,6 @@ func emptyIcon(c *ui.Context, ic string, col ui.Color) {
 	ui.Box(c).Size(44, 44).Radius(12).Background(bgRaised.Alpha(.7)).Center().Children(func() { icon(c, ic).Size(20, 20).TextColor(col) })
 }
 
-func (a *App) filesView(c *ui.Context) {
-	if p := a.state.Project(a.state.ActiveProject); p != nil {
-		if msg := a.fileErrors[treeKey(p.Root, "")]; msg != "" {
-			a.problemPanel(c, "folder", T("Can't open the main folder"), msg, func() {
-				button(c, "fix-root", T("Edit project")).OnClick(func() { a.editProject(p.ID) })
-			})
-			return
-		}
-	}
-	a.fileList.Key = func(i int) any { n := a.fileRows[i]; return treeKey(n.Root, n.Path) }
-	ui.List(c.Key("files"), &a.fileList, len(a.fileRows), func(i int) {
-		n := a.fileRows[i]
-		k := treeKey(n.Root, n.Path)
-		e := ui.ButtonBase(c.Key(k)).Label(Tf("File %s", n.Root+"/"+n.Path)).Height(24).Margin(0, 2).Padding(0, 8, 0, 6+float32(n.Depth)*14).Gap(6).Radius(5).Background(hover.Alpha(0))
-		if e.Hovered() {
-			e.Background(hover)
-		}
-		e.Transition(fade).Children(func() {
-			if n.Dir {
-				chev := icon(c, "chevron").Size(11, 11).TextColor(faint)
-				turn := float32(0)
-				if a.expanded[k] {
-					turn = 90
-				}
-				chev.Rotate(chev.AnimateTo("turn", turn, ui.Snappy))
-				icon(c, "folder").Size(14, 14).TextColor(muted)
-			} else {
-				ui.Box(c).Width(11)
-				icon(c, "file").Size(14, 14).TextColor(fileColor(n.Name))
-			}
-			ui.Text(c, n.Name).SingleLine().Grow(1).FontSize(12)
-			if n.Path == "" {
-				tag := T("Extra")
-				if p := a.state.Project(a.state.ActiveProject); p != nil && n.Root == p.Root {
-					tag = T("Main")
-				}
-				ui.Text(c, tag).FontSize(9).TextColor(faint).Padding(0, 5).Radius(4).Border(1, border)
-			}
-			if a.fileLoading[k] {
-				ui.Spinner(c).Size(10, 10)
-			}
-			if a.fileErrors[k] != "" {
-				ui.Text(c, "!").TextColor(red).Tooltip(a.fileErrors[k])
-			}
-		})
-		e.Tooltip(filepath.Join(n.Root, n.Path)).OnClick(func() {
-			if n.Dir {
-				a.toggleDir(n)
-			} else {
-				a.openFile(n.Root, n.Path)
-			}
-		})
-	}).Grow(1).Padding(0, 0, 4, 0)
-}
-func fileColor(name string) ui.Color {
-	switch filepath.Ext(name) {
-	case ".go":
-		return ui.Hex("#7dc8dc")
-	case ".md":
-		return accent
-	case ".json", ".yaml", ".yml", ".toml":
-		return yellow
-	case ".ts", ".tsx", ".js":
-		return ui.Hex("#85b4f5")
-	default:
-		return muted
-	}
-}
-
 func (a *App) changesView(c *ui.Context) {
 	scoped := a.reviewSession()
 	if scoped != nil {
@@ -243,7 +175,7 @@ func (a *App) changesView(c *ui.Context) {
 			a.changeRow(c, ch, status).OnClick(func() { a.openDiff(ch) })
 			a.indexButtons(c, ch, 28)
 		})
-	}).Grow(1).Padding(0, 0, 4, 0)
+	}).Grow(1).Padding(0, barRoom, 4, 0)
 }
 
 // graphColor is a lane's color in the palette in use.

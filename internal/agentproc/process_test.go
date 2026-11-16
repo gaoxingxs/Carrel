@@ -1,10 +1,17 @@
 package agentproc
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestIdentifyInteractiveAgents(t *testing.T) {
 	for _, tc := range []struct{ name, cmd, want, resume string }{
 		{"codex.exe", `codex resume abc-123`, "Codex", "abc-123"},
+		{"antigravity-cli.exe", `antigravity-cli --conversation=c-9`, "Antigravity CLI", "c-9"},
+		{"agy.exe", `agy --add-dir D:\x`, "Antigravity CLI", ""},
+		{"node.exe", `node "E:\npm\node_modules\@tencent-ai\codebuddy-code\bin\codebuddy" -r s-1`, "CodeBuddy Code", "s-1"},
+		{"cbc.exe", `cbc -p hi`, "", ""},
 		{"CLAUDE.EXE", `claude --resume=xyz`, "Claude Code", "xyz"},
 		{"node.exe", `node "C:\npm\@anthropic-ai\claude-code\cli.js" --resume "abc def"`, "Claude Code", "abc def"},
 		{"opencode.exe", `opencode --session ses_123`, "OpenCode", "ses_123"},
@@ -25,6 +32,21 @@ func TestIdentifyInteractiveAgents(t *testing.T) {
 				t.Fatalf("got %+v", a)
 			}
 		})
+	}
+}
+
+// An agent going on with an earlier conversation it does not name is told
+// from one starting anew, and from one resuming by ID.
+func TestIdentifyContinuing(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		`claude -c`: true, `claude --continue`: true, `claude -r`: true, `claude --resume abc`: false, `claude`: false,
+		`codex resume --last`: true, `codex resume`: true, `codex resume 019a`: false, `codex -c model=o3`: false, `codex fork --last`: false,
+		`agy -c`: true, `agy --conversation c-1`: false, `pi -c`: true, `pi --session-id 9f`: false,
+	} {
+		name := strings.Fields(cmd)[0] + ".exe"
+		if a := Identify(Process{PID: 2, Name: name, Command: cmd}); a.Name == "" || a.Continue != want {
+			t.Errorf("%s: %+v", cmd, a)
+		}
 	}
 }
 

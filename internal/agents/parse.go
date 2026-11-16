@@ -42,6 +42,10 @@ func update(r Record, modified time.Time, chunks ...[]byte) Record {
 	}
 	for _, data := range chunks {
 		for _, line := range bytes.Split(data, []byte{'\n'}) {
+			if agent == "CodeBuddy Code" {
+				codeBuddyLine(&r, line, name)
+				continue
+			}
 			var obj struct {
 				Type        string    `json:"type"`
 				ID          string    `json:"id"`
@@ -125,6 +129,57 @@ func update(r Record, modified time.Time, chunks ...[]byte) Record {
 	}
 	return r
 }
+
+// codeBuddyLine applies a line of a CodeBuddy Code transcript, which is
+// Claude Code's in outline: the session and folder on each line, a title
+// the agent gave it (ai-title) or the person (custom-title), and messages
+// whose content is input_text blocks, with times in Unix milliseconds.
+func codeBuddyLine(r *Record, line []byte, name func(int, string)) {
+	var obj struct {
+		Type        string          `json:"type"`
+		Role        string          `json:"role"`
+		SessionID   string          `json:"sessionId"`
+		Cwd         string          `json:"cwd"`
+		Timestamp   int64           `json:"timestamp"`
+		IsSidechain bool            `json:"isSidechain"`
+		IsMeta      bool            `json:"isMeta"`
+		Summary     string          `json:"summary"`
+		CustomTitle string          `json:"customTitle"`
+		AITitle     string          `json:"aiTitle"`
+		Content     json.RawMessage `json:"content"`
+		Provider    struct {
+			Source string `json:"source"`
+			// SkipRun marks a slash command's own output, not a request.
+			SkipRun bool `json:"skipRun"`
+		} `json:"providerData"`
+	}
+	if json.Unmarshal(line, &obj) != nil || obj.IsSidechain {
+		return
+	}
+	// The transcript's session is its first; a subagent's (agent-…) is
+	// not, nor is any that comes later, which would make it another.
+	if r.ID == "" && obj.SessionID != "" && !strings.HasPrefix(obj.SessionID, "agent-") {
+		r.ID = obj.SessionID
+	}
+	if obj.Cwd != "" {
+		r.Cwd = obj.Cwd
+	}
+	if r.Created.IsZero() && obj.Timestamp > 0 {
+		r.Created = time.UnixMilli(obj.Timestamp)
+	}
+	switch {
+	case obj.CustomTitle != "":
+		name(titleSet, obj.CustomTitle)
+	case obj.AITitle != "":
+		name(titleAI, obj.AITitle)
+	case obj.Type == "summary" && obj.Provider.Source != "initial-user-message":
+		// The summary of the first message is that message cut short.
+		name(titleSummary, obj.Summary)
+	case obj.Type == "message" && obj.Role == "user" && !obj.IsMeta && !obj.Provider.SkipRun:
+		name(titleFirst, messageText(obj.Content))
+	}
+}
+
 func messageText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -136,7 +191,7 @@ func messageText(raw json.RawMessage) string {
 	}
 	if json.Unmarshal(raw, &blocks) == nil {
 		for _, b := range blocks {
-			if b.Type == "text" && b.Text != "" {
+			if (b.Type == "text" || b.Type == "input_text") && b.Text != "" {
 				return compact(b.Text)
 			}
 		}

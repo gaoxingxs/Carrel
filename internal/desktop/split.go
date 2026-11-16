@@ -31,6 +31,7 @@ func (a *App) openBeside(id string) {
 		return
 	}
 	a.splitID = id
+	a.overview = false
 	a.preview = nil
 	a.previewRequest++
 	a.focusMode = false
@@ -67,6 +68,7 @@ func (a *App) selectTab(id string) {
 		a.splitID = a.state.ActiveSession
 	}
 	a.state.ActiveSession = id
+	a.overview = false
 	a.preview = nil
 	a.previewRequest++
 	a.releaseHistories()

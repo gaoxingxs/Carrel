@@ -14,6 +14,9 @@ type Agent struct {
 	PID                 int
 	Name, ResumeID, Cwd string
 	Started             time.Time
+	// Continue: it went on with an earlier conversation it did not name,
+	// the latest (-c, resume --last) or one picked (-r, resume).
+	Continue bool
 }
 
 func Identify(p Process) Agent {
@@ -35,6 +38,10 @@ func Identify(p Process) Agent {
 		agent = "OpenCode"
 	case "pi":
 		agent = "Pi"
+	case "agy", "antigravity-cli":
+		agent = "Antigravity CLI"
+	case "codebuddy", "cbc", "codebuddy-code":
+		agent = "CodeBuddy Code"
 	case "node", "bun":
 		// Node hosts many programs. Require the actual installed CLI package path.
 		switch {
@@ -48,6 +55,8 @@ func Identify(p Process) Agent {
 			agent = "OpenCode"
 		case strings.Contains(cmd, "/pi-coding-agent/") || strings.Contains(cmd, `\pi-coding-agent\`):
 			agent = "Pi"
+		case strings.Contains(cmd, "@tencent-ai/codebuddy-code/") || strings.Contains(cmd, `@tencent-ai\codebuddy-code\`):
+			agent = "CodeBuddy Code"
 		}
 	}
 	if agent == "" {
@@ -58,22 +67,34 @@ func Identify(p Process) Agent {
 		case "--help", "-h", "--version", "-V", "-v", "exec", "app-server", "exec-server", "mcp", "doctor", "update", "login", "logout", "completion", "--print":
 			return Agent{}
 		}
-		if arg == "-p" && (agent == "Claude Code" || agent == "Gemini CLI" || agent == "Pi") {
+		if arg == "-p" && (agent == "Claude Code" || agent == "Gemini CLI" || agent == "Pi" || agent == "Antigravity CLI" || agent == "CodeBuddy Code") {
 			return Agent{}
 		}
 	}
 	resume := ""
 	for i, arg := range args {
-		if (arg == "resume" || arg == "--resume" || arg == "-r" || arg == "--session-id" || arg == "--session") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+		if (arg == "resume" || arg == "--resume" || arg == "-r" || arg == "--session-id" || arg == "--session" || arg == "--conversation") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 			resume = args[i+1]
 		}
-		for _, flag := range []string{"--resume=", "--session-id=", "--session="} {
+		for _, flag := range []string{"--resume=", "--session-id=", "--session=", "--conversation="} {
 			if strings.HasPrefix(arg, flag) {
 				resume = strings.TrimPrefix(arg, flag)
 			}
 		}
 	}
-	return Agent{PID: p.PID, Name: agent, ResumeID: resume}
+	continued := false
+	for _, arg := range args[1:] {
+		switch arg {
+		case "-r", "--resume":
+			continued = true
+		case "resume":
+			continued = continued || agent == "Codex"
+		case "-c", "--continue":
+			// Codex's -c sets a config value.
+			continued = continued || agent != "Codex"
+		}
+	}
+	return Agent{PID: p.PID, Name: agent, ResumeID: resume, Continue: continued && resume == ""}
 }
 func splitArgs(s string) []string {
 	if args := SplitArgs(s); len(args) > 0 {

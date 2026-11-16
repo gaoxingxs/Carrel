@@ -1,0 +1,15 @@
+Carrel
+
+Third-party work
+
+The file and folder icons (internal/desktop/fileicons.go) are drawn after
+Winc's (https://github.com/DEEIX-AI/Winc, crates/winc-app/src/icons/files.rs
+and crates/winc-app/src/theme/kinds.rs): their shapes, the kinds of files
+they mark and their colors, redrawn as SVG.
+Copyright 2026 Chenyme and DEEIX AI. Licensed under the Apache License,
+Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
+The marks of Antigravity CLI and CodeBuddy Code (internal/desktop/brands.go)
+are from LobeHub Icons (https://github.com/lobehub/lobe-icons), MIT License,
+Copyright (c) 2023 LobeHub. The marks of Claude, OpenAI and Google Gemini are
+from Simple Icons (https://simpleicons.org), CC0 1.0.

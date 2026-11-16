@@ -39,7 +39,8 @@ func (r Record) Key() string {
 	return hex.EncodeToString(h[:16])
 }
 
-type Roots struct{ Codex, Claude, Pi string }
+// Roots are where each provider keeps its data; "" for one not read.
+type Roots struct{ Codex, Claude, Pi, CodeBuddy, Antigravity string }
 
 func DefaultRoots() Roots {
 	home, _ := os.UserHomeDir()
@@ -49,7 +50,13 @@ func DefaultRoots() Roots {
 		}
 		return fallback
 	}
-	return Roots{env("CODEX_HOME", filepath.Join(home, ".codex")), env("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), env("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))}
+	return Roots{
+		Codex:       env("CODEX_HOME", filepath.Join(home, ".codex")),
+		Claude:      env("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
+		Pi:          env("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent")),
+		CodeBuddy:   env("CODEBUDDY_CONFIG_DIR", filepath.Join(home, ".codebuddy")),
+		Antigravity: filepath.Join(env("ANTIGRAVITY_GEMINI_DIR", filepath.Join(home, ".gemini")), "antigravity-cli"),
+	}
 }
 
 type source struct {
@@ -63,12 +70,15 @@ func (r Roots) sources() []source {
 	if r.Pi != "" {
 		s = append(s, source{filepath.Join(r.Pi, "sessions"), "Pi", 2})
 	}
+	if r.CodeBuddy != "" {
+		s = append(s, source{filepath.Join(r.CodeBuddy, "projects"), "CodeBuddy Code", 2})
+	}
 	return s
 }
 
 func (r Roots) all() []string {
 	var roots []string
-	for _, root := range []string{r.Codex, r.Claude, r.Pi} {
+	for _, root := range []string{r.Codex, r.Claude, r.Pi, r.CodeBuddy, r.Antigravity} {
 		if root != "" {
 			roots = append(roots, root)
 		}
@@ -96,6 +106,8 @@ type Catalog struct {
 	watched   map[string]bool
 	dirty     bool
 	savedAt   time.Time
+	// antigravity are Antigravity CLI's conversations, read from its index.
+	antigravity []Record
 }
 type title struct {
 	Name    string    `json:"thread_name"`
@@ -158,6 +170,12 @@ func (c *Catalog) scan(ctx context.Context, w *fsnotify.Watcher) ([]Record, erro
 			firstErr = err
 		}
 	}
+	if root := c.Roots.Antigravity; root != "" {
+		c.addWatch(w, root)
+		c.addWatch(w, filepath.Join(root, "cache"))
+		c.addWatch(w, filepath.Join(root, "conversations"))
+		c.readAntigravity()
+	}
 	for path := range c.cache {
 		if firstErr == nil && !seen[path] {
 			delete(c.cache, path)
@@ -170,7 +188,7 @@ func sessionFile(agent, path string) bool {
 	switch agent {
 	case "Codex":
 		return strings.HasPrefix(name, "rollout-") && strings.HasSuffix(name, ".jsonl")
-	case "Claude Code":
+	case "Claude Code", "CodeBuddy Code":
 		return strings.HasSuffix(name, ".jsonl") && !strings.HasPrefix(name, "agent-")
 	case "Pi":
 		return strings.HasSuffix(name, ".jsonl")
@@ -280,6 +298,9 @@ func (c *Catalog) records() []Record {
 	byID := map[string]Record{}
 	for _, v := range c.cache {
 		r := v.Record
+		if r.Agent == "CodeBuddy Code" && r.TitleRank == 0 {
+			continue // nothing asked yet, as a session that only ran a slash command
+		}
 		if r.Agent == "Codex" {
 			if t, ok := c.Titles[r.ID]; ok {
 				if t.Name != "" {
@@ -290,6 +311,14 @@ func (c *Catalog) records() []Record {
 				}
 			}
 		}
+		if r.Title == "" {
+			r.Title = r.Agent + " · " + r.Created.Format("01/02 15:04")
+		}
+		if old, ok := byID[r.Key()]; !ok || r.Updated.After(old.Updated) {
+			byID[r.Key()] = r
+		}
+	}
+	for _, r := range c.antigravity {
 		if r.Title == "" {
 			r.Title = r.Agent + " · " + r.Created.Format("01/02 15:04")
 		}
@@ -368,7 +397,7 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 	emit(items)
 	c.save()
 	pending := map[string]bool{}
-	full := false
+	full, antigravity := false, false
 	var timer *time.Timer
 	var tick <-chan time.Time
 	defer func() {
@@ -418,7 +447,10 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 			if e.Op == fsnotify.Chmod {
 				continue
 			}
-			if c.provider(e.Name) != "" || filepath.Base(e.Name) == "session_index.jsonl" {
+			if c.Roots.antigravityFile(e.Name) {
+				antigravity = true
+				schedule()
+			} else if c.provider(e.Name) != "" || filepath.Base(e.Name) == "session_index.jsonl" {
 				pending[e.Name] = true
 				schedule()
 			} else if e.Op&(fsnotify.Remove|fsnotify.Rename) != 0 && c.watched[e.Name] {
@@ -436,6 +468,9 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 			if full {
 				items, _ = c.scan(ctx, w)
 			} else {
+				if antigravity {
+					c.readAntigravity()
+				}
 				for path := range pending {
 					if filepath.Base(path) == "session_index.jsonl" {
 						c.readTitles()
@@ -446,12 +481,21 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 				items = c.records()
 			}
 			pending = map[string]bool{}
-			full = false
+			full, antigravity = false, false
 			emit(items)
 			c.saveSoon()
 		}
 	}
 }
+
+// readAntigravity reads Antigravity CLI's index again; a read that fails,
+// as of an index half written, keeps the conversations known.
+func (c *Catalog) readAntigravity() {
+	if records, err := readAntigravity(c.Roots.Antigravity); err == nil {
+		c.antigravity = records
+	}
+}
+
 func within(root, path string) bool {
 	r, err := filepath.Rel(root, path)
 	return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(os.PathSeparator))

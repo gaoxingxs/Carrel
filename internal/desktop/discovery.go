@@ -82,8 +82,9 @@ func (a *App) mergeCatalog() {
 }
 
 // dropVanished removes conversations whose transcript the provider deleted:
-// they can no longer be resumed. One still running in a terminal stays. Only
-// after the first complete scan, when an absent record means a deleted one.
+// they can no longer be resumed; and placeholders of agents that ended. One
+// still running in a terminal stays. Only after the first complete scan,
+// when an absent record means a deleted one.
 func (a *App) dropVanished() bool {
 	if !a.catalogLoaded {
 		return false
@@ -100,7 +101,13 @@ func (a *App) dropVanished() bool {
 	}
 	var gone []string
 	for _, s := range a.state.Sessions {
-		if s.ExternalID == "" || known[s.ID] {
+		// An agent found running whose transcripts the catalog reads was a
+		// placeholder for its conversation: once it ends, the catalog lists
+		// that conversation, if it had one, and the placeholder only repeats
+		// it.
+		// While herdr-core reconnects, its terminals may yet come back running.
+		placeholder := s.Origin == "detected" && s.ExternalID == "" && indexedAgent(s.Agent) && !(a.coreRunning && a.core == nil)
+		if !placeholder && (s.ExternalID == "" || known[s.ID]) {
 			continue
 		}
 		if _, l := a.sessionTerminal(s.ID); l != nil && l.Running {
@@ -185,10 +192,33 @@ func (a *App) associateConversation(terminalID string, l *liveSession) bool {
 			matches = append(matches, s)
 		}
 	}
+	// An agent that went on with an earlier conversation it did not name
+	// (-c, resume --last, a picker) has the one it then wrote to, which
+	// began before it.
+	if len(matches) == 0 && l.Detected.Continue {
+		for _, s := range a.state.Sessions {
+			if s.ExternalID != "" && s.Agent == l.Detected.Name && workspace.SamePath(s.Cwd, cwd) && s.Updated.After(l.DetectedAt.Add(-3*time.Second)) {
+				matches = append(matches, s)
+			}
+		}
+	}
+	// A conversation another running terminal holds is not this one's.
+	matches = slices.DeleteFunc(matches, func(s workspace.Session) bool {
+		for otherID, other := range a.live {
+			if otherID != terminalID && other.Running && other.SessionID == s.ID {
+				return true
+			}
+		}
+		return false
+	})
 	if l.Detected.ResumeID == "" {
-		// Several agents in the same cwd are ambiguous without provider IDs.
+		// Several agents in the same cwd are ambiguous without provider IDs,
+		// but for those already bound to their conversations.
 		for otherID, other := range a.live {
 			if otherID == terminalID || !other.Running || other.Detected.Name != l.Detected.Name {
+				continue
+			}
+			if bound := a.state.Session(other.SessionID); bound != nil && bound.ExternalID != "" {
 				continue
 			}
 			otherCwd := other.Detected.Cwd
@@ -372,6 +402,18 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 		name = t.Name
 	}
 	s := workspace.Session{ID: workspace.ID(), ProjectID: t.ProjectID, Agent: agent.Name, Name: name, Created: time.Now(), Updated: time.Now(), Cwd: t.Cwd, Origin: "detected"}
+	if agent.ResumeID != "" && indexedAgent(agent.Name) {
+		// Its conversation is known by its ID before its transcript is:
+		// the session is the one the catalog then lists, under its key.
+		s.ExternalID = agent.ResumeID
+		s.ID = agents.Record{Agent: agent.Name, ID: agent.ResumeID}.Key()
+		if a.state.Session(s.ID) != nil {
+			l.SessionID = s.ID
+			a.applyBaseline(l)
+			a.save()
+			return
+		}
+	}
 	if dir := l.Term.Dir(); dir != "" {
 		s.Cwd = dir
 	}
@@ -474,6 +516,7 @@ func (a *App) createTerminal() {
 	}
 	a.terminals = append(a.terminals, s)
 	a.state.ActiveSession = s.ID
+	a.overview = false
 	a.preview = nil
 	a.previewRequest++
 	a.syncProcessTargets()

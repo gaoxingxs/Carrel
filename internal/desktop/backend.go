@@ -337,6 +337,7 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 		}
 		if t.Status != nil {
 			live.Status = agentStatus{State: t.Status.State, Kind: t.Status.Kind, Msg: t.Status.Msg, Since: time.Now()}
+			live.reported = t.Status.State != ""
 		}
 		a.terminals = append(a.terminals, s)
 		if p.ID == a.state.ActiveProject && (a.state.ActiveSession == "" || a.state.ActiveSession == live.SessionID) {
@@ -351,6 +352,10 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 	}
 	a.syncProcessTargets()
 	a.updateBadge()
+	// The terminals back, placeholders of agents that ended go.
+	if a.catalogLoaded {
+		a.mergeCatalog()
+	}
 }
 
 func (a *App) coreLost(c *hc.Client) {

@@ -50,6 +50,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		{appMod, ui.KeyB, func() { a.focusMode = !a.focusMode }},
 		{appMod, ui.KeyR, func() { a.refreshCatalog(); a.refresh() }},
 		{appMod, ui.KeyJ, a.nextAttention},
+		{appMod, ui.KeyA, a.toggleOverview},
 		{appMod, ui.KeyBackslash, a.toggleSplit},
 		{ui.Cmd, ui.KeyComma, a.openSettings},
 		{ui.Ctrl, ui.KeyTab, func() { a.cycleTab(1) }},

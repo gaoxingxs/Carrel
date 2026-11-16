@@ -40,6 +40,7 @@ func (a *App) paletteItems() []paletteItem {
 	action(T("New terminal"), shortcut("T"), "plus", a.createTerminal)
 	action(T("Start agent…"), "", "spark", a.newSessionForm)
 	action(T("Add project"), shortcut("O"), "folder", func() { a.editProject("") })
+	action(T("All agents"), shortcut("A"), "grid", a.showOverview)
 	if a.attentionCount() > 0 {
 		action(T("Next agent that needs you"), shortcut("J"), "spark", a.nextAttention)
 	}

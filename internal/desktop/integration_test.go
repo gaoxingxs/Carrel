@@ -168,7 +168,7 @@ func TestInstalledAgentLaunch(t *testing.T) {
 	if os.Getenv("CARREL_TEST_CLI") != "1" {
 		t.Skip("opt-in local CLI --version checks")
 	}
-	for _, agent := range []struct{ name, program string }{{"Claude Code", "claude"}, {"Codex", "codex"}} {
+	for _, agent := range []struct{ name, program string }{{"Claude Code", "claude"}, {"Codex", "codex"}, {"Antigravity CLI", "agy"}, {"CodeBuddy Code", "cbc"}} {
 		t.Run(agent.name, func(t *testing.T) {
 			if _, err := exec.LookPath(agent.program); err != nil {
 				t.Skip("CLI not installed")

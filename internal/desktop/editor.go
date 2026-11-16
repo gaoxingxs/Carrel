@@ -376,7 +376,7 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 	popup := p == a.popup
 	ui.Row(c).Height(34).Shrink(0).Padding(0, 4, 0, 12).Gap(8).Children(func() {
 		if popup {
-			icon(c, "file").Size(14, 14).TextColor(fileColor(d.Path))
+			fileGlyph(c, d.Path, 14)
 			ui.Text(c, p.Title).FontSize(12).FontWeight(600).SingleLine().Shrink(0)
 		}
 		shown := a.shortPath(d.Path)

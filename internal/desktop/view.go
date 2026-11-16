@@ -686,6 +686,8 @@ func (a *App) stageKey(s *workspace.Session) string {
 	switch {
 	case a.preview != nil:
 		return "preview:" + a.preview.Title
+	case a.overview:
+		return "overview"
 	case s == nil:
 		return "welcome"
 	}
@@ -695,6 +697,10 @@ func (a *App) stageKey(s *workspace.Session) string {
 func (a *App) stage(c *ui.Context, s *workspace.Session) {
 	if a.preview != nil {
 		a.previewView(c)
+		return
+	}
+	if a.overview {
+		a.overviewView(c)
 		return
 	}
 	if s == nil {
@@ -754,7 +760,7 @@ func (a *App) previewView(c *ui.Context) {
 		return
 	}
 	ui.Row(c).Height(36).Shrink(0).Padding(0, 8, 0, 16).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-		icon(c, "file").Size(14, 14).TextColor(muted)
+		fileGlyph(c, p.Title, 14)
 		ui.Text(c, p.Title).FontSize(12).SingleLine().Grow(1)
 		iconButton(c, "preview-close", "close", T("Back to terminal")).OnClick(a.closePreview)
 	})

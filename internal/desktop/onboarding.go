@@ -17,20 +17,23 @@ import (
 
 // Agent CLIs found here, and herdr-core: what the first screen sets up.
 
-var agentPrograms = map[string]string{"Claude Code": "claude", "Codex": "codex", "Gemini CLI": "gemini", "OpenCode": "opencode", "Pi": "pi"}
-
-// findAgents looks the agent CLIs up on PATH, off the UI thread.
+// findAgents looks the agent CLIs up on PATH, off the UI thread: the
+// programs their commands in Settings start, else their own.
 func (a *App) findAgents() {
 	refresh := time.Since(a.pathRefreshed) > 30*time.Second
 	if refresh {
 		a.pathRefreshed = time.Now()
+	}
+	programs := map[string]string{}
+	for _, name := range defaultAgents {
+		programs[name] = a.agentProgram(name)
 	}
 	go func() {
 		if refresh {
 			refreshPath()
 		}
 		found := map[string]bool{}
-		for name, program := range agentPrograms {
+		for name, program := range programs {
 			_, err := exec.LookPath(program)
 			found[name] = err == nil
 		}
@@ -289,7 +292,7 @@ func (a *App) setupCard(c *ui.Context) {
 		}
 		step("Agent", installed > 0, func() {
 			// An agent installed starts in the project at a click.
-			for _, name := range agentNames[1:6] {
+			for _, name := range defaultAgents {
 				found := a.agentsFound[name]
 				label := Tf("Start %s", name)
 				if !found {

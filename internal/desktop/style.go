@@ -72,6 +72,11 @@ func usePalette(isDark bool) {
 	}
 }
 
+// scrollbarWidth is the scroll bars' thumb, which lies over a list 3 DIPs
+// in from its edge; barRoom keeps a list's buttons at the end of its rows
+// clear of it.
+const scrollbarWidth, barRoom = 4, 8
+
 func makeTheme(font string) *ui.Theme {
 	t := ui.LightTheme()
 	if dark {
@@ -95,6 +100,10 @@ func makeTheme(font string) *ui.Theme {
 	t.Focus = accent
 	t.Danger = red
 	t.Success = green
+	// Scroll bars are slim and faint: they say where a list is, and stay
+	// out of the way of what it shows (6 DIPs and 32% black by default).
+	t.ScrollbarWidth = scrollbarWidth
+	t.Scrollbar = fg.Alpha(.18)
 	t.Radius = 6
 	t.FontSize = 13
 	t.Font = font
@@ -166,6 +175,7 @@ var icons = map[string]*ui.SVG{
 	"app":      svg(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/>`),
 	"eye":      svg(`<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>`),
 	"code":     svg(`<path d="m8 7-5 5 5 5m8-10 5 5-5 5"/>`),
+	"grid":     svg(`<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>`),
 	"tree":     svg(`<path d="M21 12h-8M21 6H8M21 18h-8M3 6v4a2 2 0 0 0 2 2h3M3 10v6a2 2 0 0 0 2 2h3"/>`),
 }
 
@@ -228,8 +238,10 @@ func brand(name string) (*ui.SVG, ui.Color) {
 	switch name {
 	case "Claude Code":
 		col = ui.Hex("#d97757")
-	case "Gemini CLI":
+	case "Gemini CLI", "Antigravity CLI":
 		col = ui.Hex("#4893fc")
+	case "CodeBuddy Code":
+		col = ui.Hex("#7b61ff")
 	case agentCustom:
 		mark, col = icons["terminal"], yellow
 	}

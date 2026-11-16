@@ -12,38 +12,35 @@ import (
 	"sync"
 	"time"
 
+	"carrel/internal/agentproc"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
-var agentNames = []string{"Shell", "Claude Code", "Codex", "Pi", "Gemini CLI", "OpenCode", agentCustom}
-
+// commandFor is the command that starts agent in p with args, one per
+// line. program is a custom agent's program, or the command line set for a
+// known agent in Settings, "" for its own.
 func commandFor(agent, program, args string, p workspace.Project) ([]string, error) {
 	var cmd []string
-	switch agent {
-	case "Shell":
+	d, known := findAgentDef(agent)
+	switch {
+	case agent == "Shell":
 		return nil, nil
-	case "Claude Code":
-		cmd = []string{"claude"}
-		for _, dir := range p.Extra {
-			cmd = append(cmd, "--add-dir", dir)
+	case known:
+		cmd = agentproc.SplitArgs(program)
+		if len(cmd) == 0 {
+			cmd = []string{d.Program}
 		}
-	case "Codex":
-		cmd = []string{"codex"}
 		for _, dir := range p.Extra {
-			cmd = append(cmd, "--add-dir", dir)
+			if d.AddDir != "" {
+				cmd = append(cmd, d.AddDir, dir)
+			}
 		}
-	case "Gemini CLI":
-		cmd = []string{"gemini"}
-		if len(p.Extra) > 0 {
+		if agent == "Gemini CLI" && len(p.Extra) > 0 {
 			cmd = append(cmd, "--include-directories", strings.Join(p.Extra, ","))
 		}
-	case "OpenCode":
-		cmd = []string{"opencode"}
-	case "Pi":
-		cmd = []string{"pi"}
 	default:
 		if strings.TrimSpace(program) == "" {
 			return nil, errors.New(T("Enter the program's name or path"))
@@ -98,6 +95,12 @@ func (a *App) startAgent(agent, name, program, args string) error {
 	if p == nil {
 		return nil
 	}
+	if agent != agentCustom {
+		program = a.state.AgentCommands[agent]
+	}
+	if d, ok := findAgentDef(agent); ok {
+		args = newSessionArgs(d, a.agentLaunch(agent), args)
+	}
 	command, err := commandFor(agent, program, args, *p)
 	if err != nil {
 		return err
@@ -114,6 +117,7 @@ func (a *App) startAgent(agent, name, program, args string) error {
 	a.state.ActiveSession = s.ID
 	a.state.LastAgent = agent
 	a.releaseHistories()
+	a.overview = false
 	a.preview = nil
 	a.previewRequest++
 	a.save()
@@ -212,6 +216,7 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 			if a.live[id] == live && live.gen == gen {
 				live.title = title
 				a.nameFromTitle(live)
+				a.titleStatus(id, live)
 			}
 		})
 	}
@@ -258,12 +263,30 @@ func (a *App) selectSession(id string) {
 		a.state.ActiveSession = tid
 	}
 	a.releaseHistories()
+	a.overview = false
 	a.preview = nil
 	a.previewRequest++
 	if a.state.ActiveSession == id {
 		a.restoreHistory(id)
 	}
 	a.save()
+}
+
+// resumeCommand starts a session's agent again: in its conversation, as
+// the agent resumes one, when it has one, with the command set in Settings.
+func (a *App) resumeCommand(s workspace.Session, p workspace.Project) ([]string, error) {
+	args := ""
+	d, known := findAgentDef(s.Agent)
+	switch {
+	case s.ExternalID != "" && known:
+		args = strings.Join(append(slices.Clone(d.Resume), s.ExternalID), "\n")
+	case s.ExternalID != "":
+		args = s.ExternalID
+	case known:
+		// No conversation to resume: a new one, named from its start.
+		args = newSessionArgs(d, a.agentLaunch(s.Agent), "")
+	}
+	return commandFor(s.Agent, a.state.AgentCommands[s.Agent], args, p)
 }
 
 func (a *App) restartSession(id string) {
@@ -280,26 +303,8 @@ func (a *App) restartSession(id string) {
 		return
 	}
 	copy := *s
-	if s.ExternalID != "" {
-		args := s.ExternalID
-		switch s.Agent {
-		case "Codex":
-			args = "resume\n" + s.ExternalID
-		case "Claude Code":
-			args = "--resume\n" + s.ExternalID
-		case "Gemini CLI":
-			args = "--resume\n" + s.ExternalID
-		case "OpenCode", "Pi":
-			args = "--session\n" + s.ExternalID
-		}
-		command, err := commandFor(s.Agent, "", args, *p)
-		if err != nil {
-			a.notify(err.Error())
-			return
-		}
-		copy.Command = command
-	} else if len(s.Command) == 0 && s.Agent != "Shell" {
-		command, err := commandFor(s.Agent, "", "", *p)
+	if s.ExternalID != "" || len(s.Command) == 0 && s.Agent != "Shell" {
+		command, err := a.resumeCommand(*s, *p)
 		if err != nil {
 			a.notify(err.Error())
 			return
@@ -319,11 +324,12 @@ func (a *App) restartSession(id string) {
 		a.notify(err.Error())
 		return
 	}
-	if s.ExternalID != "" {
-		a.live[copy.ID].SessionID = id
-	}
+	// The terminal goes on as this session, rather than one more found
+	// running under the same name.
+	a.live[copy.ID].SessionID = id
 	a.terminals = append(a.terminals, copy)
 	a.state.ActiveSession = copy.ID
+	a.overview = false
 	a.save()
 }
 

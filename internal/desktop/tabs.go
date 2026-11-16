@@ -7,11 +7,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// tabs are the project's terminals, then the files it has open in tabs,
-// in the title bar.
+// tabs are the Agents board, the project's terminals, then the files it has
+// open in tabs, in the title bar.
 func (a *App) tabs(c *ui.Context) {
+	if len(a.state.Projects) > 0 {
+		a.overviewTab(c)
+	}
 	index := 0
 	beside, _ := a.besideTerminal()
+	if a.overview {
+		beside = ""
+	}
 	for _, t := range a.terminals {
 		if t.ProjectID != a.state.ActiveProject {
 			continue
@@ -23,7 +29,7 @@ func (a *App) tabs(c *ui.Context) {
 		}
 		l := a.live[t.ID]
 		name = a.terminalTitle(t.ID, name)
-		front := a.state.ActiveSession == t.ID && a.preview == nil
+		front := a.state.ActiveSession == t.ID && a.preview == nil && !a.overview
 		tab := tabLook(c, t.ID, front, t.ID == beside)
 		tab.Children(func() {
 			tabMarks(c, front, t.ID == beside)
@@ -87,7 +93,7 @@ func (a *App) tabs(c *ui.Context) {
 				e.TextColor(fg.Mix(muted, .3))
 			}
 			e.Transition(fade).Children(func() {
-				icon(c, "file").Size(14, 14).TextColor(fileColor(p.Doc.Path))
+				fileGlyph(c, p.Doc.Path, 14)
 				ui.Text(c, p.Title).FontSize(12).SingleLine().MaxWidth(200)
 			}).Tooltip(p.Doc.Path).OnClick(func() { a.preview = p })
 			ui.Box(c.Key("end")).Size(20, 20).Center().Shrink(0).Children(func() {

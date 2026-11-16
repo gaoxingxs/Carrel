@@ -63,8 +63,13 @@ type liveSession struct {
 	gen       int
 	lastInput time.Time
 	StartErr  string // why the program could not start
-	// title is what the program titled the terminal.
-	title string
+	// title is what the program titled the terminal; titleBusy that it
+	// turned a spinner before it, as an agent at work does. reported: the
+	// program reports its own states (OSC 7501), which then win.
+	// titled: the state shown was read from the title.
+	title             string
+	titleBusy, titled bool
+	reported          bool
 }
 type projectForm struct {
 	Open                         bool
@@ -160,11 +165,19 @@ type App struct {
 	rows                 []sidebarRow // reused each frame
 	sessionOrder         []int
 	fileList             ui.ListState
-	watch                *fsnotify.Watcher
-	gitCancel            context.CancelFunc
-	lastRefresh          time.Time
-	git                  gitrepo.Status
-	graph                []gitrepo.GraphRow
+	// fileSel is the row chosen in the file tree, by treeKey; fileForm
+	// names a file or folder to make or rename.
+	fileSel  string
+	fileForm fileForm
+	// overview shows every running agent in the center, over the
+	// terminal; agentFilter narrows it to a group (0 all).
+	overview    bool
+	agentFilter int
+	watch       *fsnotify.Watcher
+	gitCancel   context.CancelFunc
+	lastRefresh time.Time
+	git         gitrepo.Status
+	graph       []gitrepo.GraphRow
 	// gitRoots are the repositories the Git panels can show; gitChoice the
 	// one chosen, as the list names it.
 	gitRoots       []string
@@ -500,6 +513,7 @@ func (a *App) save() {
 	s.Projects = slices.Clone(s.Projects)
 	s.Sessions = slices.Clone(s.Sessions)
 	s.Removed = maps.Clone(s.Removed)
+	s.AgentCommands = maps.Clone(s.AgentCommands)
 	if l := a.live[s.ActiveSession]; l != nil && !l.History {
 		s.ActiveSession = l.SessionID
 	} else if s.Session(s.ActiveSession) == nil {
@@ -577,6 +591,7 @@ func (a *App) selectProject(id string) {
 	a.commit = nil
 	a.files = map[string][]workspace.Entry{}
 	a.resetWatch(*p)
+	a.overview = false
 	a.preview = nil
 	a.previewRequest++
 	a.refresh()

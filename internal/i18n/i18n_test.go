@@ -38,7 +38,7 @@ func TestChineseCoversTheInterface(t *testing.T) {
 	}
 	// Translated through variables: panels, scopes, agents, apps and tasks.
 	for _, s := range []string{"Files", "Changes", "Graph", "Working tree", "This session", "Custom", "Terminal", "File Explorer", "Finder", "File Manager",
-		"Installing herdr-core…", "Updating herdr-core…", "Restarting the herdr-core server…", "Install failed", "Update failed", "Restart failed"} {
+		"Installing herdr-core…", "Updating herdr-core…", "Restarting the herdr-core server…", "Install failed", "Update failed", "Restart failed", "Needs you", "Working", "Idle"} {
 		if _, ok := zh[s]; !ok {
 			missing[s] = "(variable)"
 		}

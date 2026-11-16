@@ -1,0 +1,449 @@
+package desktop
+
+import (
+	"errors"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"carrel/internal/workspace"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+// The file panel: the project's folders as a tree, in which a file or
+// folder is chosen, opened, and made, renamed and moved to the trash.
+
+// fileForm names a file or folder to make, or one to rename.
+type fileForm struct {
+	Open bool
+	// Mode is fileNew, folderNew or entryRename.
+	Mode string
+	// Root and Dir are where a new one goes; Path is the one renamed.
+	Root, Dir, Path string
+	Name, Error     string
+	Busy            bool
+}
+
+const (
+	fileNew     = "file"
+	folderNew   = "folder"
+	entryRename = "rename"
+)
+
+// trashItem moves a file or folder to the trash; tests replace it.
+var trashItem = func(path string) error { return mygo.Shell.TrashItem(path) }
+
+// trashName is where deleted files go, as the system calls it.
+func trashName() string {
+	if runtime.GOOS == "windows" {
+		return T("the Recycle Bin")
+	}
+	return T("the Trash")
+}
+
+func (a *App) filesView(c *ui.Context) {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil {
+		return
+	}
+	if msg := a.fileErrors[treeKey(p.Root, "")]; msg != "" {
+		a.problemPanel(c, "folder", T("Can't open the main folder"), msg, func() {
+			button(c, "fix-root", T("Edit project")).OnClick(func() { a.editProject(p.ID) })
+		})
+		return
+	}
+	a.fileList.Key = func(i int) any { n := a.fileRows[i]; return treeKey(n.Root, n.Path) }
+	list := ui.List(c.Key("files"), &a.fileList, len(a.fileRows), func(i int) {
+		a.fileRow(c, *p, a.fileRows[i])
+	}).Grow(1).Padding(0, barRoom, 4, 0)
+	// What a key does to the file or folder chosen, while the tree has
+	// the focus.
+	if n, ok := a.chosenFile(); ok && n.Path != "" {
+		if list.Shortcut(0, ui.KeyF2) {
+			a.renameEntry(n)
+		}
+		if list.Shortcut(0, ui.KeyDelete) {
+			a.trashEntry(n)
+		}
+	}
+}
+
+func (a *App) fileRow(c *ui.Context, p workspace.Project, n treeNode) {
+	k := treeKey(n.Root, n.Path)
+	chosen := a.fileSel == k
+	e := ui.ButtonBase(c.Key(k)).Label(Tf("File %s", n.Root+"/"+n.Path)).Height(24).Margin(0, 2).Padding(0, 8, 0, 6+float32(n.Depth)*14).Gap(6).Radius(5).Background(hover.Alpha(0))
+	switch {
+	case chosen:
+		e.Background(selected)
+	case e.Hovered():
+		e.Background(hover)
+	}
+	open := n.Dir && a.expanded[k]
+	e.Transition(fade).Children(func() {
+		if n.Dir {
+			chev := icon(c, "chevron").Size(11, 11).TextColor(faint)
+			turn := float32(0)
+			if open {
+				turn = 90
+			}
+			chev.Rotate(chev.AnimateTo("turn", turn, ui.Snappy))
+			folderGlyph(c, n.Name, open, 15)
+		} else {
+			ui.Box(c).Width(11)
+			fileGlyph(c, n.Name, 15)
+		}
+		name := ui.Text(c, n.Name).SingleLine().Grow(1).FontSize(12)
+		if n.Path == "" {
+			name.FontWeight(600)
+			tag := T("Extra")
+			if n.Root == p.Root {
+				tag = T("Main")
+			}
+			ui.Text(c, tag).FontSize(9).TextColor(faint).Padding(0, 5).Radius(4).Border(1, border)
+		} else if strings.HasPrefix(n.Name, ".") {
+			name.TextColor(muted)
+		}
+		if a.fileLoading[k] {
+			ui.Spinner(c).Size(10, 10)
+		}
+		if a.fileErrors[k] != "" {
+			ui.Text(c, "!").TextColor(red).Tooltip(a.fileErrors[k])
+		}
+	})
+	e.Tooltip(filepath.Join(n.Root, n.Path)).OnClick(func() {
+		a.fileSel = k
+		if n.Dir {
+			a.toggleDir(n)
+		} else {
+			a.openFile(n.Root, n.Path)
+		}
+	})
+	e.ContextMenu(func(m *ui.Menu) {
+		a.fileSel = k
+		a.fileMenu(c, m, p, n)
+	})
+}
+
+// fileMenu is what can be done with a file or folder of the tree.
+func (a *App) fileMenu(c *ui.Context, m *ui.Menu, p workspace.Project, n treeNode) {
+	full := filepath.Join(n.Root, n.Path)
+	files := fileManager()
+	if n.Dir {
+		if m.Item(T("New file…")).Chosen() {
+			a.newEntry(n.Root, n.Path, false)
+		}
+		if m.Item(T("New folder…")).Chosen() {
+			a.newEntry(n.Root, n.Path, true)
+		}
+		m.Separator()
+		if m.Item(T("Open terminal here")).Chosen() {
+			a.terminalIn(full)
+		}
+		if m.Item(openLabel(files)).Chosen() {
+			a.openWithSystem(full)
+		}
+	} else {
+		if m.Item(T("Open")).Chosen() {
+			a.openFile(n.Root, n.Path)
+		}
+		if m.Item(T("Open with the system's app")).Chosen() {
+			a.openWithSystem(full)
+		}
+		if m.Item(Tf("Show in %s", files.label())).Chosen() {
+			mygo.Shell.ShowItemInFolder(full)
+		}
+	}
+	m.Separator()
+	if m.Item(T("Copy path")).Chosen() {
+		c.WriteClipboard(full)
+	}
+	if n.Path != "" && m.Item(T("Copy relative path")).Chosen() {
+		c.WriteClipboard(filepath.ToSlash(n.Path))
+	}
+	m.Separator()
+	if n.Path == "" {
+		if m.Item(T("Edit project folders…")).Chosen() {
+			a.editProject(p.ID)
+		}
+		return
+	}
+	if m.Item(T("Rename…")).Shortcut(0, ui.KeyF2).Chosen() {
+		a.renameEntry(n)
+	}
+	if m.Item(T("Delete")).Shortcut(0, ui.KeyDelete).Danger().Chosen() {
+		a.trashEntry(n)
+	}
+}
+
+// chosenFile is the row chosen in the tree, if it still shows.
+func (a *App) chosenFile() (treeNode, bool) {
+	if a.fileSel == "" {
+		return treeNode{}, false
+	}
+	i := slices.IndexFunc(a.fileRows, func(n treeNode) bool { return treeKey(n.Root, n.Path) == a.fileSel })
+	if i < 0 {
+		return treeNode{}, false
+	}
+	return a.fileRows[i], true
+}
+
+// newHere makes a file or folder where the person is in the tree: in the
+// folder chosen, beside the file chosen, else in the main folder.
+func (a *App) newHere(folder bool) {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil {
+		return
+	}
+	root, dir := p.Root, ""
+	if n, ok := a.chosenFile(); ok {
+		root, dir = n.Root, n.Path
+		if !n.Dir {
+			dir = parentDir(n.Path)
+		}
+	}
+	a.newEntry(root, dir, folder)
+}
+
+func parentDir(rel string) string {
+	if d := filepath.Dir(rel); d != "." {
+		return d
+	}
+	return ""
+}
+
+func (a *App) newEntry(root, dir string, folder bool) {
+	mode := fileNew
+	if folder {
+		mode = folderNew
+	}
+	a.fileForm = fileForm{Open: true, Mode: mode, Root: root, Dir: dir}
+}
+
+func (a *App) renameEntry(n treeNode) {
+	if n.Path == "" {
+		return
+	}
+	a.fileForm = fileForm{Open: true, Mode: entryRename, Root: n.Root, Dir: parentDir(n.Path), Path: n.Path, Name: n.Name}
+}
+
+// submitFileForm makes the file or folder named, or renames one, off the
+// UI thread, and then shows it in the tree; a file made opens.
+func (a *App) submitFileForm() {
+	f := a.fileForm
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil || f.Busy {
+		return
+	}
+	project := *p
+	a.fileForm.Busy, a.fileForm.Error = true, ""
+	fail := func(err error) {
+		a.fileForm.Busy = false
+		a.fileForm.Error = err.Error()
+	}
+	done := func(rel, was string) {
+		a.fileForm.Busy, a.fileForm.Open = false, false
+		if was != "" && a.closeDocsUnder(was) && rel != f.Path {
+			a.openFile(f.Root, rel)
+		}
+		a.revealEntry(f.Root, rel)
+		if f.Mode == fileNew {
+			a.openFile(f.Root, rel)
+		}
+	}
+	if f.Mode != entryRename {
+		go func() {
+			rel, err := workspace.CreateFile(project, f.Root, f.Dir, f.Name)
+			if f.Mode == folderNew {
+				rel, err = workspace.CreateFolder(project, f.Root, f.Dir, f.Name)
+			}
+			a.post(func() {
+				if err != nil {
+					fail(err)
+					return
+				}
+				done(rel, "")
+			})
+		}()
+		return
+	}
+	// A file open with edits unsaved keeps its name: the files open are
+	// known by their full paths, which the one renamed is found as first.
+	go func() {
+		was, err := workspace.Locate(project, f.Root, f.Path)
+		a.post(func() {
+			if err != nil {
+				fail(err)
+				return
+			}
+			if d := a.dirtyDocUnder(was); d != nil {
+				fail(errors.New(Tf("Save or close %s first", filepath.Base(d.Path))))
+				return
+			}
+			go func() {
+				rel, err := workspace.Rename(project, f.Root, f.Path, f.Name)
+				a.post(func() {
+					if err != nil {
+						fail(err)
+						return
+					}
+					done(rel, was)
+				})
+			}()
+		})
+	}()
+}
+
+// revealEntry unfolds the folders down to rel and chooses it, once the
+// tree is read again.
+func (a *App) revealEntry(root, rel string) {
+	a.expanded[treeKey(root, "")] = true
+	for dir := parentDir(rel); dir != ""; dir = parentDir(dir) {
+		a.expanded[treeKey(root, dir)] = true
+	}
+	a.fileSel = treeKey(root, rel)
+	a.refresh()
+}
+
+// trashEntry moves a file or folder to the trash once the person agrees;
+// the files open from it close.
+func (a *App) trashEntry(n treeNode) {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil || n.Path == "" {
+		return
+	}
+	project := *p
+	text := Tf("Move %s to %s?", n.Name, trashName())
+	if n.Dir {
+		text = Tf("Move the folder %s and everything in it to %s?", n.Name, trashName())
+	}
+	a.ask(text, func() {
+		go func() {
+			full, err := workspace.Locate(project, n.Root, n.Path)
+			if err == nil {
+				err = trashItem(full)
+			}
+			a.post(func() {
+				if err != nil {
+					a.notify(Tf("Couldn't delete %s: %v", n.Name, err))
+					return
+				}
+				a.closeDocsUnder(full)
+				if a.fileSel == treeKey(n.Root, n.Path) {
+					a.fileSel = ""
+				}
+				a.refresh()
+			})
+		}()
+	})
+}
+
+// within reports whether path is dir or lies in it.
+func within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// dirtyDocUnder is a file open with unsaved edits at path or in it.
+func (a *App) dirtyDocUnder(path string) *document {
+	for _, d := range a.docs {
+		if d.rev == "" && within(d.Path, path) && d.dirty() {
+			return d
+		}
+	}
+	return nil
+}
+
+// closeDocsUnder closes the files open at path or in it, their edits
+// dropped, and reports whether one was in a tab.
+func (a *App) closeDocsUnder(path string) bool {
+	tabbed := false
+	for key, d := range a.docs {
+		if d.rev != "" || !within(d.Path, path) {
+			continue
+		}
+		delete(a.docs, key)
+		for _, t := range slices.Clone(a.fileTabs) {
+			if t.Doc == d {
+				tabbed = true
+				a.dropFileTab(t)
+			}
+		}
+		if a.popup != nil && a.popup.Doc == d {
+			a.popup, a.popupOpen = nil, false
+		}
+	}
+	return tabbed
+}
+
+// terminalIn opens a terminal of the project in front in dir.
+func (a *App) terminalIn(dir string) {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil {
+		return
+	}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: T("Terminal"), Cwd: dir, Created: time.Now(), Updated: time.Now()}
+	if err := a.launch(s, *p); err != nil {
+		a.notify(err.Error())
+		return
+	}
+	a.terminals = append(a.terminals, s)
+	a.state.ActiveSession = s.ID
+	a.overview = false
+	a.preview = nil
+	a.previewRequest++
+	a.syncProcessTargets()
+}
+
+// openWithSystem opens a file or folder with the system's application.
+func (a *App) openWithSystem(path string) {
+	go func() {
+		if err := openSystem(path); err != nil {
+			a.post(func() { a.notify(err.Error()) })
+		}
+	}()
+}
+
+// fileDialog names a file or folder to make, or a new name for one.
+func (a *App) fileDialog(c *ui.Context) {
+	modal(c, "file-dialog", &a.fileForm.Open, 440, func() {
+		f := &a.fileForm
+		title, action, hint := T("New file"), T("Create"), T("A name, or a path such as src/app.go")
+		switch f.Mode {
+		case folderNew:
+			title, hint = T("New folder"), T("A name, or a path such as docs/notes")
+		case entryRename:
+			title, action, hint = T("Rename"), T("Save name"), ""
+		}
+		dialogTitle(c, title)
+		where := f.Dir
+		if f.Mode == entryRename {
+			where = parentDir(f.Path)
+		}
+		ui.Row(c).Gap(6).Children(func() {
+			folderGlyph(c, filepath.Base(f.Root), false, 13)
+			ui.Text(c, filepath.ToSlash(filepath.Join(filepath.Base(f.Root), where))).FontSize(11).TextColor(muted).SingleLine().Shrink(1).MinWidth(0)
+		})
+		submit := func() {
+			if strings.TrimSpace(f.Name) != "" {
+				a.submitFileForm()
+			}
+		}
+		ui.TextInput(c.Key("file-name"), &f.Name).Label(T("Name")).Placeholder(hint).Height(34).AutoFocus().OnTextKey(func(k ui.TextKey) bool {
+			if k.Key != ui.KeyEnter || k.Mods != 0 {
+				return false
+			}
+			a.post(submit)
+			return true
+		})
+		if f.Error != "" {
+			ui.Text(c, f.Error).FontSize(12).TextColor(red)
+		}
+		ui.Row(c).Justify(ui.End).Gap(10).Margin(4, 0, 0, 0).Children(func() {
+			button(c, "cancel", T("Cancel")).OnClick(func() { f.Open = false })
+			ui.PrimaryButton(c.Key("file-submit"), action).Height(32).Disabled(strings.TrimSpace(f.Name) == "" || f.Busy).OnClick(submit)
+		})
+	})
+}

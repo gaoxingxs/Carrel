@@ -122,12 +122,12 @@ func (a *App) changeTreeView(c *ui.Context, key, scope string, cache *changeRows
 				turn = 0
 			}
 			chev.Rotate(chev.AnimateTo("turn", turn, ui.Snappy))
-			icon(c, "folder").Size(14, 14).TextColor(muted)
+			folderGlyph(c, n.Name, !a.changeFolds[fold], 15)
 			ui.Text(c, n.Name).SingleLine().Grow(1).MinWidth(0).FontSize(12).TextColor(muted)
 			ui.Textf(c, "%d", n.Files).FontSize(10).TextColor(faint).Shrink(0)
 		}).Tooltip(n.Path).OnClick(func() {
 			a.changeFolds[fold] = !a.changeFolds[fold]
 			a.foldsChanged++
 		})
-	}).Grow(1).Padding(0, 0, 4, 0)
+	}).Grow(1).Padding(0, barRoom, 4, 0)
 }

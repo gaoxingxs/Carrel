@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 
 	"carrel/internal/i18n"
 	"github.com/egoist/mygo/plugins/terminal"
@@ -63,6 +64,8 @@ type settingsForm struct {
 	fileOpen           int
 	autoSave, wordWrap bool
 	lang               int // in i18n.Languages
+	// commands are the agents' command lines as typed, by agent.
+	commands map[string]*string
 }
 
 // defaultFont is how a font setting shows the platform's own. A change of
@@ -128,6 +131,11 @@ func (a *App) openSettings() {
 		f.backend = 1
 	}
 	f.lang = max(0, slices.IndexFunc(i18n.Languages, func(l i18n.Language) bool { return l.Code == i18n.Lang() }))
+	f.commands = map[string]*string{}
+	for _, name := range defaultAgents {
+		line := a.state.AgentCommands[name]
+		f.commands[name] = &line
+	}
 	f.shell = f.shells[0].Name
 	for _, s := range f.shells {
 		if slices.Equal(s.Argv, a.state.Shell) {
@@ -271,6 +279,7 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm) {
 			})
 		})
 		a.coreSettings(c)
+		a.agentCommandSettings(c, f)
 		settingRow(c, T("Data"), func() {
 			ui.Text(c, a.store.Dir).TextColor(faint).FontSize(11).SingleLine().Grow(1).MinWidth(0).Tooltip(a.store.Dir).Selectable()
 		})
@@ -287,4 +296,48 @@ func (a *App) setLanguage(code string) {
 	i18n.Set(code)
 	a.save()
 	a.openSettings()
+}
+
+// agentCommandSettings sets the command line each agent starts with, as
+// "codex --yolo": its program, then arguments added to every start. Empty
+// is the agent's program alone, which the field shows.
+func (a *App) agentCommandSettings(c *ui.Context, f *settingsForm) {
+	ui.Column(c.Key("agent-commands")).Gap(2).BorderWidth(0, 0, 1, 0).BorderColor(border).Padding(0, 0, 10, 0).Children(func() {
+		ui.Text(c, T("Agent commands")).FontSize(12).TextColor(muted).Margin(0, 0, 6, 0)
+		for _, name := range defaultAgents {
+			line := f.commands[name]
+			if line == nil {
+				continue
+			}
+			d, _ := findAgentDef(name)
+			ui.Row(c.Key("agent-command-" + name)).Height(36).Gap(12).Children(func() {
+				ui.Text(c, name).Width(settingLabel).FontSize(12).TextColor(muted).SingleLine().Shrink(0)
+				ui.TextInput(c.Key("command"), line).Label(Tf("%s command", name)).Placeholder(d.Program).Font(a.monoFont()).FontSize(12).Height(30).Grow(1).OnChange(func() {
+					a.setAgentCommand(name, *line)
+				})
+				if found, known := a.agentsFound[name]; known && !found {
+					ui.Text(c, T("Not installed")).FontSize(11).TextColor(yellow).Shrink(0)
+				}
+			})
+		}
+	})
+}
+
+// setAgentCommand keeps the command line an agent starts with; one that
+// is the agent's program alone is no setting.
+func (a *App) setAgentCommand(name, line string) {
+	line = strings.TrimSpace(line)
+	if d, ok := findAgentDef(name); ok && line == d.Program {
+		line = ""
+	}
+	if line == "" {
+		delete(a.state.AgentCommands, name)
+	} else {
+		if a.state.AgentCommands == nil {
+			a.state.AgentCommands = map[string]string{}
+		}
+		a.state.AgentCommands[name] = line
+	}
+	a.save()
+	a.findAgents()
 }

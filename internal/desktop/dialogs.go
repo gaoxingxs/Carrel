@@ -113,6 +113,7 @@ func (a *App) dialogs(c *ui.Context) {
 		})
 	})
 	a.popupView(c)
+	a.fileDialog(c)
 	a.settingsDialog(c)
 	a.toolDialog(c)
 	a.paletteView(c)

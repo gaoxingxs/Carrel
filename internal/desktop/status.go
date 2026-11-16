@@ -2,7 +2,9 @@ package desktop
 
 import (
 	"math"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"carrel/internal/hc"
 	"github.com/egoist/mygo"
@@ -12,8 +14,48 @@ import (
 // An agent's status is its own report (OSC 7501, through herdr-core), or,
 // in a local terminal, that its program rang the bell or sent a desktop
 // notification (stateAttention): local terminals cannot answer the 7501
-// query, so agents there do not report states.
+// query, so agents there do not report states. An agent that reports none
+// is at work while it turns a spinner before its title (titleStatus).
 const stateAttention = "attention"
+
+// spinnerTitle: a title starts with a spinner's frame, a braille pattern,
+// as CodeBuddy Code's does while a turn runs (waiting for approval too),
+// where it shows ✳ between turns.
+func spinnerTitle(title string) bool {
+	r, _ := utf8.DecodeRuneInString(strings.TrimSpace(title))
+	return r >= 0x2801 && r <= 0x28ff
+}
+
+// titleStatus follows, through its title, the state of a program that
+// reports none: at work from the spinner's first frame, and finished once
+// it stops, as a reported turn finishes. Only the spinner starting and
+// stopping counts: its frames come every 200 ms, and a bell between them
+// keeps the person's attention.
+func (a *App) titleStatus(id string, l *liveSession) {
+	busy := spinnerTitle(l.title)
+	if busy == l.titleBusy {
+		return
+	}
+	l.titleBusy = busy
+	if l.reported || !l.Running {
+		return
+	}
+	if busy {
+		a.setStatus(id, l, agentStatus{State: "working"})
+	} else {
+		a.setStatus(id, l, agentStatus{State: "done"})
+	}
+	l.titled = true
+}
+
+// restingStatus is what a terminal shows once the person has seen what it
+// asked: at work again while its spinner turns, else nothing.
+func (l *liveSession) restingStatus() agentStatus {
+	if l.titleBusy && !l.reported {
+		return agentStatus{State: "working", Since: time.Now(), Seen: true}
+	}
+	return agentStatus{}
+}
 
 type agentStatus struct {
 	State string // idle, working, done, blocked, error, attention; "" none
@@ -120,30 +162,33 @@ func (a *App) coreStatus(address string, st *hc.Status) {
 		}
 		next := agentStatus{}
 		if st != nil && st.State != "" {
+			l.reported = true
 			next = agentStatus{State: st.State, Kind: st.Kind, Msg: st.Msg}
-		} else if l.Status.State == stateAttention {
-			// A program that never reported keeps its bell.
-			next = l.Status
+		} else if l.Status.State == stateAttention || l.titled && !l.reported {
+			// A program keeps its bell, and the state its title shows.
+			continue
 		}
 		a.setStatus(id, l, next)
 	}
 }
 
 // ring notes a bell or notification. A program's own 7501 state wins,
-// unless it is a finished turn the person has already seen.
+// unless it is a finished turn the person has already seen; a state read
+// from its title does not, as a bell rung mid-turn asks for the person.
 func (a *App) ring(id string, l *liveSession, msg string) {
 	st := l.Status
 	if st.State == stateAttention && msg == "" {
 		return // a bell adds nothing to a notification's words
 	}
-	if st.State == "" || st.State == "idle" || st.State == stateAttention || (st.State == "done" && st.Seen) {
+	inferred := !l.reported && st.State == "working"
+	if inferred || st.State == "" || st.State == "idle" || st.State == stateAttention || (st.State == "done" && st.Seen) {
 		a.setStatus(id, l, agentStatus{State: stateAttention, Msg: msg})
 	}
 }
 
 // watching: the terminal is in front of the person now.
 func (a *App) watching(id string) bool {
-	if !a.focused || a.preview != nil {
+	if !a.focused || a.preview != nil || a.overview {
 		return false
 	}
 	beside, _ := a.besideTerminal()
@@ -165,7 +210,7 @@ func (a *App) markSeenOne(id string) {
 	}
 	l.Status.Seen = true
 	if l.Status.State == stateAttention {
-		l.Status = agentStatus{}
+		l.Status = l.restingStatus()
 	}
 	if a.win != nil {
 		a.win.FlashFrame(false)
@@ -257,6 +302,7 @@ func (a *App) reveal(id string) {
 		a.snapshotTerminal(a.state.ActiveSession, old)
 	}
 	a.state.ActiveSession = id
+	a.overview = false
 	a.preview = nil
 	a.previewRequest++
 	a.focusMode = false
