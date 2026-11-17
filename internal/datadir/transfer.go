@@ -181,7 +181,7 @@ func prepareTransfer(ctx context.Context, l Location) (receipt, error) {
 	}
 	// Incomplete staging data is retained on failure for manual recovery.
 	buffer := make([]byte, 128<<10)
-	for _, name := range []string{"workspace.json", "history", "recovery", "window-state.json", "agent-catalog.json", "phone", ".adopted"} {
+	for _, name := range []string{"workspace.json", "history", "recovery", "window-state.json", "agent-catalog.json", "usage", "phone", ".adopted"} {
 		src := filepath.Join(l.Current, name)
 		if _, e := os.Lstat(src); errors.Is(e, os.ErrNotExist) {
 			continue

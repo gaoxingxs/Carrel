@@ -36,7 +36,10 @@ func quadrantNames() []string {
 
 func taskColor(q int) ui.Color { return []ui.Color{red, green, yellow, accent}[max(0, min(q, 3))] }
 
-func (a *App) showTasks() { a.tasks.Open, a.focusMode, a.tasks.focusInput = true, false, true }
+func (a *App) showTasks() {
+	a.hideUsage()
+	a.tasks.Open, a.focusMode, a.tasks.focusInput = true, false, true
+}
 func (a *App) toggleTasks() {
 	if a.tasks.Open {
 		a.tasks.Open = false

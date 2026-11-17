@@ -105,6 +105,7 @@ func (a *App) allTabs() []tabRef {
 }
 
 func (a *App) selectRef(t tabRef) {
+	a.hideUsage()
 	a.tasks.Open = false
 	if t.File != nil {
 		a.preview = t.File
@@ -146,7 +147,12 @@ func (a *App) tabAt(i int) {
 // closeFrontTerminal closes the terminal in front, asking first when an
 // agent runs in it.
 func (a *App) closeFrontTerminal() {
+	if a.usage.Open {
+		a.hideUsage()
+		return
+	}
 	if a.tasks.Open {
+		a.hideUsage()
 		a.tasks.Open = false
 		return
 	}

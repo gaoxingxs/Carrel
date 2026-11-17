@@ -87,6 +87,7 @@ func (a *App) agentCards() []agentCard {
 
 // showOverview puts the board in front, over the terminal and files.
 func (a *App) showOverview() {
+	a.hideUsage()
 	a.tasks.Open = false
 	a.overview = true
 	a.focusMode = false
@@ -104,7 +105,9 @@ func (a *App) toggleOverview() {
 }
 
 // overviewShown: the board is in front.
-func (a *App) overviewShown() bool { return !a.tasks.Open && a.overview && a.preview == nil }
+func (a *App) overviewShown() bool {
+	return !a.usage.Open && !a.tasks.Open && a.overview && a.preview == nil
+}
 
 // overviewTab is the first tab of the title bar, which shows the board,
 // with how many agents run, in yellow while some wait on the person.
