@@ -57,6 +57,7 @@ func (h phoneHost) Type(id string, data []byte) error {
 	sent, _ := onMain(h.a, func() bool {
 		if l := h.a.liveTerminal(id); l != nil {
 			l.Term.Send(data)
+			l.lastInput = time.Now()
 			return true
 		}
 		return false
@@ -71,6 +72,7 @@ func (h phoneHost) Paste(id, text string) error {
 	sent, _ := onMain(h.a, func() bool {
 		if l := h.a.liveTerminal(id); l != nil {
 			l.Term.Paste(text)
+			l.lastInput = time.Now()
 			return true
 		}
 		return false

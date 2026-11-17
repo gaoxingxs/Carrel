@@ -18,6 +18,8 @@ func main() {
 	store := flag.String("store", "", "temporary fixture catalog")
 	status := flag.String("status", "", "report these OSC 7501 states in turn, comma-separated: state[/kind[/message]]")
 	bell := flag.Bool("bell", false, "ring the bell and send an OSC 9 notification once ready")
+	chat := flag.Bool("chat", false, "exercise bracketed paste and JSONL on a raw Windows console")
+	questionnaire := flag.Bool("questionnaire", false, "exercise stateful questions without a model")
 	flag.Parse()
 	if *store == "" {
 		os.Exit(2)
@@ -32,6 +34,10 @@ func main() {
 	b, _ := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]any{"id": id, "cwd": cwd, "timestamp": now, "source": "cli"}})
 	if err := os.WriteFile(path, append(b, '\n'), 0600); err != nil {
 		panic(err)
+	}
+	if *chat {
+		runChat(*store, path, *questionnaire)
+		return
 	}
 	fmt.Println("CARREL_FIXTURE_READY")
 	for _, s := range strings.Split(*status, ",") {
@@ -54,4 +60,61 @@ func main() {
 	}
 	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 	fmt.Println("CARREL_FIXTURE_EXIT")
+}
+
+func runChat(store, path string, questionnaire bool) {
+	restore, err := rawConsole()
+	if err != nil {
+		panic(err)
+	}
+	defer restore()
+	fmt.Print("\x1b[?2004hCARREL_CHAT_READY\r\n")
+	defer fmt.Print("\x1b[?2004l")
+	var input []byte
+	b := make([]byte, 4096)
+	for len(input) < 128<<10 {
+		n, err := os.Stdin.Read(b)
+		if err != nil {
+			return
+		}
+		input = append(input, b[:n]...)
+		if strings.HasSuffix(string(input), "\x1b[201~\r") {
+			break
+		}
+	}
+	_ = os.WriteFile(filepath.Join(store, "chat-received.txt"), input, 0600)
+	text := strings.TrimSuffix(strings.TrimPrefix(string(input), "\x1b[200~"), "\x1b[201~\r")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		panic(err)
+	}
+	for _, item := range []struct{ role, text string }{{"user", text}, {"assistant", "CARREL_CHAT_REPLY"}} {
+		b, _ := json.Marshal(map[string]any{"type": "response_item", "payload": map[string]any{"type": "message", "role": item.role, "content": []map[string]string{{"type": "input_text", "text": item.text}}}})
+		_, _ = f.Write(append(b, '\n'))
+	}
+	f.Close()
+	fmt.Print("CARREL_CHAT_REPLY\r\n")
+	fmt.Print("\x1b[2J\x1b[HWhich implementation should I use?\r\n\r\n› 1. Keep the existing CLI\r\n  2. Build a new transport\r\n\r\nEnter to select · Esc to cancel\x07")
+	var answer []byte
+	for len(answer) < 128 {
+		n, err := os.Stdin.Read(b)
+		if err != nil {
+			return
+		}
+		answer = append(answer, b[:n]...)
+		if strings.HasSuffix(string(answer), "\r") {
+			break
+		}
+	}
+	_ = os.WriteFile(filepath.Join(store, "chat-answer.txt"), answer, 0600)
+	var questionInput <-chan byte
+	if questionnaire {
+		questionInput = runQuestionnaire(store)
+	}
+	fmt.Print("\x1b[2J\x1b[HCARREL_CHAT_REPLY\r\nCARREL_CHAT_ANSWERED\r\n")
+	if questionnaire {
+		<-questionInput
+	} else {
+		_, _ = os.Stdin.Read(b)
+	}
 }

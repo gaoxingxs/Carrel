@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"carrel/internal/agents"
 	"carrel/internal/usage"
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/plugins/terminal"
 )
 
 // startSmoke exercises a real native window and PTY. It never starts an agent.
@@ -26,6 +28,7 @@ func (a *App) startSmoke(dir string) {
 	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Cwd: p.Root, Name: "Native terminal verification", Agent: "Shell", Created: time.Now(), Updated: time.Now()}
 	// Let MyGo's native terminal choose its own shell so ConPTY keeps the
 	// standard handles. The smoke command is sent after the first frame.
+	a.state.LocalTerminals = true
 	if err := a.launch(s, *p); err != nil {
 		_ = os.WriteFile(filepath.Join(dir, "error.txt"), []byte(err.Error()), 0600)
 		a.win.Close()
@@ -90,6 +93,10 @@ func (a *App) startSmoke(dir string) {
 				_ = os.WriteFile(filepath.Join(dir, "native-tasks.png"), board, 0600)
 			}
 		}
+		chatOK := false
+		if os.Getenv("CARREL_SMOKE_CHAT") == "1" {
+			chatOK = a.smokeChat(dir, s.ID)
+		}
 		var mem runtime.MemStats
 		if os.Getenv("CARREL_SMOKE_USAGE") == "1" {
 			// Uses the installed agents' local logs only, never runs an agent.
@@ -139,6 +146,9 @@ func (a *App) startSmoke(dir string) {
 		report["goSysBytes"], report["goHeapIdleUnreleasedBytes"], report["goStackBytes"], report["numGC"] = mem.Sys, mem.HeapIdle-mem.HeapReleased, mem.StackSys, mem.NumGC
 		report["ptyReadyMilliseconds"] = readyMilliseconds
 		report["attentionBadge"] = attention
+		if os.Getenv("CARREL_SMOKE_CHAT") == "1" {
+			report["chatAnchorsAndTerminal"] = chatOK
+		}
 		if err != nil {
 			report["captureError"] = err.Error()
 		}
@@ -151,4 +161,81 @@ func (a *App) startSmoke(dir string) {
 		}
 		a.win.Close()
 	}()
+}
+
+// smokeChat uses a synthetic transcript on the existing shell. The composer
+// stays disabled: this exercises the native surface without starting an agent.
+func (a *App) smokeChat(dir, id string) bool {
+	path := filepath.Join(dir, "chat-fixture.jsonl")
+	var data strings.Builder
+	for i := range 40 {
+		for _, m := range []map[string]any{
+			{"type": "user", "uuid": fmt.Sprintf("user-%d", i), "message": map[string]any{"content": fmt.Sprintf("Question %d: keep the CLI session and improve navigation", i+1)}},
+			{"type": "assistant", "uuid": fmt.Sprintf("reply-%d", i), "message": map[string]any{"content": "Your CLI continues in the same terminal.\n\n- Messages load incrementally\n- User messages have searchable anchors\n- Scrolling back keeps your reading position\n\n```go\nlist.ScrollTo(message, ui.Start)\n```"}},
+		} {
+			b, _ := json.Marshal(m)
+			data.Write(b)
+			data.WriteByte('\n')
+		}
+	}
+	if os.WriteFile(path, []byte(data.String()), 0600) != nil {
+		return false
+	}
+	check := func(fn func() bool) bool {
+		result := make(chan bool, 1)
+		a.post(func() { result <- fn() })
+		select {
+		case ok := <-result:
+			return ok
+		case <-time.After(3 * time.Second):
+			return false
+		}
+	}
+	if !check(func() bool {
+		s := a.state.Session(id)
+		if s == nil {
+			return false
+		}
+		s.Agent, s.SourcePath = "Claude Code", path
+		a.live[id].SessionID = id
+		a.chatFor(id).terminal = false
+		return true
+	}) {
+		return false
+	}
+	loaded := false
+	for range 50 {
+		time.Sleep(100 * time.Millisecond)
+		if check(func() bool { v := a.chats[id]; return v != nil && len(v.users) == 40 && len(v.bodies) > 0 }) {
+			loaded = true
+			break
+		}
+	}
+	if !loaded {
+		return false
+	}
+	check(func() bool { a.chats[id].jumpUser(11); return true })
+	time.Sleep(time.Second)
+	if b, err := a.win.CapturePage(); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, "native-chat.png"), b, 0600)
+	}
+	anchored := check(func() bool {
+		v := a.chats[id]
+		first, last := v.list.Visible()
+		v.showAnchors()
+		return first <= v.users[11] && last >= v.users[11]
+	})
+	time.Sleep(350 * time.Millisecond)
+	if b, err := a.win.CapturePage(); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, "native-chat-anchors.png"), b, 0600)
+	}
+	var term *terminal.Terminal
+	check(func() bool {
+		term = a.live[id].Term
+		v := a.chats[id]
+		v.outline, v.terminal = false, true
+		return true
+	})
+	time.Sleep(350 * time.Millisecond)
+	return check(func() bool { return anchored && a.live[id].Term == term && a.live[id].Running && !a.chats[id].active })
 }

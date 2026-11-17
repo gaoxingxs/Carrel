@@ -149,6 +149,9 @@ func (a *App) setStatus(id string, l *liveSession, next agentStatus) {
 	next.Since = time.Now()
 	next.Seen = a.watching(id)
 	l.Status = next
+	if v := a.chats[id]; v != nil && (next.needsYou() || next.State == "done") {
+		v.questionUntil = time.Now().Add(3 * time.Second)
+	}
 	if next.needsYou() && !next.Seen && !(prev.needsYou() && prev.State == next.State) {
 		a.alertSoon(id)
 	}
@@ -177,6 +180,9 @@ func (a *App) coreStatus(address string, st *hc.Status) {
 // unless it is a finished turn the person has already seen; a state read
 // from its title does not, as a bell rung mid-turn asks for the person.
 func (a *App) ring(id string, l *liveSession, msg string) {
+	if v := a.chats[id]; v != nil {
+		v.questionUntil = time.Now().Add(3 * time.Second)
+	}
 	st := l.Status
 	if st.State == stateAttention && msg == "" {
 		return // a bell adds nothing to a notification's words
