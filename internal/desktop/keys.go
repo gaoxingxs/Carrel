@@ -52,6 +52,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		{appMod, ui.KeyR, func() { a.refreshCatalog(); a.refresh() }},
 		{appMod, ui.KeyJ, a.nextAttention},
 		{appMod, ui.KeyA, a.toggleOverview},
+		{appMod, ui.KeyD, a.toggleTasks},
 		{appMod, ui.KeyBackslash, a.toggleSplit},
 		{ui.Cmd, ui.KeyComma, a.openSettings},
 		{ui.Ctrl, ui.KeyTab, func() { a.cycleTab(1) }},
@@ -104,6 +105,7 @@ func (a *App) allTabs() []tabRef {
 }
 
 func (a *App) selectRef(t tabRef) {
+	a.tasks.Open = false
 	if t.File != nil {
 		a.preview = t.File
 		return
@@ -144,6 +146,10 @@ func (a *App) tabAt(i int) {
 // closeFrontTerminal closes the terminal in front, asking first when an
 // agent runs in it.
 func (a *App) closeFrontTerminal() {
+	if a.tasks.Open {
+		a.tasks.Open = false
+		return
+	}
 	if p := a.preview; p != nil && slices.Contains(a.fileTabs, p) {
 		a.closeFileTab(p)
 		return

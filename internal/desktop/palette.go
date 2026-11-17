@@ -42,6 +42,7 @@ func (a *App) paletteItems() []paletteItem {
 	action(T("Worktrees"), shortcut("N"), "branch", a.openWorktrees)
 	action(T("Add project"), shortcut("O"), "folder", func() { a.editProject("") })
 	action(T("All agents"), shortcut("A"), "grid", a.showOverview)
+	action(T("Tasks"), shortcut("D"), "check", a.showTasks)
 	if a.attentionCount() > 0 {
 		action(T("Next agent that needs you"), shortcut("J"), "spark", a.nextAttention)
 	}

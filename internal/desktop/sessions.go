@@ -24,6 +24,11 @@ import (
 // line. program is a custom agent's program, or the command line set for a
 // known agent in Settings, "" for its own.
 func commandFor(agent, program, args string, p workspace.Project) ([]string, error) {
+	return commandWithPrompt(agent, program, args, p, "")
+}
+
+// The initial prompt is one argument, including newlines and shell characters.
+func commandWithPrompt(agent, program, args string, p workspace.Project, prompt string) ([]string, error) {
 	var cmd []string
 	d, known := findAgentDef(agent)
 	switch {
@@ -53,11 +58,36 @@ func commandFor(agent, program, args string, p workspace.Project) ([]string, err
 			cmd = append(cmd, strings.TrimSpace(arg))
 		}
 	}
+	if prompt != "" {
+		switch agent {
+		case "Pi":
+			// Pi treats even a positional @message as a file attachment.
+			if strings.HasPrefix(prompt, "@") {
+				prompt = "\n" + prompt
+			}
+			cmd = append(cmd, "--", prompt)
+		case "Antigravity CLI":
+			cmd = append(cmd, "--prompt-interactive", prompt)
+		case "OpenCode":
+			cmd = append(cmd, "--prompt", prompt)
+		default:
+			cmd = append(cmd, "--", prompt)
+		}
+	}
 	path, err := exec.LookPath(cmd[0])
 	if err != nil {
 		return nil, errors.New(Tf("%s not found. Install the CLI and put it on PATH, or give its full path.", cmd[0]))
 	}
 	cmd[0] = path
+	if prompt != "" && runtime.GOOS == "windows" && (strings.EqualFold(filepath.Ext(path), ".cmd") || strings.EqualFold(filepath.Ext(path), ".bat")) {
+		// npm supplies a PowerShell shim beside its batch shim. Passing task
+		// text through cmd.exe would reinterpret newlines and metacharacters.
+		ps := strings.TrimSuffix(path, filepath.Ext(path)) + ".ps1"
+		if info, e := os.Stat(ps); e != nil || info.IsDir() {
+			return nil, errors.New(T("For tasks, choose an executable or PowerShell script in the agent command settings"))
+		}
+		path, cmd[0] = ps, ps
+	}
 	if runtime.GOOS == "windows" && (strings.EqualFold(filepath.Ext(path), ".cmd") || strings.EqualFold(filepath.Ext(path), ".bat") || strings.EqualFold(filepath.Ext(path), ".ps1")) {
 		// PowerShell single quotes preserve metacharacters and spaces in each argument.
 		quoted := make([]string, len(cmd))
@@ -119,6 +149,7 @@ func (a *App) startAgent(agent, name, program, args string) error {
 	a.state.LastAgent = agent
 	a.releaseHistories()
 	a.overview = false
+	a.tasks.Open = false
 	a.preview = nil
 	a.previewRequest++
 	a.save()
@@ -248,6 +279,9 @@ func (a *App) terminalExited(id string, l *liveSession, code int) {
 	defer a.updateBadge()
 	l.Lost = false
 	l.ExitCode = code
+	if code == -1 && l.Conn == nil || l.StartErr != "" {
+		a.taskLaunchFailed(id)
+	}
 	a.snapshotTerminal(id, l)
 	if l.Conn != nil && l.Address != "" && a.core != nil {
 		go a.discard(a.core, l.Address, false)
@@ -261,6 +295,7 @@ func (a *App) terminalExited(id string, l *liveSession, code int) {
 }
 
 func (a *App) selectSession(id string) {
+	a.tasks.Open = false
 	s := a.state.Session(id)
 	if s == nil {
 		return

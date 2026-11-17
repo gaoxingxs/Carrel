@@ -59,6 +59,7 @@ func fixture(t *testing.T) (string, string, workspace.State) {
 	}
 	s.Projects = []workspace.Project{{ID: "p", Root: repo, Worktree: path}}
 	s.Worktrees = []workspace.Worktree{w}
+	s.Tasks = []workspace.Task{{ID: workspace.ID(), Title: "Keep my checkout", ProjectID: "p", Worktree: path}}
 	s.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: "p", Cwd: path, BaselineRoot: path}}
 	s.ActiveProject, s.ActiveSession = "p", s.Sessions[0].ID
 	if err = store.Save(s); err != nil {
@@ -157,7 +158,7 @@ func TestMoveWorktreesPreservesAllFilesAndRepairsGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	newPath := got.Worktrees[0].Path
-	if !workspace.Within(dst, newPath) || got.Sessions[0].Cwd != newPath || got.Sessions[0].BaselineRoot != newPath || got.Projects[0].Worktree != newPath {
+	if !workspace.Within(dst, newPath) || got.Sessions[0].Cwd != newPath || got.Sessions[0].BaselineRoot != newPath || got.Projects[0].Worktree != newPath || got.Tasks[0].Worktree != newPath {
 		t.Fatal("paths not remapped")
 	}
 	if status := run(t, newPath, "status", "--porcelain=v1", "--ignored"); status != before {

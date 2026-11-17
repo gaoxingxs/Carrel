@@ -483,7 +483,7 @@ func (a *App) checkoutProject(p workspace.Project, cwd string) workspace.Project
 }
 
 func (a *App) worktreeLaunchBlocked() bool {
-	return a.worktrees.Busy || a.dataDirectory.Busy || a.dataDirectory.Pending != nil && a.dataDirectory.Pending.Mode == datadir.MoveWorktrees
+	return a.worktrees.Busy || a.taskStart.Busy || a.dataDirectory.Busy || a.dataDirectory.Pending != nil && a.dataDirectory.Pending.Mode == datadir.MoveWorktrees
 }
 
 func (a *App) inCurrentWorktree(s workspace.Session) bool {

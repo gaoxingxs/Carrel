@@ -290,6 +290,9 @@ func remapState(s *workspace.State, moves []treeMove) {
 		t := &s.Sessions[i]
 		t.Cwd, t.BaselineRoot, t.SourcePath = remap(t.Cwd), remap(t.BaselineRoot), remap(t.SourcePath)
 	}
+	for i := range s.Tasks {
+		s.Tasks[i].Worktree = remap(s.Tasks[i].Worktree)
+	}
 	for i := range s.Worktrees {
 		w := &s.Worktrees[i]
 		if path := remap(w.Path); path != w.Path {

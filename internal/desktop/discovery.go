@@ -252,6 +252,7 @@ func (a *App) associateConversation(terminalID string, l *liveSession) bool {
 	}
 	old := l.SessionID
 	l.SessionID = s.ID
+	a.bindTaskSession(terminalID, s.ID)
 	if prior := a.state.Session(old); prior != nil && prior.Origin == "detected" && prior.ExternalID == "" {
 		if prior.CustomName {
 			if dst := a.state.Session(s.ID); dst != nil {
@@ -417,6 +418,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 		s.ID = agents.Record{Agent: agent.Name, ID: agent.ResumeID}.Key()
 		if a.state.Session(s.ID) != nil {
 			l.SessionID = s.ID
+			a.bindTaskSession(id, s.ID)
 			a.applyBaseline(l)
 			a.save()
 			return
@@ -436,6 +438,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 	}
 	a.state.Sessions = append(a.state.Sessions, s)
 	l.SessionID = s.ID
+	a.bindTaskSession(id, s.ID)
 	a.applyBaseline(l)
 	a.nameFromTitle(l)
 	a.save()
@@ -512,6 +515,7 @@ func (a *App) snapshotTerminal(id string, l *liveSession) {
 }
 
 func (a *App) createTerminal() {
+	a.tasks.Open = false
 	p := a.currentProject()
 	if p == nil {
 		a.editProject("")

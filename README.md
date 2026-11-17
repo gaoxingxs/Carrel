@@ -12,9 +12,11 @@ Windows 直接打开 `dist/windows-amd64/Carrel.exe`。请保留同目录的 `gh
 2. 新建终端（Ctrl+Shift+T），直接运行 `claude`、`codex` 等；或用“启动 Agent”选择 Claude Code、Codex、Gemini CLI、OpenCode 或自定义程序。
 3. 右侧可浏览文件、查看差异和提交图谱；“此会话”只显示 Agent 启动后的改动。命令面板（Ctrl+Shift+P）可以找到所有命令、会话和项目。
 
-各 Agent 使用本机安装的 CLI 与其已有配置。程序不会安装 Agent、代填登录信息或自动发送模型请求。未安装的 CLI 会显示清晰错误。附加目录会传给 Claude/Codex 的 `--add-dir` 和 Gemini 的 `--include-directories`；所有进程也会收到 `CARREL_PROJECT_ROOT` 与 `CARREL_EXTRA_DIRS` 环境变量。OpenCode 和自定义程序如需更多目录权限，按其 CLI 的配置或启动参数设置。
+各 Agent 使用本机安装的 CLI 与其已有配置。程序不会安装 Agent 或代填登录信息；在待办中确认“创建工作树并执行”时，会将任务内容交给所选 Agent。未安装的 CLI 会显示清晰错误。附加目录会传给 Claude/Codex 的 `--add-dir` 和 Gemini 的 `--include-directories`；所有进程也会收到 `CARREL_PROJECT_ROOT` 与 `CARREL_EXTRA_DIRS` 环境变量。OpenCode 和自定义程序如需更多目录权限，按其 CLI 的配置或启动参数设置。
 
 在终端里直接运行 `claude`、`codex` 等 CLI 也会被识别，并加入项目的会话列表。
+
+项目列表上方的 **Tasks / 待办** 提供四象限任务面板：先记录，再选择项目和 Agent 开始执行；每个任务创建独立工作树，自动传入任务内容。支持拖动调整象限、搜索、完成和恢复。Windows/Linux 快捷键 Ctrl+Shift+D，macOS ⌘D。详见 [交互调研与性能验证](docs/tasks.md)。
 
 有 worktree 的项目按“项目 → 主目录 / 工作树 → 会话”显示，点击分支行直接切换，箭头只展开收起。没有 worktree 的项目保持普通列表。项目行的分支图标（Ctrl+Shift+N）打开创建与管理窗口。文件、Git、新终端和外部编辑器跟随所选目录；已有终端继续在原目录运行，切回会恢复本次打开窗口期间上次查看的标签和分屏。支持新建分支、已有分支及发现外部 worktree。移除仅适用于 Carrel 创建的干净目录，需要确认并保留分支和历史；终端未停止、文件未保存、有未跟踪或被忽略文件时会阻止移除。详见 [交互调研、资源开销和验证](docs/worktrees.md)。
 

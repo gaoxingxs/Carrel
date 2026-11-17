@@ -149,7 +149,7 @@ func (a *App) beginDataChange(path string) {
 
 func (a *App) scheduleDataChange() {
 	f := &a.dataDirectory
-	if f.Busy || a.worktrees.Busy {
+	if f.Busy || a.worktrees.Busy || a.taskStart.Busy {
 		return
 	}
 	if f.Mode == datadir.MoveWorktrees {

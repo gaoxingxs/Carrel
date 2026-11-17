@@ -64,6 +64,7 @@ func (a *App) toggleSplit() {
 
 // selectTab brings a tab to front; the one beside swaps places with it.
 func (a *App) selectTab(id string) {
+	a.tasks.Open = false
 	if t := a.terminalInfo(id); t != nil {
 		a.followWorktree(t.ProjectID, t.Cwd)
 	}

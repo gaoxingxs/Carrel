@@ -15,7 +15,7 @@ func (a *App) tabs(c *ui.Context) {
 	}
 	index := 0
 	beside, _ := a.besideTerminal()
-	if a.overview {
+	if a.overview || a.tasks.Open {
 		beside = ""
 	}
 	for _, t := range a.terminals {
@@ -29,7 +29,7 @@ func (a *App) tabs(c *ui.Context) {
 		}
 		l := a.live[t.ID]
 		name = a.terminalTitle(t.ID, name)
-		front := a.state.ActiveSession == t.ID && a.preview == nil && !a.overview
+		front := a.state.ActiveSession == t.ID && a.preview == nil && !a.overview && !a.tasks.Open
 		tab := tabLook(c, t.ID, front, t.ID == beside)
 		tab.Children(func() {
 			tabMarks(c, front, t.ID == beside)
@@ -82,7 +82,7 @@ func (a *App) tabs(c *ui.Context) {
 		if p.ProjectID != a.state.ActiveProject || p.Worktree != a.selectedWorktree() {
 			continue
 		}
-		front := a.preview == p
+		front := a.preview == p && !a.tasks.Open
 		tab := tabLook(c, p, front, false)
 		tab.Children(func() {
 			tabMarks(c, front, false)
@@ -95,7 +95,7 @@ func (a *App) tabs(c *ui.Context) {
 			e.Transition(fade).Children(func() {
 				fileGlyph(c, p.Doc.Path, 14)
 				ui.Text(c, p.Title).FontSize(12).SingleLine().MaxWidth(200)
-			}).Tooltip(p.Doc.Path).OnClick(func() { a.preview = p })
+			}).Tooltip(p.Doc.Path).OnClick(func() { a.tasks.Open = false; a.preview = p })
 			ui.Box(c.Key("end")).Size(20, 20).Center().Shrink(0).Children(func() {
 				if front || tab.Hovered() || !p.Doc.dirty() {
 					iconButton(c, "close", "close", Tf("Close %s", p.Title)).Size(20, 20).OnClick(func() { a.closeFileTab(p) })

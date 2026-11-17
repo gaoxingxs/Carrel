@@ -33,6 +33,7 @@ func field(c *ui.Context, label string, fn func()) {
 	ui.Column(c).Gap(6).Children(func() { ui.Text(c, label).FontSize(12).TextColor(muted); fn() })
 }
 func (a *App) dialogs(c *ui.Context) {
+	a.taskDialogs(c)
 	modal(c, "project-dialog", &a.projectForm.Open, 590, func() {
 		f := &a.projectForm
 		title := T("Add project")

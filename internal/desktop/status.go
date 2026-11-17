@@ -189,7 +189,7 @@ func (a *App) ring(id string, l *liveSession, msg string) {
 
 // watching: the terminal is in front of the person now.
 func (a *App) watching(id string) bool {
-	if !a.focused || a.preview != nil || a.overview {
+	if !a.focused || a.preview != nil || a.overview || a.tasks.Open {
 		return false
 	}
 	beside, _ := a.besideTerminal()
@@ -310,6 +310,7 @@ func (a *App) showAlert(id, title, body string) {
 
 // reveal brings a terminal forward, from a notification or the attention list.
 func (a *App) reveal(id string) {
+	a.tasks.Open = false
 	t := a.terminalInfo(id)
 	if t == nil || a.live[id] == nil {
 		return

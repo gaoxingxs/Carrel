@@ -41,6 +41,12 @@ func notRepository(err string) bool { return strings.Contains(err, "not a git re
 
 // relaunch replaces a terminal that could not start with a new one.
 func (a *App) relaunch(id string) {
+	for _, task := range a.state.Tasks {
+		if task.TerminalID == id && task.Started.IsZero() {
+			a.openTaskStart(task.ID)
+			return
+		}
+	}
 	i := slices.IndexFunc(a.terminals, func(t workspace.Session) bool { return t.ID == id })
 	if i < 0 {
 		return

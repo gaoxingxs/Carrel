@@ -70,6 +70,24 @@ func (a *App) startSmoke(dir string) {
 		if err == nil {
 			_ = os.WriteFile(filepath.Join(dir, "native-window.png"), png, 0600)
 		}
+		if os.Getenv("CARREL_SMOKE_TASKS") == "1" {
+			ready := make(chan struct{})
+			a.post(func() {
+				for i, title := range []string{"Fix terminal reconnect", "Plan the next release", "Review documentation", "Explore a compact layout"} {
+					a.addTask(title, "Native UI verification", i)
+				}
+				a.showTasks()
+				close(ready)
+			})
+			select {
+			case <-ready:
+			case <-time.After(5 * time.Second):
+			}
+			time.Sleep(time.Second)
+			if board, e := a.win.CapturePage(); e == nil {
+				_ = os.WriteFile(filepath.Join(dir, "native-tasks.png"), board, 0600)
+			}
+		}
 		var mem runtime.MemStats
 		runtime.ReadMemStats(&mem)
 		report := map[string]any{"ptyRoundTrip": ok, "nativeWindow": true, "visible": a.win.IsVisible(), "minimized": a.win.IsMinimized(), "webview": a.win.Page() != nil, "goHeapBytes": mem.HeapAlloc, "goroutines": runtime.NumGoroutine(), "terminalText": t.Text()}

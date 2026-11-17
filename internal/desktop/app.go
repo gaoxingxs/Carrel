@@ -74,6 +74,7 @@ type liveSession struct {
 	reported          bool
 }
 type projectForm struct {
+	TaskID                       string // return to this task after adding its first project
 	Open                         bool
 	ID, Name, Root, Extra, Error string
 	Saving                       bool
@@ -92,6 +93,9 @@ type historyWrite struct {
 }
 
 type App struct {
+	tasks                taskBoard
+	taskEdit             taskEditor
+	taskStart            taskStartForm
 	dataDirectory        dataDirectoryForm
 	worktrees            worktreeForm
 	worktreeProject      *workspace.Project
@@ -552,6 +556,7 @@ func (a *App) save() {
 	s := a.state
 	s.Projects = slices.Clone(s.Projects)
 	s.Worktrees = slices.Clone(s.Worktrees)
+	s.Tasks = slices.Clone(s.Tasks)
 	s.Sessions = slices.Clone(s.Sessions)
 	s.Removed = maps.Clone(s.Removed)
 	s.AgentCommands = maps.Clone(s.AgentCommands)
@@ -608,6 +613,7 @@ func (a *App) shutdown() {
 }
 
 func (a *App) selectProject(id string) {
+	a.tasks.Open = false
 	p := a.state.Project(id)
 	if p == nil {
 		return
@@ -920,6 +926,10 @@ func (a *App) saveProject() {
 			a.projectForm.Open = false
 			a.mergeCatalog()
 			a.selectProject(p.ID)
+			if f.TaskID != "" && a.state.Task(f.TaskID) != nil {
+				a.showTasks()
+				a.openTaskStart(f.TaskID)
+			}
 		})
 	}()
 }
