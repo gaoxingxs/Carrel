@@ -105,6 +105,8 @@ type App struct {
 	checkoutViews        map[checkoutKey]checkoutView
 	viewCheckout         checkoutKey
 	mainBranches         map[string]string
+	branchChecks         map[string]branchCheck
+	branchesLoading      bool
 	coreStarting         int
 	coreRetiring         map[string]bool
 
@@ -148,6 +150,7 @@ type App struct {
 	changeScope    string // "" the working tree, "session" the agent's own changes
 	review         sessionChanges
 	reviewRequest  uint64
+	reviewCancel   context.CancelFunc
 	// changeFolds are the folders folded in the change trees, by scope and
 	// path; foldsChanged counts their changes, for the trees kept.
 	changeFolds             map[string]bool
@@ -197,6 +200,7 @@ type App struct {
 	gitCancel   context.CancelFunc
 	lastRefresh time.Time
 	git         gitrepo.Status
+	gitTop      string
 	graph       []gitrepo.GraphRow
 	// gitRoots are the repositories the Git panels can show; gitChoice the
 	// one chosen, as the list names it.
@@ -213,9 +217,10 @@ type App struct {
 	docs  map[string]*document
 	shown docsShown
 	// fileTabs are the files open in tabs; popup the one over the window.
-	fileTabs  []*preview
-	popup     *preview
-	popupOpen bool
+	fileTabs     []*preview
+	popup        *preview
+	popupLeaving *preview
+	popupOpen    bool
 	// gaps is theme with its dividers unseen, made for gapsFor.
 	gaps, gapsFor *ui.Theme
 	code          *editor.Theme
@@ -653,6 +658,7 @@ func (a *App) selectProject(id string) {
 		}
 	}
 	a.root = p.Root
+	a.gitTop = ""
 	a.git = gitrepo.Status{}
 	a.graph = nil
 	a.gitRoots = nil
@@ -680,6 +686,7 @@ func (a *App) refreshCatalog() {
 }
 
 func (a *App) refresh() {
+	a.refreshProjectBranches()
 	p := a.currentProject()
 	if p == nil {
 		return
@@ -706,7 +713,7 @@ func (a *App) refresh() {
 }
 
 func (a *App) loadGit() {
-	if a.changeScope == "session" {
+	if a.changeScope == "session" || a.panel == panelChanges && a.showRight {
 		a.loadSessionChanges()
 	}
 	a.gitRequest++
@@ -736,10 +743,11 @@ func (a *App) loadGit() {
 			root = repos[0]
 		}
 		status, err := gitrepo.ReadStatus(ctx, root)
+		top := ""
 		var graph []gitrepo.GraphRow
 		if err == nil {
 			// Known before a change opens, which then starts one Git, not two.
-			_, _ = gitrepo.Toplevel(ctx, root)
+			top, _ = gitrepo.Toplevel(ctx, root)
 		}
 		if err == nil && withGraph {
 			history, herr := gitrepo.History(ctx, root)
@@ -756,6 +764,7 @@ func (a *App) loadGit() {
 			a.root, a.gitRoots = root, repos
 			a.loading = false
 			a.git = status
+			a.gitTop = top
 			if err == nil {
 				a.updateCheckoutBranch(root, status.Branch)
 			}

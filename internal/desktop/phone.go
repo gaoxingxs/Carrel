@@ -300,7 +300,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 		ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
 			// The role the phone pairs in; another spends the code.
 			roles := []string{T("Can answer"), T("Watch only")}
-			ui.Segmented(c.Key("pair-role"), &f.pairRole, roles...).Label(T("Pair as")).OnChange(func() {
+			segmented(c.Key("pair-role"), &f.pairRole, roles...).Label(T("Pair as")).OnChange(func() {
 				p.srv.SetPairRole(roleOf(f.pairRole))
 			})
 			ui.Text(c, code[:3]+" "+code[3:]).Font(a.monoFont()).FontSize(22).FontWeight(600).Selectable()
@@ -342,7 +342,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 					// The role shown is the device's, each frame.
 					role := new(int)
 					*role = roleIndex(d.Role)
-					ui.Segmented(c.Key("role-"+id), role, T("Can answer"), T("Watch only")).Label(Tf("Role of %s", cmp.Or(d.Label, d.ID))).OnChange(func() {
+					segmented(c.Key("role-"+id), role, T("Can answer"), T("Watch only")).Label(Tf("Role of %s", cmp.Or(d.Label, d.ID))).OnChange(func() {
 						if err := p.srv.SetRole(id, roleOf(*role)); err != nil {
 							a.notify(err.Error())
 						}

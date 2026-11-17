@@ -2,7 +2,10 @@ package i18n
 
 // zh is Simplified Chinese.
 var zh = map[string]string{
-	"Couldn't read the running terminal list": "无法读取运行中的终端列表",
+	"Branch %s": "分支 %s",
+	"Compared with the session's starting snapshot, including committed changes": "与会话启动时的快照比较，包含期间已提交的改动",
+	"Uncommitted files, including staged and untracked files":                    "未提交的文件，包含已暂存和未跟踪的文件",
+	"Couldn't read the running terminal list":                                    "无法读取运行中的终端列表",
 	"Data directory":               "数据目录",
 	"Choose data directory":        "选择数据目录",
 	"Change data directory":        "更改数据目录",

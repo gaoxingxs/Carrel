@@ -204,7 +204,7 @@ func (a *App) coreSettings(c *ui.Context) {
 		return
 	}
 	settingRow(c, T("Terminal backend"), func() {
-		ui.Segmented(c.Key("backend"), &f.backend, "herdr-core", T("This app")).Label(T("Where new terminals run")).OnChange(func() {
+		segmented(c.Key("backend"), &f.backend, "herdr-core", T("This app")).Label(T("Where new terminals run")).OnChange(func() {
 			a.state.LocalTerminals = f.backend == 1
 			a.save()
 		})

@@ -1,0 +1,125 @@
+package desktop
+
+import (
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"carrel/internal/gitrepo"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestFoldingRowsCollapseAndReverse(t *testing.T) {
+	rows := []string{"folder", "file", "next"}
+	var state ui.ListState
+	tt := ui.NewTester(func(c *ui.Context) {
+		foldingList(c, "tree", &state, rows, func(s string) any { return s }, func(string) float32 { return 30 }, func(s string) { ui.Text(c, s).Label(s) })
+	}, 300, 300)
+	before, _ := tt.Find("next")
+	rows = []string{"folder", "next"}
+	tt.Frame()
+	tt.Advance(90 * time.Millisecond)
+	middle, _ := tt.Find("next")
+	if middle.Y >= before.Y || middle.Y <= before.Y-30 {
+		t.Fatalf("no intermediate collapse: %v -> %v", before, middle)
+	}
+	rows = []string{"folder", "file", "next"}
+	tt.Frame()
+	tt.Advance(time.Second)
+	after, _ := tt.Find("next")
+	if after.Y != before.Y {
+		t.Fatalf("reopening did not restore rows: %v", after)
+	}
+	rows = []string{"folder", "next"}
+	tt.Frame()
+	tt.Advance(time.Second)
+	if tt.HasText("file") {
+		t.Fatal("closed row retained")
+	}
+	if tt.FramePending() {
+		t.Fatal("idle folding list keeps redrawing")
+	}
+}
+
+func TestRenameMouseSelectionPaint(t *testing.T) {
+	for _, theme := range []string{"dark", "light"} {
+		for _, file := range []bool{false, true} {
+			t.Run(theme+map[bool]string{true: "/file", false: "/session"}[file], func(t *testing.T) {
+				a := testApp(t)
+				a.state.Theme = theme
+				label := T("New name")
+				if file {
+					a.fileForm = fileForm{Open: true, Mode: entryRename, Name: "remote.go"}
+					label = T("Name")
+				} else {
+					a.renameOpen = true
+					a.renameText = "remote session"
+				}
+				tt := ui.NewTester(a.view, 900, 700)
+				tt.Advance(time.Second)
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatal("input missing")
+				}
+				tt.Press(r.X+9, r.Y+r.H/2)
+				tt.Move(r.X+r.W-10, r.Y+r.H/2)
+				tt.Release(r.X+r.W-10, r.Y+r.H/2)
+				img := tt.Image()
+				pixels := 0
+				for y := int(r.Y) + 4; y < int(r.Y+r.H)-4; y++ {
+					for x := int(r.X) + 4; x < int(r.X+r.W)-4; x++ {
+						p := img.RGBAAt(x, y)
+						if int(p.B)-int(p.R) > 30 && int(p.G)-int(p.R) > 20 {
+							pixels++
+						}
+					}
+				}
+				if pixels < 100 {
+					t.Fatalf("mouse selection has no visible highlight: %d", pixels)
+				}
+			})
+		}
+	}
+}
+
+func TestGraphMergeCurvePaint(t *testing.T) {
+	a := testApp(t)
+	a.graph = gitrepo.Layout([]gitrepo.Commit{
+		{Hash: "merge", Short: "a1b2c3d", Subject: "Merge feature/remote", Refs: "HEAD -> main", Parents: []string{"main", "feature"}},
+		{Hash: "main", Short: "b2c3d4e", Subject: "Main branch work", Parents: []string{"base"}},
+		{Hash: "feature", Short: "c3d4e5f", Subject: "Remote access", Refs: "feature/remote", Parents: []string{"base"}},
+		{Hash: "base", Short: "d4e5f6a", Subject: "Initial commit"},
+	})
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(a.theme)
+		ui.Column(c).Fill().Background(bgSide).Children(func() { a.graphView(c) })
+	}, 400, 360)
+	tt.Advance(time.Second)
+	img := tt.Image()
+	colored := 0
+	for y := 34; y < 68; y++ {
+		for x := 16; x < 31; x++ {
+			p := img.RGBAAt(x, y)
+			if int(p.G) > int(p.R)+35 {
+				colored++
+			}
+		}
+	}
+	if colored < 12 {
+		t.Fatalf("branch curve not painted: %d pixels", colored)
+	}
+	dir := filepath.Join("..", "..", "artifacts")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(dir, "graph-curves.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}

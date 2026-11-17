@@ -144,6 +144,7 @@ func TestSessionRenameAndFilter(t *testing.T) {
 	}
 	click(t, tt, "搜索项目或会话")
 	tt.Type("图谱")
+	tt.Advance(time.Second)
 	if tt.HasText("终端输入与布局") || !tt.HasText("检查 Git 图谱") {
 		t.Fatal("filter failed")
 	}
@@ -224,10 +225,12 @@ func TestOlderSessionsFoldBehindShowMore(t *testing.T) {
 		t.Fatal("older sessions not folded behind show more")
 	}
 	click(t, tt, "显示更多 · 2")
+	tt.Advance(time.Second)
 	if !tt.HasText("会话 5") || !tt.HasText("收起") {
 		t.Fatal("show more did not list them all")
 	}
 	click(t, tt, "收起")
+	tt.Advance(time.Second)
 	if tt.HasText("会话 5") {
 		t.Fatal("did not fold again")
 	}
@@ -237,6 +240,7 @@ func TestOlderSessionsFoldBehindShowMore(t *testing.T) {
 		t.Fatal("a search should list every match")
 	}
 	a.search = ""
+	tt.Frame()
 	if err := tt.RightClick("项目 Carrel"); err != nil {
 		t.Fatal(err)
 	}

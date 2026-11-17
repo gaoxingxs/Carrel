@@ -103,6 +103,7 @@ func TestPhoneAccess(t *testing.T) {
 	// Tall enough for Settings to show all its sections without scrolling.
 	tt := ui.NewTester(a.view, 1300, 2000)
 	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Advance(time.Second)
 	click(t, tt, "在手机上查看你的 Agent")
 	if !a.state.Phone.On || !a.phoneRunning() {
 		t.Fatalf("phone access did not start: %q", a.phone.err)
