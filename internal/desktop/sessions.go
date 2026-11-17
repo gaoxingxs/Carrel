@@ -149,6 +149,7 @@ func (a *App) startAgent(agent, name, program, args string) error {
 	a.state.LastAgent = agent
 	a.releaseHistories()
 	a.overview = false
+	a.hideUsage()
 	a.tasks.Open = false
 	a.preview = nil
 	a.previewRequest++
@@ -295,6 +296,7 @@ func (a *App) terminalExited(id string, l *liveSession, code int) {
 }
 
 func (a *App) selectSession(id string) {
+	a.hideUsage()
 	a.tasks.Open = false
 	s := a.state.Session(id)
 	if s == nil {

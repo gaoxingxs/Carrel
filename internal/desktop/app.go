@@ -93,6 +93,7 @@ type historyWrite struct {
 }
 
 type App struct {
+	usage                usagePanel
 	tasks                taskBoard
 	taskEdit             taskEditor
 	taskStart            taskStartForm
@@ -615,6 +616,7 @@ waitTerminals:
 }
 
 func (a *App) selectProject(id string) {
+	a.hideUsage()
 	a.tasks.Open = false
 	p := a.state.Project(id)
 	if p == nil {

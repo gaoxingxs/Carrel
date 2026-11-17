@@ -29,7 +29,9 @@ func (a *App) view(c *ui.Context) {
 		ui.Themed(c.Key("body"), a.gapTheme()).Background(ui.Transparent).Grow(1).MinHeight(0).Padding(0, gutter, gutter, gutter).Children(func() {
 			if a.focusMode {
 				a.pane(c, "center-pane", 0, 0, func() {
-					if a.tasks.Open {
+					if a.usage.Open {
+						a.usageView(c)
+					} else if a.tasks.Open {
 						a.tasksView(c)
 					} else {
 						a.center(c)
@@ -42,7 +44,9 @@ func (a *App) view(c *ui.Context) {
 			ui.Split(c.Key("workspace-split"), &a.state.SidebarWidth, func() {
 				a.pane(c, "sidebar-pane", 0, seam, func() { a.sidebar(c) })
 			}, func() {
-				if a.tasks.Open {
+				if a.usage.Open {
+					a.pane(c, "usage-pane", seam, 0, func() { a.usageView(c) })
+				} else if a.tasks.Open {
 					a.pane(c, "tasks-pane", seam, 0, func() { a.tasksView(c) })
 				} else if a.showRight {
 					ui.SplitPercent(c.Key("inspector-split"), &a.state.CenterPercent, func() {
@@ -161,6 +165,7 @@ func (a *App) sidebar(c *ui.Context) {
 			})
 		})
 		a.tasksButton(c)
+		a.usageButton(c)
 		a.projectsHeading(c)
 		rows := a.sidebarRows()
 		type item struct {

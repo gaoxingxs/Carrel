@@ -21,7 +21,8 @@ try {
     $process = Start-Process -FilePath $exe -ArgumentList $argsForApp -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $reportDir 'stderr.log')
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $samples = @()
-    while (-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt 30) {
+    $timeoutSeconds = if ($env:CARREL_SMOKE_USAGE -eq '1') { 90 } else { 30 }
+    while (-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt $timeoutSeconds) {
         Start-Sleep -Milliseconds 500
         $process.Refresh()
         if (-not $process.HasExited) {
@@ -41,6 +42,11 @@ try {
     $samples | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $reportDir 'performance.json') -Encoding utf8
     $report = Get-Content -LiteralPath (Join-Path $reportDir 'smoke.json') -Raw | ConvertFrom-Json
     if (-not $report.ptyRoundTrip -or $report.webview -or -not $report.visible) { throw '原生终端验证失败' }
+    if ($env:CARREL_SMOKE_USAGE -eq '1') {
+        $usage = Get-Content -LiteralPath (Join-Path $reportDir 'usage-smoke.json') -Raw | ConvertFrom-Json
+        if (-not $usage.loaded -or $usage.sources -ne 6) { throw '本地用量验证失败' }
+        $usage
+    }
     $report
     Write-Host ('验证通过：' + $reportDir)
 }

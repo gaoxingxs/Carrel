@@ -159,6 +159,7 @@ func svg(path string) *ui.SVG {
 }
 
 var icons = map[string]*ui.SVG{
+	"usage":    svg(`<path d="M4 20h16M6 16v-5M12 16V4M18 16V8"/>`),
 	"copy":     svg(`<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>`),
 	"edit":     svg(`<path d="m15 4 5 5M4 20l5-1L21 7l-5-5L4 14Z"/>`),
 	"trash":    svg(`<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/>`),

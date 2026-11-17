@@ -105,6 +105,7 @@ func (a *App) openTaskWorkspace(id string) {
 		a.notify(T("This task's workspace is unavailable. Restore its project or worktree first."))
 		return
 	}
+	a.hideUsage()
 	a.tasks.Open = false
 	a.chooseWorktree(t.ProjectID, t.Worktree)
 	if session := a.terminalInfo(t.TerminalID); session != nil && session.ProjectID == t.ProjectID && workspace.SamePath(session.Cwd, t.Worktree) {

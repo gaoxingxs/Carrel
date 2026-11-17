@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"carrel/internal/agents"
+	"carrel/internal/usage"
 	"carrel/internal/workspace"
 )
 
@@ -89,6 +91,47 @@ func (a *App) startSmoke(dir string) {
 			}
 		}
 		var mem runtime.MemStats
+		if os.Getenv("CARREL_SMOKE_USAGE") == "1" {
+			// Uses the installed agents' local logs only, never runs an agent.
+			ready := make(chan struct{})
+			a.post(func() {
+				// Discovery remains isolated to smoke fixtures. Only this explicit
+				// opt-in analytics check reads the installed providers' real logs.
+				a.usage.index = usage.New(agents.DefaultRoots(), filepath.Join(a.store.Dir, "usage", "index"))
+				a.showUsage()
+				close(ready)
+			})
+			select {
+			case <-ready:
+			case <-time.After(5 * time.Second):
+			}
+			for deadline := time.Now().Add(45 * time.Second); time.Now().Before(deadline); {
+				loaded := make(chan bool, 1)
+				a.post(func() { loaded <- a.usage.Loaded && !a.usage.Busy })
+				select {
+				case ok := <-loaded:
+					if ok {
+						goto usageReady
+					}
+				case <-time.After(time.Second):
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		usageReady:
+			time.Sleep(200 * time.Millisecond)
+			if shot, e := a.win.CapturePage(); e == nil {
+				_ = os.WriteFile(filepath.Join(dir, "native-usage.png"), shot, 0600)
+			}
+			done := make(chan struct{})
+			a.post(func() {
+				b, _ := json.MarshalIndent(map[string]any{"loaded": a.usage.Loaded, "sources": len(a.usage.data.Sources), "files": a.usage.data.Stats.Files, "requests": a.usage.report.Total.Requests, "diagnostics": len(a.usage.data.Diagnostics), "scan": a.usage.data.Stats}, "", "  ")
+				go func() { _ = os.WriteFile(filepath.Join(dir, "usage-smoke.json"), b, 0600); close(done) }()
+			})
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+			}
+		}
 		runtime.ReadMemStats(&mem)
 		report := map[string]any{"ptyRoundTrip": ok, "nativeWindow": true, "visible": a.win.IsVisible(), "minimized": a.win.IsMinimized(), "webview": a.win.Page() != nil, "goHeapBytes": mem.HeapAlloc, "goroutines": runtime.NumGoroutine(), "terminalText": t.Text()}
 		// Go's share of the working set, apart from the native window, GPU and fonts.

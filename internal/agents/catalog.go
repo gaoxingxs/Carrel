@@ -40,7 +40,7 @@ func (r Record) Key() string {
 }
 
 // Roots are where each provider keeps its data; "" for one not read.
-type Roots struct{ Codex, Claude, Pi, CodeBuddy, Antigravity string }
+type Roots struct{ Codex, Claude, Pi, CodeBuddy, Antigravity, OpenCode string }
 
 func DefaultRoots() Roots {
 	home, _ := os.UserHomeDir()
@@ -56,6 +56,7 @@ func DefaultRoots() Roots {
 		Pi:          env("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent")),
 		CodeBuddy:   env("CODEBUDDY_CONFIG_DIR", filepath.Join(home, ".codebuddy")),
 		Antigravity: filepath.Join(env("ANTIGRAVITY_GEMINI_DIR", filepath.Join(home, ".gemini")), "antigravity-cli"),
+		OpenCode:    filepath.Join(env("XDG_DATA_HOME", filepath.Join(home, ".local", "share")), "opencode"),
 	}
 }
 
