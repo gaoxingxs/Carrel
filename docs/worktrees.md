@@ -1,0 +1,74 @@
+# Worktrees
+
+Carrel treats a worktree as a checkout within a project. Several terminals and conversations can use the same checkout. Choosing another checkout changes the files, Git view, terminal tabs and the directory of new terminals. Existing processes keep running in their original directories.
+
+## Interaction research
+
+Reviewed official documentation on 2026-11-17:
+
+| Product | Relevant interaction | Carrel decision |
+| --- | --- | --- |
+| [Conductor](https://www.conductor.build/docs/first-workspace), [Git worktrees](https://www.conductor.build/docs/concepts/git-worktrees) | A workspace represents a task/branch; multiple agents may share it; explicit workspace lifecycle | One checkout per task, independent of conversation lifetime |
+| [Cursor](https://cursor.com/docs/configuration/worktrees) | Worktrees accompany parallel agents; setup, review/apply and cleanup have separate steps | Create/select explicitly; creation does not start an agent or dependency installer |
+| [Paseo](https://paseo.sh/docs/worktrees) | New versus existing branch; workspace lifecycle is independent of agents | A single selector and a new/existing branch form; session selection follows its original checkout |
+
+These are documentation-based observations, not a hands-on comparison of installed competitor apps. Carrel keeps its MyGo native UI.
+
+## Use
+
+Click the branch selector beneath Projects, use the project's Worktrees context menu, or press Ctrl+Shift+N (Command+N on macOS). The dialog lists Git's registered checkouts and highlights the selected one. A tooltip shows its path. Choose New branch and a starting revision, or Existing branch. Git refuses a branch already checked out elsewhere.
+
+The project must use the repository root as its main folder. Managed checkouts live beside it under `.carrel-worktrees/<repository-key>/<id>`. Source folders inside the repository are remapped; extra folders outside it stay shared. Files, Git operations and Open with use the selected checkout. Selecting a conversation restores its original checkout. The selected checkout survives a restart.
+
+Git worktrees created by other tools appear after opening or refreshing the dialog. Carrel can select them, but only offers removal for checkouts it created and remembers owning. Missing checkout records remain associated with history; resume fails explicitly instead of silently using the main checkout.
+
+## Correctness
+
+- Git remains authoritative for branch occupancy and checkout metadata. Creation pins a new branch's starting commit; existing branches record the HEAD actually checked out. No branch reset, force checkout, automatic merge or setup hook runs.
+- Creation and removal run in the background with bounded timeouts and output. Async reads carry request IDs; a late file/Git response cannot replace the selected checkout's view.
+- Removal requires confirmation and preserves branches and conversation history. It checks repository identity, registered linked checkout, canonical path, ownership, locks and missing state. Detached HEAD must be attached to a branch first, so detached commits are not abandoned by removal.
+- Running/lost terminals, core reconnect/start/close in progress, unfinished local shutdown, dirty editors and pending file writes block removal. The app blocks new terminal/file writes during a worktree mutation.
+- Modified, staged, untracked and ignored content blocks removal. Index `assume-unchanged` and `skip-worktree` flags also block removal. Git performs its own final non-forced removal check.
+- Removal is not an OS-wide transaction: another application must not write to the checkout while it is being removed. Carrel cannot stop arbitrary external writers. A failed operation keeps Git's recoverable state and reports the error; it does not recursively delete leftovers.
+- A crash between Git creation and workspace persistence can leave a checkout discovered as external. Its files remain; use Git to remove it after review. Automatic cleanup, branch deletion and pruning are deliberately absent.
+
+## Resource model
+
+There is no per-worktree resident process, dependency copy, automatic dependency install or recursive source watcher. Only the active checkout and expanded directories are watched. Per-checkout and shared Git metadata are both watched; recursive Git ref directory subscriptions are capped at 256. Refs beyond that cap require manual refresh.
+
+Discovery runs once per project root and when the dialog is opened/refreshed. Rendering uses cached project remapping, branch labels and session membership. Membership caching is invalidated when discovery changes checkout records. Files and Git load on selection; rapid switches cancel old Git/watch setup.
+
+Standard Git worktrees share Git objects, but checkout files, dependencies, agents and build processes can still consume disk and memory. This version does not implement CoW/reflinks, a virtual filesystem, sparse checkout or dependency sharing. Those need independent platform and build-tool validation; sharing mutable dependency folders is not a safe default.
+
+## Validation
+
+Windows amd64, Intel i7-1165G7, MyGo 0.8.3:
+
+- `go test ./... -count=1`: passed with the native terminal library enabled.
+- Targeted `go test -race ... -run TestWorktree`: passed for Git, workspace persistence and native UI/terminal paths.
+- Opt-in herdr-core test: original checkout restored after app detach/reopen; tab close waited for confirmed terminal removal. Test terminals use Carrel's isolated core session and are removed afterward.
+- `go vet ./...`: passed on Windows and cross-vetted for darwin/arm64. macOS runtime behavior has not been tested here.
+- `go tool mygo build -skip-installer`: passed.
+- Native window smoke: visible native window, no WebView, PTY round trip in the selected linked checkout; test child processes ended with the window. Go runtime 35,989,752 bytes, live Go heap 15,163,376 bytes; shell ready in 1,422 ms including shell startup. These are one-run observations, not a peak-memory guarantee.
+- Tests exercise Chinese/space paths, branch collisions, occupied branches, invalid names, cancellation, disabled checkout hooks, ignored/untracked/modified files, hidden index flags, locked/main checkout protection, linked-index snapshots, stale UI responses, external discovery, persistence, extra-folder mapping and shared nested ref notifications.
+
+`BenchmarkWorkspaceFrame` builds and software-paints a 1440×900 window with 480 sessions and eight terminal views. It is a different measure from the redraw-only budget in ROADMAP. Preliminary sequential measurements were 9.99–11.44 ms before and 9.97–10.30 ms after; background machine load caused other runs to vary substantially. These measurements cannot establish a precise latency regression percentage.
+
+Final three-run medians (`-benchtime=1s -count=3`):
+
+| Measure | No remembered worktrees | 100 remembered worktrees |
+| --- | --- | --- |
+| Full frame allocations | 13,765 | 13,768 |
+| Full frame allocated bytes | 553,632 | 552,741 |
+| Full frame time | 27.95 ms | 24.64 ms |
+
+The overlapping timing ranges (22.44–52.15 ms and 21.39–38.95 ms) indicate substantial environmental noise, not a demonstrated speedup. The allocation counts show the worktree list no longer causes proportional per-frame work. Cached membership lookup with 1/20/100 worktrees measured 44–69 ns/op, 0 bytes and 0 allocations across all nine runs. No disk/Git operation runs in those lookup or rendering paths. Idle process/disk behavior follows the event-driven design; a long-duration idle power measurement is still needed before release.
+
+Reproduce with `MYGO_GHOSTTY_VT` pointing to the built native library:
+
+```powershell
+go test ./internal/desktop -run '^$' -bench 'BenchmarkWorkspaceFrame|BenchmarkWorktreeMembership' -benchmem -benchtime=2s -count=3
+go test -race ./internal/gitrepo ./internal/workspace ./internal/desktop -run 'TestWorktree' -count=1
+$env:CARREL_TEST_HC = '1'
+go test ./internal/desktop -run '^TestWorktreeCoreRestoreAndClose$' -count=1
+```

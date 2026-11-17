@@ -15,10 +15,11 @@ import (
 )
 
 type Project struct {
-	ID    string   `json:"id"`
-	Name  string   `json:"name"`
-	Root  string   `json:"root"`
-	Extra []string `json:"extra,omitempty"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Root     string   `json:"root"`
+	Extra    []string `json:"extra,omitempty"`
+	Worktree string   `json:"worktree,omitempty"`
 }
 
 func (p Project) Roots() []string { return append([]string{p.Root}, p.Extra...) }
@@ -46,14 +47,15 @@ type Session struct {
 }
 
 type State struct {
-	Version       int       `json:"version"`
-	Projects      []Project `json:"projects"`
-	Sessions      []Session `json:"sessions"`
-	ActiveProject string    `json:"activeProject,omitempty"`
-	ActiveSession string    `json:"activeSession,omitempty"`
-	SidebarWidth  float32   `json:"sidebarWidth"`
-	CenterPercent float32   `json:"centerPercent"`
-	FontSize      float32   `json:"fontSize"`
+	Worktrees     []Worktree `json:"worktrees,omitempty"`
+	Version       int        `json:"version"`
+	Projects      []Project  `json:"projects"`
+	Sessions      []Session  `json:"sessions"`
+	ActiveProject string     `json:"activeProject,omitempty"`
+	ActiveSession string     `json:"activeSession,omitempty"`
+	SidebarWidth  float32    `json:"sidebarWidth"`
+	CenterPercent float32    `json:"centerPercent"`
+	FontSize      float32    `json:"fontSize"`
 	// Theme is "dark", "light", or "" to follow the system.
 	Theme string `json:"theme,omitempty"`
 	// Shell is the program new terminals run; empty is the system's shell.

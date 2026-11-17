@@ -257,7 +257,7 @@ func (a *App) saveDocument(d *document, force bool) { a.writeDocument(d, force, 
 // writeDocument saves d, over what changed on disk with force. Auto save
 // does not ask over a change on disk: the edits wait, marked.
 func (a *App) writeDocument(d *document, force, auto bool) {
-	if d == nil || d.saving || d.state.ReadOnly {
+	if d == nil || d.saving || d.state.ReadOnly || a.worktrees.Busy {
 		return
 	}
 	d.saving = true
@@ -442,7 +442,7 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 // shortPath is a file's path within the project, or its full path when it
 // lies outside.
 func (a *App) shortPath(path string) string {
-	if p := a.state.Project(a.state.ActiveProject); p != nil {
+	if p := a.currentProject(); p != nil {
 		for _, root := range p.Roots() {
 			if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) {
 				if root != p.Root {

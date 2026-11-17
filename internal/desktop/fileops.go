@@ -45,7 +45,7 @@ func trashName() string {
 }
 
 func (a *App) filesView(c *ui.Context) {
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil {
 		return
 	}
@@ -95,7 +95,11 @@ func (a *App) fileRow(c *ui.Context, p workspace.Project, n treeNode) {
 			ui.Box(c).Width(11)
 			fileGlyph(c, n.Name, 15)
 		}
-		name := ui.Text(c, n.Name).SingleLine().Grow(1).FontSize(12)
+		label := n.Name
+		if n.Path == "" && n.Root == p.Root && p.Worktree != "" {
+			label = p.Name
+		}
+		name := ui.Text(c, label).SingleLine().Grow(1).FontSize(12)
 		if n.Path == "" {
 			name.FontWeight(600)
 			tag := T("Extra")
@@ -193,7 +197,7 @@ func (a *App) chosenFile() (treeNode, bool) {
 // newHere makes a file or folder where the person is in the tree: in the
 // folder chosen, beside the file chosen, else in the main folder.
 func (a *App) newHere(folder bool) {
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil {
 		return
 	}
@@ -233,8 +237,8 @@ func (a *App) renameEntry(n treeNode) {
 // UI thread, and then shows it in the tree; a file made opens.
 func (a *App) submitFileForm() {
 	f := a.fileForm
-	p := a.state.Project(a.state.ActiveProject)
-	if p == nil || f.Busy {
+	p := a.currentProject()
+	if p == nil || f.Busy || a.worktrees.Busy {
 		return
 	}
 	project := *p
@@ -310,7 +314,7 @@ func (a *App) revealEntry(root, rel string) {
 // trashEntry moves a file or folder to the trash once the person agrees;
 // the files open from it close.
 func (a *App) trashEntry(n treeNode) {
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil || n.Path == "" {
 		return
 	}
@@ -380,7 +384,7 @@ func (a *App) closeDocsUnder(path string) bool {
 
 // terminalIn opens a terminal of the project in front in dir.
 func (a *App) terminalIn(dir string) {
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil {
 		return
 	}

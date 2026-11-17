@@ -38,6 +38,7 @@ type preview struct {
 	Doc       *document
 	Changes   *editor.DiffState
 	ProjectID string
+	Worktree  string
 }
 type liveSession struct {
 	Term       *terminal.Terminal
@@ -90,6 +91,14 @@ type historyWrite struct {
 }
 
 type App struct {
+	worktrees         worktreeForm
+	worktreeProject   *workspace.Project
+	worktreeLabel     string
+	worktreeDiscovery map[string]string
+	worktreeContexts  map[checkoutKey]string
+	coreStarting      int
+	coreRetiring      map[string]bool
+
 	state          workspace.State
 	store          *workspace.Store
 	win            *mygo.Window
@@ -174,6 +183,8 @@ type App struct {
 	overview    bool
 	agentFilter int
 	watch       *fsnotify.Watcher
+	watchCancel context.CancelFunc
+	watchReady  bool
 	gitCancel   context.CancelFunc
 	lastRefresh time.Time
 	git         gitrepo.Status
@@ -515,6 +526,7 @@ func (a *App) save() {
 	a.syncLabels()
 	s := a.state
 	s.Projects = slices.Clone(s.Projects)
+	s.Worktrees = slices.Clone(s.Worktrees)
 	s.Sessions = slices.Clone(s.Sessions)
 	s.Removed = maps.Clone(s.Removed)
 	s.AgentCommands = maps.Clone(s.AgentCommands)
@@ -576,19 +588,25 @@ func (a *App) selectProject(id string) {
 		return
 	}
 	a.state.ActiveProject = id
+	a.setWorktreeProject()
+	a.discoverWorktrees(*p)
+	p = a.currentProject()
 	if !a.open[id] {
 		a.unfold(id)
 	}
-	if s := a.terminalInfo(a.state.ActiveSession); s == nil || s.ProjectID != id {
+	if s := a.terminalInfo(a.state.ActiveSession); s == nil || s.ProjectID != id || !a.inCurrentWorktree(*s) {
 		a.state.ActiveSession = ""
 		for _, t := range a.terminals {
-			if t.ProjectID == id {
+			if t.ProjectID == id && a.inCurrentWorktree(t) {
 				a.state.ActiveSession = t.ID
 				break
 			}
 		}
-		if sessions := a.state.ProjectSessions(id); a.state.ActiveSession == "" && len(sessions) > 0 {
-			a.state.ActiveSession = sessions[0].ID
+		for _, s := range a.state.ProjectSessions(id) {
+			if a.state.ActiveSession == "" && a.inCurrentWorktree(s) {
+				a.state.ActiveSession = s.ID
+				break
+			}
 		}
 	}
 	a.root = p.Root
@@ -616,7 +634,7 @@ func (a *App) refreshCatalog() {
 }
 
 func (a *App) refresh() {
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil {
 		return
 	}
@@ -648,7 +666,7 @@ func (a *App) loadGit() {
 	a.gitRequest++
 	asked, req := a.root, a.gitRequest
 	var roots []string
-	if p := a.state.Project(a.state.ActiveProject); p != nil {
+	if p := a.currentProject(); p != nil {
 		roots = p.Roots()
 	}
 	if a.gitCancel != nil {
@@ -740,7 +758,7 @@ func (a *App) loadDir(project workspace.Project, root, path string) {
 }
 func (a *App) rebuildTree() {
 	a.fileRows = nil
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil {
 		return
 	}
@@ -766,7 +784,7 @@ func (a *App) toggleDir(n treeNode) {
 	a.rebuildTree()
 	if a.expanded[k] {
 		if _, ok := a.files[k]; !ok {
-			if p := a.state.Project(a.state.ActiveProject); p != nil {
+			if p := a.currentProject(); p != nil {
 				a.loadDir(*p, n.Root, n.Path)
 			}
 		}
@@ -774,14 +792,19 @@ func (a *App) toggleDir(n treeNode) {
 }
 
 func (a *App) openFile(root, path string) {
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil {
 		return
 	}
 	project := *p
+	a.previewRequest++
+	req := a.previewRequest
 	go func() {
 		full, err := workspace.Resolve(project, root, path)
 		a.post(func() {
+			if req != a.previewRequest {
+				return
+			}
 			if err != nil {
 				a.notify(err.Error())
 				return
@@ -837,6 +860,9 @@ func (a *App) saveProject() {
 				}
 			}
 			if old := a.state.Project(p.ID); old != nil {
+				if workspace.SamePath(old.Root, p.Root) {
+					p.Worktree = old.Worktree
+				}
 				*old = p
 			} else {
 				a.state.Projects = append(a.state.Projects, p)

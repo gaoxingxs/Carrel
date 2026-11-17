@@ -153,6 +153,9 @@ func (a *App) sidebar(c *ui.Context) {
 			})
 		})
 		a.projectsHeading(c)
+		if a.state.ActiveProject != "" {
+			a.worktreeButton(c)
+		}
 		rows := a.sidebarRows()
 		a.sideList.Key = func(i int) any {
 			r := rows[i]
@@ -451,6 +454,10 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 			}
 		})
 		e.ContextMenu(func(m *ui.Menu) {
+			if m.Item(T("Worktrees")).Chosen() {
+				a.selectProject(p.ID)
+				a.openWorktrees()
+			}
 			if files := fileManager(); m.Item(openLabel(files)).Chosen() {
 				a.openProjectIn(p, files)
 			}

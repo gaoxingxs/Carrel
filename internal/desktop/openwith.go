@@ -250,7 +250,7 @@ func readPicture(path string) (ui.ImageSource, error) {
 
 // openIn opens the active project in o.
 func (a *App) openIn(o opener) {
-	if p := a.state.Project(a.state.ActiveProject); p != nil {
+	if p := a.currentProject(); p != nil {
 		a.openProjectIn(*p, o)
 	}
 }

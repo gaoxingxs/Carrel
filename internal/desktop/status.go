@@ -314,9 +314,7 @@ func (a *App) reveal(id string) {
 	if t == nil || a.live[id] == nil {
 		return
 	}
-	if t.ProjectID != a.state.ActiveProject {
-		a.selectProject(t.ProjectID)
-	}
+	a.followWorktree(t.ProjectID, t.Cwd)
 	if old := a.live[a.state.ActiveSession]; old != nil && !old.History && a.state.ActiveSession != id {
 		a.snapshotTerminal(a.state.ActiveSession, old)
 	}

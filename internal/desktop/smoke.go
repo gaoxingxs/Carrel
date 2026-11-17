@@ -16,12 +16,12 @@ import (
 func (a *App) startSmoke(dir string) {
 	started := time.Now()
 	_ = os.MkdirAll(dir, 0700)
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil {
 		a.notify(T("The self-test needs --project"))
 		return
 	}
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Name: "Native terminal verification", Agent: "Shell", Created: time.Now(), Updated: time.Now()}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Cwd: p.Root, Name: "Native terminal verification", Agent: "Shell", Created: time.Now(), Updated: time.Now()}
 	// Let MyGo's native terminal choose its own shell so ConPTY keeps the
 	// standard handles. The smoke command is sent after the first frame.
 	if err := a.launch(s, *p); err != nil {
@@ -74,6 +74,7 @@ func (a *App) startSmoke(dir string) {
 		runtime.ReadMemStats(&mem)
 		report := map[string]any{"ptyRoundTrip": ok, "nativeWindow": true, "visible": a.win.IsVisible(), "minimized": a.win.IsMinimized(), "webview": a.win.Page() != nil, "goHeapBytes": mem.HeapAlloc, "goroutines": runtime.NumGoroutine(), "terminalText": t.Text()}
 		// Go's share of the working set, apart from the native window, GPU and fonts.
+		report["checkout"] = s.Cwd
 		report["goSysBytes"], report["goHeapIdleUnreleasedBytes"], report["goStackBytes"], report["numGC"] = mem.Sys, mem.HeapIdle-mem.HeapReleased, mem.StackSys, mem.NumGC
 		report["ptyReadyMilliseconds"] = readyMilliseconds
 		report["attentionBadge"] = attention

@@ -1,11 +1,14 @@
 package desktop
 
 import (
+	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
 	"github.com/fsnotify/fsnotify"
 )
@@ -13,6 +16,10 @@ import (
 // Watch roots, expanded folders and Git metadata, without recursive scanning
 // or idle polling of dependency trees.
 func (a *App) resetWatch(p workspace.Project) {
+	a.watchReady = false
+	if a.watchCancel != nil {
+		a.watchCancel()
+	}
 	if a.watch != nil {
 		_ = a.watch.Close()
 		a.watch = nil
@@ -23,23 +30,54 @@ func (a *App) resetWatch(p workspace.Project) {
 		return
 	}
 	a.watch = w
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.watchCancel = cancel
 	go func() {
-		for _, root := range p.Roots() {
-			_ = w.Add(root)
-			gitDir := filepath.Join(root, ".git")
-			if info, err := os.Stat(gitDir); err == nil && !info.IsDir() {
-				if b, err := os.ReadFile(gitDir); err == nil && strings.HasPrefix(string(b), "gitdir: ") {
-					gitDir = strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir: "))
-					if !filepath.IsAbs(gitDir) {
-						gitDir = filepath.Join(root, gitDir)
-					}
-				}
+		seen := map[string]bool{}
+		add := func(path string) {
+			if !seen[path] {
+				seen[path] = true
+				_ = w.Add(path)
 			}
-			_ = w.Add(gitDir)
-			_ = w.Add(filepath.Join(gitDir, "refs", "heads"))
+		}
+		// Only Git ref directories are recursive, never source/dependency
+		// trees. Bound subscriptions even in a repository with many refs.
+		var refs []string
+		refDirs := 0
+		addRefs := func(root string) {
+			_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+				if ctx.Err() != nil || refDirs >= 256 {
+					return fs.SkipAll
+				}
+				if err == nil && d.IsDir() && !seen[path] {
+					add(path)
+					refDirs++
+				}
+				return nil
+			})
+		}
+		for _, root := range p.Roots() {
+			if ctx.Err() != nil {
+				return
+			}
+			add(root)
+			local, common, err := gitrepo.GitDirs(ctx, root)
+			if err == nil {
+				add(local)
+				add(common)
+				ref := filepath.Join(common, "refs")
+				refs = append(refs, ref)
+				addRefs(ref)
+				add(filepath.Join(common, "worktrees"))
+			}
 		}
 		// Events settle for 450 ms, but continuous writes, such as an agent
 		// at work, still refresh at least every 2 s.
+		a.post(func() {
+			if a.watch == w {
+				a.watchReady = true
+			}
+		})
 		const settle, maxWait = 450 * time.Millisecond, 2 * time.Second
 		var timer *time.Timer
 		var tick <-chan time.Time
@@ -57,6 +95,15 @@ func (a *App) resetWatch(p workspace.Project) {
 				}
 				if event.Op == fsnotify.Chmod || strings.HasSuffix(event.Name, ".lock") {
 					continue
+				}
+				if event.Op&fsnotify.Create != 0 {
+					for _, ref := range refs {
+						if workspace.Within(ref, event.Name) {
+							if st, err := os.Stat(event.Name); err == nil && st.IsDir() {
+								addRefs(event.Name)
+							}
+						}
+					}
 				}
 				if tick == nil {
 					first = time.Now()
@@ -85,7 +132,7 @@ func (a *App) resetWatch(p workspace.Project) {
 						a.notify(T("Some file changes were missed; refresh"))
 					}
 				})
-			case <-a.ctx.Done():
+			case <-ctx.Done():
 				return
 			}
 		}

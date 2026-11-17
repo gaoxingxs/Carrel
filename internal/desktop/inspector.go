@@ -22,7 +22,7 @@ var panelIcons = []struct{ id, name, icon string }{{panelFiles, "Files", "files"
 
 func (a *App) inspector(c *ui.Context) {
 	card(ui.Column(c.Key("inspector")).Fill().MinWidth(0), bgSide).Children(func() {
-		p := a.state.Project(a.state.ActiveProject)
+		p := a.currentProject()
 		ui.Row(c).Height(36).Shrink(0).Padding(0, 2, 0, 4).Gap(2).Children(func() {
 			for _, panel := range panelIcons {
 				id, name := panel.id, T(panel.name)

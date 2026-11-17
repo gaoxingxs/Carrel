@@ -16,6 +16,8 @@ Windows 直接打开 `dist/windows-amd64/Carrel.exe`。请保留同目录的 `gh
 
 在终端里直接运行 `claude`、`codex` 等 CLI 也会被识别，并加入项目的会话列表。
 
+项目下的分支选择器（Ctrl+Shift+N）可创建、选择和移除 worktree。文件、Git、新终端和外部编辑器跟随所选目录；已有终端继续在原目录运行，点击会话会回到它原来的 worktree。支持新建分支、已有分支及发现外部 worktree。移除仅适用于 Carrel 创建的干净目录，需要确认并保留分支和历史；终端未停止、文件未保存、有未跟踪或被忽略文件时会阻止移除。详见 [交互调研、资源开销和验证](docs/worktrees.md)。
+
 本机安装了 [herdr-core](https://github.com/herdrdev/herdr-core)（`hc` 在 PATH 中）时，终端运行在 herdr-core 里：关闭窗口只是分离，程序继续运行，再次打开会恢复标签页和画面；关闭标签页或停止会话才会结束程序。未安装时使用本机 ConPTY，关闭窗口即结束终端。设置中显示当前的终端后端。
 
 启动参数每行一个参数，含空格的路径作为整行填写，不加外层引号。可以输入 CLI 的 `resume` 子命令及会话 ID，打开已有的 Agent 对话。
@@ -30,6 +32,7 @@ Windows 直接打开 `dist/windows-amd64/Carrel.exe`。请保留同目录的 `gh
 | --- | --- | --- |
 | Ctrl+Shift+P | ⌘K | 命令面板：命令、会话、标签和项目 |
 | Ctrl+Shift+T | ⌘T | 新建终端 |
+| Ctrl+Shift+N | ⌘N | 工作树 |
 | Ctrl+Shift+O | ⌘O | 添加项目 |
 | Ctrl+Shift+W | ⌘W | 关闭终端 |
 | Ctrl+Tab / Ctrl+Shift+Tab | 同左 | 切换标签 |

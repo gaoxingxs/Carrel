@@ -115,6 +115,7 @@ func (a *App) dialogs(c *ui.Context) {
 	a.popupView(c)
 	a.fileDialog(c)
 	a.settingsDialog(c)
+	a.worktreeDialog(c)
 	a.toolDialog(c)
 	a.paletteView(c)
 	modal(c, "confirm-dialog", &a.confirmOpen, 450, func() {

@@ -133,6 +133,14 @@ func (a *App) dropVanished() bool {
 // sessions of another explicitly configured project.
 func (a *App) projectForCwd(cwd string) string {
 	best, id := -1, ""
+	for _, w := range a.state.Worktrees {
+		if a.state.Project(w.ProjectID) != nil && workspace.Within(w.Path, cwd) {
+			score := len(w.Path) * 2
+			if score > best {
+				best, id = score, w.ProjectID
+			}
+		}
+	}
 	for _, p := range a.state.Projects {
 		for _, root := range p.Roots() {
 			rel, err := filepath.Rel(root, cwd)
@@ -504,7 +512,7 @@ func (a *App) snapshotTerminal(id string, l *liveSession) {
 }
 
 func (a *App) createTerminal() {
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil {
 		a.editProject("")
 		return
@@ -529,7 +537,12 @@ func (a *App) closeTerminal(id string) {
 		delete(a.live, id)
 		// Closing the view only detaches a core terminal; closing its tab ends it.
 		if l.Conn != nil && l.Address != "" && a.core != nil {
-			go a.discard(a.core, l.Address, l.Running)
+			a.retireCore(a.core, l.Address, l.Running || l.Lost)
+		} else if l.Conn != nil && l.Address != "" {
+			if a.coreRetiring == nil {
+				a.coreRetiring = map[string]bool{}
+			}
+			a.coreRetiring[l.Address] = true
 		} else if l.Conn == nil && l.Running {
 			a.ending = slices.DeleteFunc(a.ending, func(t *terminal.Terminal) bool {
 				select {
@@ -546,7 +559,7 @@ func (a *App) closeTerminal(id string) {
 	if a.state.ActiveSession == id {
 		a.state.ActiveSession = ""
 		for _, t := range a.terminals {
-			if t.ProjectID == a.state.ActiveProject {
+			if t.ProjectID == a.state.ActiveProject && a.inCurrentWorktree(t) {
 				a.state.ActiveSession = t.ID
 				break
 			}

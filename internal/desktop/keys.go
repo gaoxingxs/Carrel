@@ -45,6 +45,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		{appMod, ui.KeyP, a.openPalette},
 		{appMod, ui.KeyK, a.openPalette},
 		{appMod, ui.KeyT, a.createTerminal},
+		{appMod, ui.KeyN, a.openWorktrees},
 		{appMod, ui.KeyO, func() { a.editProject("") }},
 		{appMod, ui.KeyW, a.closeFrontTerminal},
 		{appMod, ui.KeyB, func() { a.focusMode = !a.focusMode }},
@@ -95,7 +96,7 @@ func (a *App) allTabs() []tabRef {
 		tabs = append(tabs, tabRef{ID: id})
 	}
 	for _, p := range a.fileTabs {
-		if p.ProjectID == a.state.ActiveProject {
+		if p.ProjectID == a.state.ActiveProject && p.Worktree == a.selectedWorktree() {
 			tabs = append(tabs, tabRef{File: p})
 		}
 	}
@@ -113,7 +114,7 @@ func (a *App) selectRef(t tabRef) {
 func (a *App) projectTabs() []string {
 	var ids []string
 	for _, t := range a.terminals {
-		if t.ProjectID == a.state.ActiveProject {
+		if t.ProjectID == a.state.ActiveProject && a.inCurrentWorktree(t) {
 			ids = append(ids, t.ID)
 		}
 	}

@@ -41,7 +41,11 @@ func Run(ctx context.Context, root string, args ...string) (string, error) {
 }
 
 func runEnv(ctx context.Context, root string, env []string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	return runTimed(ctx, 12*time.Second, root, env, args...)
+}
+
+func runTimed(ctx context.Context, timeout time.Duration, root string, env []string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	base := []string{"--no-optional-locks", "-c", "core.quotepath=false", "-c", "color.ui=false", "-C", root}
 	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
@@ -51,7 +55,8 @@ func runEnv(ctx context.Context, root string, env []string, args ...string) (str
 	hideWindow(cmd)
 	var out limitedBuffer
 	out.max = 4 << 20
-	var stderr bytes.Buffer
+	var stderr limitedBuffer
+	stderr.max = 4 << 20
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {

@@ -37,6 +37,9 @@ Memory, 2026-11-11, Intel integrated graphics: working set 96 MB with one termin
 
 ## 2. Agent workflow
 
+- [x] Native worktree selector: create new/existing branch, discover external checkouts, persist selection, route files/Git/terminal environments, follow session checkout, and explicitly remove clean managed checkouts while preserving branch/history. No per-worktree daemon or dependency scan. See [design and validation](docs/worktrees.md).
+- [ ] CoW/reflink checkout acceleration, dependency setup and sharing (platform-specific evaluation required)
+
 OSC 7501 reaches herdr-core through Windows ConPTY, and the core answers the capability query, so Claude Code reports its states there. A local terminal cannot answer that query (MyGo exposes no OSC 7501), so local agents show only bells and desktop notifications.
 
 - [x] Agent status: working, blocked, done (OSC 7501 via herdr-core; OSC 9/777 and bell locally)

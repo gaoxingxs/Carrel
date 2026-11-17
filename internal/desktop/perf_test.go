@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,6 +16,14 @@ import (
 // a dozen projects with 40 sessions each, some folded, and agents at work
 // in eight terminals, two of them waiting and one finished.
 func BenchmarkWorkspaceFrame(b *testing.B) {
+	benchmarkWorkspaceFrame(b, 0)
+}
+
+func BenchmarkWorkspaceFrame100Worktrees(b *testing.B) {
+	benchmarkWorkspaceFrame(b, 100)
+}
+
+func benchmarkWorkspaceFrame(b *testing.B, worktrees int) {
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		b.Skip("requires native terminal library")
 	}
@@ -24,6 +33,9 @@ func BenchmarkWorkspaceFrame(b *testing.B) {
 		projects = append(projects, workspace.Project{ID: workspace.ID(), Name: fmt.Sprintf("project-%d", i), Root: b.TempDir()})
 	}
 	a.state.Projects = projects
+	for i := range worktrees {
+		a.state.Worktrees = append(a.state.Worktrees, workspace.Worktree{ProjectID: projects[0].ID, Path: filepath.Join(projects[0].Root, fmt.Sprintf("checkout-%d", i)), Branch: fmt.Sprintf("feature/%d", i)})
+	}
 	for i, p := range projects {
 		for j := range 40 {
 			a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code",

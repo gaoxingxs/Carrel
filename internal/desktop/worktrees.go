@@ -1,0 +1,450 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"carrel/internal/gitrepo"
+	"carrel/internal/workspace"
+	"github.com/egoist/mygo/ui"
+)
+
+type worktreeForm struct {
+	Open, Loading, Busy                          bool
+	ProjectID, Root, Common, Branch, Base, Error string
+	Mode                                         int
+	Trees                                        []gitrepo.Worktree
+	Request                                      uint64
+}
+
+type checkoutKey struct{ project, cwd string }
+
+// currentProject is the selected checkout's view of the project. It is
+// cached on selection, so drawing frames neither stats paths nor remaps them.
+func (a *App) currentProject() *workspace.Project {
+	if a.worktreeProject != nil && a.worktreeProject.ID == a.state.ActiveProject {
+		return a.worktreeProject
+	}
+	return a.state.Project(a.state.ActiveProject)
+}
+
+func (a *App) setWorktreeProject() {
+	a.worktreeProject = nil
+	a.worktreeLabel = ""
+	if p := a.state.Project(a.state.ActiveProject); p != nil && p.Worktree != "" {
+		fallback := workspace.Worktree{ProjectID: p.ID, Path: p.Worktree, Source: p.Root}
+		if w := a.state.Worktree(p.ID, p.Worktree); w != nil {
+			a.worktreeLabel = w.Branch
+			copy := workspace.InWorktree(*p, *w)
+			a.worktreeProject = &copy
+		} else {
+			// A stale state must never silently send new work to main.
+			copy := workspace.InWorktree(*p, fallback)
+			a.worktreeProject = &copy
+		}
+		if a.worktreeLabel == "" {
+			a.worktreeLabel = filepath.Base(p.Worktree)
+		}
+	}
+}
+
+func (a *App) openWorktrees() {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil || a.worktrees.Busy {
+		return
+	}
+	base := "HEAD"
+	if w := a.state.Worktree(p.ID, p.Worktree); w != nil && w.Branch != "" {
+		base = w.Branch
+	}
+	a.worktrees = worktreeForm{Open: true, ProjectID: p.ID, Root: p.Root, Base: base, Request: a.worktrees.Request + 1}
+	a.readWorktrees()
+}
+
+func (a *App) readWorktrees() {
+	f := &a.worktrees
+	if f.Loading || f.Busy {
+		return
+	}
+	f.Loading, f.Error = true, ""
+	f.Request++
+	req, root, project := f.Request, f.Root, f.ProjectID
+	go func() {
+		trees, err := gitrepo.Worktrees(a.ctx, root)
+		_, common, dirErr := gitrepo.GitDirs(a.ctx, root)
+		if err == nil {
+			err = dirErr
+		}
+		a.post(func() {
+			if req != a.worktrees.Request || project != a.worktrees.ProjectID {
+				return
+			}
+			a.worktrees.Loading = false
+			if err != nil {
+				a.worktrees.Error = err.Error()
+				return
+			}
+			a.worktrees.Trees, a.worktrees.Common = trees, common
+			a.rememberWorktrees(project, root, common, trees)
+		})
+	}()
+}
+
+func (a *App) rememberWorktrees(project, source, common string, trees []gitrepo.Worktree) {
+	p := a.state.Project(project)
+	if p == nil || !workspace.SamePath(p.Root, source) {
+		return
+	}
+	changed := false
+	for _, tree := range trees {
+		if tree.Bare || workspace.SamePath(tree.Path, p.Root) {
+			continue
+		}
+		if w := a.state.Worktree(project, tree.Path); w != nil {
+			if w.Branch != tree.Branch {
+				w.Branch = tree.Branch
+				changed = true
+			}
+		} else {
+			a.state.Worktrees = append(a.state.Worktrees, workspace.Worktree{ProjectID: project, Path: tree.Path, Source: source, Common: common, Branch: tree.Branch})
+			changed = true
+		}
+	}
+	if changed {
+		a.worktreeContexts = nil
+		a.setWorktreeProject()
+		a.mergeCatalog()
+		if s := a.terminalInfo(a.state.ActiveSession); s != nil && s.ProjectID == project {
+			a.followWorktree(project, s.Cwd)
+		}
+		a.save()
+	}
+}
+
+func (a *App) chooseWorktree(project, path string) {
+	p := a.state.Project(project)
+	if p == nil || a.worktrees.Busy {
+		return
+	}
+	if workspace.SamePath(p.Root, path) {
+		path = ""
+	}
+	if path != "" && a.state.Worktree(project, path) == nil {
+		return
+	}
+	p.Worktree = path
+	a.state.ActiveSession = ""
+	a.splitID = ""
+	a.selectProject(project)
+}
+
+// followWorktree changes the file/Git context when a session is selected,
+// keeping its original checkout even after another workspace was selected.
+func (a *App) followWorktree(project, cwd string) {
+	p := a.state.Project(project)
+	if p == nil {
+		return
+	}
+	path := a.state.WorktreeFor(project, cwd)
+	if path == p.Worktree && project == a.state.ActiveProject {
+		return
+	}
+	p.Worktree = path
+	a.selectProject(project)
+}
+
+func worktreeParent(root string) string {
+	return filepath.Join(filepath.Dir(root), ".carrel-worktrees", storeKey(root))
+}
+
+func (a *App) createWorktree() {
+	f := a.worktrees
+	if f.Busy || f.Loading || f.Common == "" {
+		return
+	}
+	a.worktrees.Busy, a.worktrees.Error = true, ""
+	path := filepath.Join(worktreeParent(f.Root), workspace.ID())
+	go func() {
+		// Creating from a subfolder would silently change what "Main" means.
+		top, err := gitrepo.Run(a.ctx, f.Root, "rev-parse", "--show-toplevel")
+		if err == nil && !workspace.SamePath(strings.TrimSpace(top), f.Root) {
+			err = errors.New(T("Choose the repository root as the project's main folder"))
+		}
+		var base string
+		if err == nil {
+			base, err = gitrepo.AddWorktree(a.ctx, f.Root, path, f.Branch, f.Base, f.Mode == 1)
+		}
+		a.post(func() {
+			a.worktrees.Busy = false
+			if err != nil {
+				a.worktrees.Error = err.Error()
+				return
+			}
+			if p := a.state.Project(f.ProjectID); p == nil || !workspace.SamePath(p.Root, f.Root) {
+				a.notify(T("Worktree created; its files are kept"))
+				return
+			}
+			record := workspace.Worktree{ProjectID: f.ProjectID, Path: path, Source: f.Root, Common: f.Common, Branch: strings.TrimSpace(f.Branch), Base: base, Managed: true}
+			if w := a.state.Worktree(f.ProjectID, path); w != nil {
+				*w = record
+			} else {
+				a.state.Worktrees = append(a.state.Worktrees, record)
+			}
+			a.worktreeContexts = nil
+			if a.worktrees.Open && a.state.ActiveProject == f.ProjectID {
+				a.worktrees.Open = false
+				a.chooseWorktree(f.ProjectID, path)
+			} else {
+				a.notify(T("Worktree created; select it from Worktrees"))
+			}
+			a.mergeCatalog()
+			a.save()
+		})
+	}()
+}
+
+func (a *App) worktreeInUse(path string) bool {
+	if a.coreRunning && a.core == nil {
+		return true
+	}
+	if a.fileForm.Busy {
+		return true
+	}
+	if a.coreStarting > 0 || len(a.coreRetiring) > 0 {
+		return true
+	}
+	for _, t := range a.terminals {
+		if l := a.live[t.ID]; l != nil && (l.Running || l.Lost) && (workspace.Within(path, t.Cwd) || workspace.Within(path, l.ShellCwd) || workspace.Within(path, l.Detected.Cwd)) {
+			return true
+		}
+	}
+	for _, d := range a.docs {
+		if workspace.Within(path, d.Path) && (d.dirty() || d.saving) {
+			return true
+		}
+	}
+	// A closed local terminal may still be shutting its child down.
+	for _, t := range a.ending {
+		select {
+		case <-t.Done():
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) askRemoveWorktree(path string) {
+	f := a.worktrees
+	w := a.state.Worktree(f.ProjectID, path)
+	if w == nil || !w.Managed || f.Busy {
+		return
+	}
+	if a.worktreeInUse(path) {
+		a.worktrees.Error = T("Stop this worktree's terminals and save its edits first")
+		return
+	}
+	copy := *w
+	a.ask(T("Remove this worktree folder? The branch and conversation history stay."), func() { a.removeWorktree(copy) })
+}
+
+func (a *App) removeWorktree(w workspace.Worktree) {
+	if a.worktrees.Busy || a.worktreeInUse(w.Path) {
+		a.worktrees.Error = T("Stop this worktree's terminals and save its edits first")
+		return
+	}
+	a.worktrees.Busy, a.worktrees.Error = true, ""
+	go func() {
+		// Only paths allocated by Carrel may be removed here. A replaced
+		// parent junction or symlink must not turn this into another path.
+		parent := worktreeParent(w.Source)
+		actual, err := filepath.EvalSymlinks(parent)
+		if err == nil && (!workspace.SamePath(actual, parent) || !workspace.SamePath(filepath.Dir(w.Path), parent) || !terminalID.MatchString(filepath.Base(w.Path))) {
+			err = errors.New(T("The worktree path changed; refresh worktrees"))
+		}
+		if err == nil {
+			err = gitrepo.RemoveWorktree(a.ctx, w.Source, w.Path, w.Common)
+		}
+		a.post(func() {
+			a.worktrees.Busy = false
+			if err != nil {
+				a.worktrees.Error = err.Error()
+				return
+			}
+			// Keep the record for historical sessions. A missing worktree
+			// must fail explicitly on resume, never launch in the main tree.
+			if record := a.state.Worktree(w.ProjectID, w.Path); record != nil {
+				record.Managed = false
+			}
+			if p := a.state.Project(w.ProjectID); p != nil && workspace.SamePath(p.Worktree, w.Path) {
+				a.chooseWorktree(w.ProjectID, "")
+			}
+			a.fileTabs = slices.DeleteFunc(a.fileTabs, func(p *preview) bool { return p.Doc != nil && workspace.Within(w.Path, p.Doc.Path) })
+			for path := range a.docs {
+				if workspace.Within(w.Path, path) {
+					delete(a.docs, path)
+				}
+			}
+			if a.popup != nil && a.popup.Doc != nil && workspace.Within(w.Path, a.popup.Doc.Path) {
+				a.popup, a.popupOpen = nil, false
+			}
+			a.save()
+			a.readWorktrees()
+		})
+	}()
+}
+
+func (a *App) worktreeButton(c *ui.Context) {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil {
+		return
+	}
+	name := T("Main checkout")
+	if p.Worktree != "" {
+		name = a.worktreeLabel
+	}
+	ui.ButtonBase(c.Key("worktrees")).Label(T("Worktrees")).Tooltip(T("Worktrees") + " · " + shortcut("N")).Height(27).PaddingX(8).Gap(6).Radius(6).TextColor(muted).Children(func() {
+		icon(c, "branch").Size(14, 14)
+		ui.Text(c, name).SingleLine().FontSize(11).MaxWidth(160)
+		icon(c, "chevron").Size(10, 10).Rotate(90)
+	}).OnClick(a.openWorktrees)
+}
+
+func (a *App) worktreeDialog(c *ui.Context) {
+	f := &a.worktrees
+	// Keep mutations modal even if Escape or a backdrop click requests close.
+	if f.Busy {
+		f.Open = true
+	}
+	modal(c, "worktree-dialog", &f.Open, 620, func() {
+		dialogTitle(c, T("Worktrees"))
+		if f.Loading {
+			ui.Text(c, T("Reading worktrees…")).FontSize(12).TextColor(muted)
+		}
+		ui.Scroll(c.Key("worktree-list")).MaxHeight(230).Children(func() {
+			ui.Column(c).Gap(3).Children(func() {
+				for _, w := range f.Trees {
+					if w.Bare {
+						continue
+					}
+					name := w.Branch
+					if name == "" {
+						name = T("Detached HEAD")
+					}
+					if workspace.SamePath(w.Path, f.Root) {
+						name = T("Main checkout") + " · " + name
+					}
+					ui.Row(c.Key(w.Path)).Gap(8).Children(func() {
+						b := button(c, "select", name).Grow(1).Tooltip(w.Path).Disabled(f.Busy || w.Prunable)
+						if p := a.currentProject(); p != nil && workspace.SamePath(p.Root, w.Path) {
+							b.Border(1, accent)
+						}
+						b.OnClick(func() { a.chooseWorktree(f.ProjectID, w.Path); f.Open = false })
+						if w.Locked {
+							ui.Text(c, T("Locked")).FontSize(11).TextColor(muted)
+						}
+						if w.Prunable {
+							ui.Text(c, T("Missing")).FontSize(11).TextColor(yellow)
+						}
+						if record := a.state.Worktree(f.ProjectID, w.Path); record != nil && record.Managed {
+							iconButton(c, "remove", "close", Tf("Remove worktree %s", name)).Disabled(f.Busy || w.Locked || w.Prunable).OnClick(func() { a.askRemoveWorktree(w.Path) })
+						}
+					})
+				}
+			})
+		})
+		ui.Segmented(c.Key("worktree-mode"), &f.Mode, T("New branch"), T("Existing branch")).Disabled(f.Busy)
+		field(c, T("Branch"), func() {
+			ui.TextInput(c.Key("worktree-branch"), &f.Branch).Label(T("Worktree branch")).Height(34).Disabled(f.Busy)
+		})
+		if f.Mode == 0 {
+			field(c, T("Start from"), func() {
+				ui.TextInput(c.Key("worktree-base"), &f.Base).Label(T("Start from")).Height(34).Disabled(f.Busy)
+			})
+		}
+		if p := a.state.Project(f.ProjectID); p != nil && len(p.Extra) > 0 {
+			ui.Text(c, T("Extra folders outside this repository stay shared.")).FontSize(11).TextColor(muted)
+		}
+		if f.Error != "" {
+			ui.Text(c, f.Error).FontSize(12).TextColor(red).Selectable()
+		}
+		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+			button(c, "refresh-worktrees", T("Refresh")).Disabled(f.Loading || f.Busy).OnClick(a.readWorktrees)
+			button(c, "close-worktrees", T("Close")).Disabled(f.Busy).OnClick(func() { f.Open = false })
+			name := T("Create worktree")
+			if f.Busy {
+				name = T("Working…")
+			}
+			ui.PrimaryButton(c.Key("create-worktree"), name).Height(32).Disabled(f.Busy || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.createWorktree)
+		})
+	})
+	if f.Busy {
+		f.Open = true
+	}
+}
+
+// Worktrees are discovered once per project root, not per redraw or
+// file-watch event. This also recovers checkouts created before a crash.
+func (a *App) discoverWorktrees(p workspace.Project) {
+	if a.worktreeDiscovery == nil {
+		a.worktreeDiscovery = map[string]string{}
+	}
+	if a.worktreeDiscovery[p.ID] == p.Root {
+		return
+	}
+	a.worktreeDiscovery[p.ID] = p.Root
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 12*time.Second)
+		defer cancel()
+		trees, err := gitrepo.Worktrees(ctx, p.Root)
+		if err != nil {
+			return
+		}
+		_, common, err := gitrepo.GitDirs(ctx, p.Root)
+		if err == nil {
+			a.post(func() { a.rememberWorktrees(p.ID, p.Root, common, trees) })
+		}
+	}()
+}
+
+// checkoutProject prepares the environment of a resumed terminal.
+func (a *App) checkoutProject(p workspace.Project, cwd string) workspace.Project {
+	if path := a.state.WorktreeFor(p.ID, cwd); path != "" {
+		if w := a.state.Worktree(p.ID, path); w != nil {
+			return workspace.InWorktree(p, *w)
+		}
+	}
+	return p
+}
+
+func (a *App) worktreeLaunchBlocked() bool {
+	return a.worktrees.Busy
+}
+
+func (a *App) inCurrentWorktree(s workspace.Session) bool {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil || p.ID != s.ProjectID {
+		return false
+	}
+	key := checkoutKey{s.ProjectID, s.Cwd}
+	path, ok := a.worktreeContexts[key]
+	if !ok {
+		path = a.state.WorktreeFor(s.ProjectID, s.Cwd)
+		if a.worktreeContexts == nil {
+			a.worktreeContexts = map[checkoutKey]string{}
+		}
+		a.worktreeContexts[key] = path
+	}
+	return path == p.Worktree
+}
+
+func (a *App) selectedWorktree() string {
+	if p := a.state.Project(a.state.ActiveProject); p != nil {
+		return p.Worktree
+	}
+	return ""
+}

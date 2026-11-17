@@ -19,7 +19,7 @@ func (a *App) tabs(c *ui.Context) {
 		beside = ""
 	}
 	for _, t := range a.terminals {
-		if t.ProjectID != a.state.ActiveProject {
+		if t.ProjectID != a.state.ActiveProject || !a.inCurrentWorktree(t) {
 			continue
 		}
 		index++
@@ -79,7 +79,7 @@ func (a *App) tabs(c *ui.Context) {
 		})
 	}
 	for _, p := range a.fileTabs {
-		if p.ProjectID != a.state.ActiveProject {
+		if p.ProjectID != a.state.ActiveProject || p.Worktree != a.selectedWorktree() {
 			continue
 		}
 		front := a.preview == p
@@ -130,15 +130,16 @@ func tabMarks(c *ui.Context, front, beside bool) {
 // showDocument puts a file in front: in the popup, or in its tab, which
 // opening it again brings back.
 func (a *App) showDocument(p *preview) {
+	p.ProjectID = a.state.ActiveProject
+	p.Worktree = a.selectedWorktree()
 	if a.state.FilePopup {
 		a.popup, a.popupOpen = p, true
 		return
 	}
-	p.ProjectID = a.state.ActiveProject
 	a.preview = p
 	for i, t := range a.fileTabs {
 		same := t.Doc == p.Doc || t.Doc.rev != "" && t.Doc.rev == p.Doc.rev && t.Doc.Path == p.Doc.Path
-		if t.ProjectID == p.ProjectID && same && t.Title == p.Title {
+		if t.ProjectID == p.ProjectID && t.Worktree == p.Worktree && same && t.Title == p.Title {
 			a.fileTabs[i] = p
 			return
 		}
@@ -192,7 +193,7 @@ func (a *App) dropFileTab(p *preview) {
 	a.preview = nil
 	a.previewRequest++
 	for j := min(i, len(a.fileTabs)) - 1; j >= 0; j-- {
-		if a.fileTabs[j].ProjectID == p.ProjectID {
+		if a.fileTabs[j].ProjectID == p.ProjectID && a.fileTabs[j].Worktree == p.Worktree {
 			a.preview = a.fileTabs[j]
 			return
 		}

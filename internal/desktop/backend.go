@@ -291,7 +291,13 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 	a.coreVersion = c.Hello.Version
 	slices.SortFunc(terms, func(x, y hc.Terminal) int { return int(x.CreatedMs - y.CreatedMs) })
 	seen := map[string]bool{}
+	for address := range a.coreRetiring {
+		a.retireCore(c, address, true)
+	}
 	for _, t := range terms {
+		if a.coreRetiring[t.Address] {
+			continue
+		}
 		id := t.Labels[labelID]
 		if !terminalID.MatchString(id) {
 			continue
@@ -340,7 +346,7 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 			live.reported = t.Status.State != ""
 		}
 		a.terminals = append(a.terminals, s)
-		if p.ID == a.state.ActiveProject && (a.state.ActiveSession == "" || a.state.ActiveSession == live.SessionID) {
+		if p.ID == a.state.ActiveProject && a.inCurrentWorktree(s) && (a.state.ActiveSession == "" || a.state.ActiveSession == live.SessionID) {
 			a.state.ActiveSession = id
 			a.releaseHistories()
 		}
@@ -430,7 +436,9 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 		opts.Env["HC_SESSION"] = hc.Session
 	}
 	c := a.core
+	a.coreStarting++
 	go func() {
+		defer a.post(func() { a.coreStarting-- })
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 		defer cancel()
 		t, err := c.Run(ctx, opts)
@@ -447,7 +455,7 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 			})
 			conn.fail(err)
 			if t.Address != "" {
-				go a.discard(c, t.Address, true)
+				a.post(func() { a.retireCore(c, t.Address, true) })
 			}
 			return
 		}
@@ -455,7 +463,7 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 		a.post(func() {
 			if a.live[id] != live {
 				// Closed while it started.
-				go a.discard(c, t.Address, true)
+				a.retireCore(c, t.Address, true)
 				return
 			}
 			live.Address = t.Address
@@ -470,7 +478,7 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 }
 
 // discard ends a core terminal if asked and removes its finished record.
-func (a *App) discard(c *hc.Client, address string, kill bool) {
+func (a *App) discard(c *hc.Client, address string, kill bool) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if kill {
@@ -479,11 +487,29 @@ func (a *App) discard(c *hc.Client, address string, kill bool) {
 	for ctx.Err() == nil {
 		err := c.Remove(ctx, address)
 		var e *hc.Error
-		if err == nil || !errors.As(err, &e) || e.Data.Kind == "not_found" {
-			return
+		if err == nil || errors.As(err, &e) && e.Data.Kind == "not_found" {
+			return true
+		}
+		if !errors.As(err, &e) {
+			return false
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	return false
+}
+
+// Removal stays blocked until core confirms that a closed terminal ended.
+// A failed disconnect cannot be treated as proof that its process stopped.
+func (a *App) retireCore(c *hc.Client, address string, kill bool) {
+	if a.coreRetiring == nil {
+		a.coreRetiring = map[string]bool{}
+	}
+	a.coreRetiring[address] = true
+	go func() {
+		if a.discard(c, address, kill) {
+			a.post(func() { delete(a.coreRetiring, address) })
+		}
+	}()
 }
 
 // syncLabels records each core terminal's conversation, so a later window

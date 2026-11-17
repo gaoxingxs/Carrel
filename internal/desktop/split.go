@@ -20,7 +20,7 @@ func (a *App) besideTerminal() (string, *liveSession) {
 	}
 	i := slices.IndexFunc(a.terminals, func(t workspace.Session) bool { return t.ID == id })
 	l := a.live[id]
-	if i < 0 || l == nil || a.terminals[i].ProjectID != a.state.ActiveProject {
+	if i < 0 || l == nil || a.terminals[i].ProjectID != a.state.ActiveProject || !a.inCurrentWorktree(a.terminals[i]) {
 		return "", nil
 	}
 	return id, l
@@ -46,7 +46,7 @@ func (a *App) toggleSplit() {
 	}
 	for i := len(a.terminals) - 1; i >= 0; i-- {
 		t := a.terminals[i]
-		if t.ProjectID == a.state.ActiveProject && t.ID != a.state.ActiveSession && a.live[t.ID] != nil {
+		if t.ProjectID == a.state.ActiveProject && a.inCurrentWorktree(t) && t.ID != a.state.ActiveSession && a.live[t.ID] != nil {
 			a.openBeside(t.ID)
 			return
 		}
@@ -64,6 +64,9 @@ func (a *App) toggleSplit() {
 
 // selectTab brings a tab to front; the one beside swaps places with it.
 func (a *App) selectTab(id string) {
+	if t := a.terminalInfo(id); t != nil {
+		a.followWorktree(t.ProjectID, t.Cwd)
+	}
 	if id == a.splitID {
 		a.splitID = a.state.ActiveSession
 	}

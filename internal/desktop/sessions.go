@@ -91,7 +91,7 @@ func (a *App) createSession() {
 
 // startAgent starts an agent in a new terminal of the project in front.
 func (a *App) startAgent(agent, name, program, args string) error {
-	p := a.state.Project(a.state.ActiveProject)
+	p := a.currentProject()
 	if p == nil {
 		return nil
 	}
@@ -126,6 +126,15 @@ func (a *App) startAgent(agent, name, program, args string) error {
 }
 
 func (a *App) launch(s workspace.Session, p workspace.Project) error {
+	if a.worktreeLaunchBlocked() {
+		return errors.New(T("Wait for the worktree operation to finish"))
+	}
+	p = a.checkoutProject(p, s.Cwd)
+	if s.Cwd != "" {
+		if info, err := os.Stat(s.Cwd); err != nil || !info.IsDir() {
+			return errors.New(T("This session's folder is missing"))
+		}
+	}
 	if len(a.live) >= 16 {
 		a.releaseHistories()
 		count := 0
@@ -255,9 +264,7 @@ func (a *App) selectSession(id string) {
 	if old := a.live[a.state.ActiveSession]; old != nil && !old.History {
 		a.snapshotTerminal(a.state.ActiveSession, old)
 	}
-	if s.ProjectID != a.state.ActiveProject {
-		a.selectProject(s.ProjectID)
-	}
+	a.followWorktree(s.ProjectID, s.Cwd)
 	a.state.ActiveSession = id
 	if tid, l := a.sessionTerminal(id); l != nil && l.Running {
 		a.state.ActiveSession = tid
@@ -275,6 +282,7 @@ func (a *App) selectSession(id string) {
 // resumeCommand starts a session's agent again: in its conversation, as
 // the agent resumes one, when it has one, with the command set in Settings.
 func (a *App) resumeCommand(s workspace.Session, p workspace.Project) ([]string, error) {
+	p = a.checkoutProject(p, s.Cwd)
 	args := ""
 	d, known := findAgentDef(s.Agent)
 	switch {
@@ -299,6 +307,7 @@ func (a *App) restartSession(id string) {
 		return
 	}
 	if tid, l := a.sessionTerminal(id); l != nil && l.Running {
+		a.followWorktree(s.ProjectID, s.Cwd)
 		a.state.ActiveSession = tid
 		return
 	}
@@ -328,6 +337,7 @@ func (a *App) restartSession(id string) {
 	// running under the same name.
 	a.live[copy.ID].SessionID = id
 	a.terminals = append(a.terminals, copy)
+	a.followWorktree(copy.ProjectID, copy.Cwd)
 	a.state.ActiveSession = copy.ID
 	a.overview = false
 	a.save()
@@ -455,7 +465,7 @@ func (a *App) removeSession(id string) {
 	if a.state.ActiveSession == id {
 		a.state.ActiveSession = ""
 		for _, t := range a.terminals {
-			if t.ProjectID == a.state.ActiveProject {
+			if t.ProjectID == a.state.ActiveProject && a.inCurrentWorktree(t) {
 				a.state.ActiveSession = t.ID
 				break
 			}
