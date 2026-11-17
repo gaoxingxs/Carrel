@@ -2,8 +2,6 @@ package desktop
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,17 +44,13 @@ const coreSession = "carrel"
 var terminalID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
 func storeKey(dir string) string {
-	if abs, err := filepath.Abs(dir); err == nil {
-		dir = abs
-	}
-	if runtime.GOOS == "windows" {
-		dir = strings.ToLower(dir)
-	}
-	h := sha256.Sum256([]byte(dir))
-	return hex.EncodeToString(h[:8])
+	return workspace.StoreKey(dir)
 }
 
 func (a *App) coreLabels() map[string]string {
+	if a.state.CoreKey != "" {
+		return map[string]string{labelApp: a.state.CoreKey}
+	}
 	return map[string]string{labelApp: storeKey(a.store.Dir)}
 }
 

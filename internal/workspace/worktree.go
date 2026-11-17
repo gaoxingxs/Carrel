@@ -16,6 +16,9 @@ type Worktree struct {
 	Base      string `json:"base,omitempty"`
 	Managed   bool   `json:"managed,omitempty"`
 	Missing   bool   `json:"missing,omitempty"`
+	// ManagedParent is the canonical allocation directory at creation time.
+	// Empty identifies worktrees created in the legacy sibling directory.
+	ManagedParent string `json:"managedParent,omitempty"`
 }
 
 // Within is lexical and performs no disk I/O. Resolve still enforces the

@@ -15,6 +15,8 @@ import (
 
 type Store struct {
 	Dir string
+	// Anchor is the launcher's data location file, independent of Dir after relocation.
+	Anchor string
 	// Warning says why the saved workspace could not be used.
 	Warning string
 	mu      sync.Mutex

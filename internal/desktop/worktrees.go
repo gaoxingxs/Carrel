@@ -3,11 +3,13 @@ package desktop
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"carrel/internal/datadir"
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
@@ -173,25 +175,77 @@ func (a *App) followWorktree(project, cwd string) {
 	a.selectProject(project)
 }
 
-func worktreeParent(root string) string {
+func legacyWorktreeParent(root string) string {
 	return filepath.Join(filepath.Dir(root), ".carrel-worktrees", storeKey(root))
+}
+
+func worktreeParent(data, root string) string {
+	return filepath.Join(data, "worktrees", storeKey(root))
+}
+
+// prepareWorktreeParent runs off the UI thread. Remember the resolved parent
+// so later settings changes do not grant ownership of another directory.
+func prepareWorktreeParent(data, root string) (string, error) {
+	data, err := filepath.Abs(data)
+	if err != nil {
+		return "", err
+	}
+	data, err = filepath.EvalSymlinks(data)
+	if err != nil {
+		return "", err
+	}
+	source, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	parent := worktreeParent(data, root)
+	if workspace.Within(source, parent) {
+		return "", errors.New(T("Keep the data directory outside the repository before creating worktrees"))
+	}
+	if err = os.MkdirAll(parent, 0700); err != nil {
+		return "", err
+	}
+	actual, err := filepath.EvalSymlinks(parent)
+	if err == nil && !workspace.SamePath(actual, parent) {
+		err = errors.New(T("The worktree path changed; refresh worktrees"))
+	}
+	return actual, err
+}
+
+func checkManagedWorktree(w workspace.Worktree) error {
+	parent := w.ManagedParent
+	if parent == "" {
+		parent = legacyWorktreeParent(w.Source)
+	}
+	if !w.Managed || !filepath.IsAbs(parent) || !workspace.SamePath(filepath.Dir(w.Path), parent) || !terminalID.MatchString(filepath.Base(w.Path)) {
+		return errors.New(T("The worktree path changed; refresh worktrees"))
+	}
+	actual, err := filepath.EvalSymlinks(parent)
+	if err == nil && !workspace.SamePath(actual, parent) {
+		err = errors.New(T("The worktree path changed; refresh worktrees"))
+	}
+	return err
 }
 
 func (a *App) createWorktree() {
 	f := a.worktrees
-	if f.Busy || f.Loading || f.Common == "" {
+	if a.worktreeLaunchBlocked() || f.Loading || f.Common == "" {
 		return
 	}
 	a.worktrees.Busy, a.worktrees.Error = true, ""
 	a.worktrees.Request++
-	path := filepath.Join(worktreeParent(f.Root), workspace.ID())
+	data := a.store.Dir
 	go func() {
 		// Creating from a subfolder would silently change what "Main" means.
 		top, err := gitrepo.Run(a.ctx, f.Root, "rev-parse", "--show-toplevel")
 		if err == nil && !workspace.SamePath(strings.TrimSpace(top), f.Root) {
 			err = errors.New(T("Choose the repository root as the project's main folder"))
 		}
-		var base string
+		var base, parent, path string
+		if err == nil {
+			parent, err = prepareWorktreeParent(data, f.Root)
+			path = filepath.Join(parent, workspace.ID())
+		}
 		if err == nil {
 			base, err = gitrepo.AddWorktree(a.ctx, f.Root, path, f.Branch, f.Base, f.Mode == 1)
 		}
@@ -205,7 +259,7 @@ func (a *App) createWorktree() {
 				a.notify(T("Worktree created; its files are kept"))
 				return
 			}
-			record := workspace.Worktree{ProjectID: f.ProjectID, Path: path, Source: f.Root, Common: f.Common, Branch: strings.TrimSpace(f.Branch), Base: base, Managed: true}
+			record := workspace.Worktree{ProjectID: f.ProjectID, Path: path, Source: f.Root, Common: f.Common, Branch: strings.TrimSpace(f.Branch), Base: base, Managed: true, ManagedParent: parent}
 			if w := a.state.Worktree(f.ProjectID, path); w != nil {
 				*w = record
 			} else {
@@ -271,7 +325,7 @@ func (a *App) askRemoveWorktree(path string) {
 }
 
 func (a *App) removeWorktree(w workspace.Worktree) {
-	if a.worktrees.Busy || a.worktreeInUse(w.Path) {
+	if a.worktreeLaunchBlocked() || a.worktreeInUse(w.Path) {
 		a.worktrees.Error = T("Stop this worktree's terminals and save its edits first")
 		return
 	}
@@ -280,11 +334,7 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 	go func() {
 		// Only paths allocated by Carrel may be removed here. A replaced
 		// parent junction or symlink must not turn this into another path.
-		parent := worktreeParent(w.Source)
-		actual, err := filepath.EvalSymlinks(parent)
-		if err == nil && (!workspace.SamePath(actual, parent) || !workspace.SamePath(filepath.Dir(w.Path), parent) || !terminalID.MatchString(filepath.Base(w.Path))) {
-			err = errors.New(T("The worktree path changed; refresh worktrees"))
-		}
+		err := checkManagedWorktree(w)
 		if err == nil {
 			err = gitrepo.RemoveWorktree(a.ctx, w.Source, w.Path, w.Common)
 		}
@@ -357,7 +407,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 							ui.Text(c, T("Missing")).FontSize(11).TextColor(yellow)
 						}
 						if record := a.state.Worktree(f.ProjectID, w.Path); record != nil && record.Managed {
-							iconButton(c, "remove", "close", Tf("Remove worktree %s", name)).Disabled(f.Busy || w.Locked || w.Prunable).OnClick(func() { a.askRemoveWorktree(w.Path) })
+							iconButton(c, "remove", "close", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked || w.Prunable).OnClick(func() { a.askRemoveWorktree(w.Path) })
 						}
 					})
 				}
@@ -385,7 +435,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 			if f.Busy {
 				name = T("Working…")
 			}
-			ui.PrimaryButton(c.Key("create-worktree"), name).Height(32).Disabled(f.Busy || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.createWorktree)
+			ui.PrimaryButton(c.Key("create-worktree"), name).Height(32).Disabled(a.worktreeLaunchBlocked() || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.createWorktree)
 		})
 	})
 	if f.Busy {
@@ -433,7 +483,7 @@ func (a *App) checkoutProject(p workspace.Project, cwd string) workspace.Project
 }
 
 func (a *App) worktreeLaunchBlocked() bool {
-	return a.worktrees.Busy
+	return a.worktrees.Busy || a.dataDirectory.Busy || a.dataDirectory.Pending != nil && a.dataDirectory.Pending.Mode == datadir.MoveWorktrees
 }
 
 func (a *App) inCurrentWorktree(s workspace.Session) bool {

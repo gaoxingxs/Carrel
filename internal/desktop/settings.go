@@ -296,9 +296,7 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm) {
 		a.coreSettings(c)
 		a.agentCommandSettings(c, f)
 		a.phoneSettings(c)
-		settingRow(c, T("Data"), func() {
-			ui.Text(c, a.store.Dir).TextColor(faint).FontSize(11).SingleLine().Grow(1).MinWidth(0).Tooltip(a.store.Dir).Selectable()
-		})
+		a.dataDirectorySetting(c)
 	})
 }
 

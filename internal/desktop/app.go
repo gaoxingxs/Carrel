@@ -11,6 +11,7 @@ import (
 
 	"carrel/internal/agentproc"
 	"carrel/internal/agents"
+	"carrel/internal/datadir"
 	"carrel/internal/gitrepo"
 	"carrel/internal/hc"
 	"carrel/internal/i18n"
@@ -91,6 +92,7 @@ type historyWrite struct {
 }
 
 type App struct {
+	dataDirectory        dataDirectoryForm
 	worktrees            worktreeForm
 	worktreeProject      *workspace.Project
 	worktreeDiscovery    map[string]string
@@ -360,6 +362,18 @@ func Run(data, legacy, project, smoke string) error {
 	if smoke == "" && !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}
+	anchor, err := filepath.Abs(data)
+	if err != nil {
+		return err
+	}
+	data, dataWarning, err := datadir.ResolveChecked(context.Background(), anchor, checkDataMoveTerminals)
+	if err != nil {
+		return err
+	}
+	if !workspace.SamePath(data, anchor) {
+		legacy = ""
+	}
+	mygo.App.SetPath(mygo.PathUserData, data)
 	// Moved from under a running AgentDesk, its data would go on without it.
 	waiting := workspace.Pending(data, legacy) && legacyRunning()
 	var adoptErr error
@@ -371,6 +385,10 @@ func Run(data, legacy, project, smoke string) error {
 		return err
 	}
 	i18n.Set(state.Language)
+	store.Anchor = anchor
+	if dataWarning != "" {
+		store.Warning = dataWarning
+	}
 	if waiting {
 		store.Warning = T("Close AgentDesk, then open Carrel again to bring its projects here")
 	} else if adoptErr != nil {

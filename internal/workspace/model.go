@@ -47,6 +47,8 @@ type Session struct {
 }
 
 type State struct {
+	// CoreKey follows the workspace when its data directory changes.
+	CoreKey       string     `json:"coreKey,omitempty"`
 	Worktrees     []Worktree `json:"worktrees,omitempty"`
 	Version       int        `json:"version"`
 	Projects      []Project  `json:"projects"`

@@ -62,6 +62,10 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 		t.Fatal(a.worktrees.Error)
 	}
 	path := a.state.Project(p.ID).Worktree
+	parent, err := filepath.EvalSymlinks(worktreeParent(a.store.Dir, p.Root))
+	if err != nil || !workspace.SamePath(filepath.Dir(path), parent) || a.state.Worktree(p.ID, path).ManagedParent != parent {
+		t.Fatalf("checkout not allocated under data: %q %v", path, err)
+	}
 	if path == "" || a.currentProject().Root != path || a.state.Project(p.ID).Root != p.Root {
 		t.Fatal("checkout selection changed original project")
 	}

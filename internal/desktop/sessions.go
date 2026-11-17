@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"carrel/internal/agentproc"
+	"carrel/internal/datadir"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/transfer"
@@ -126,6 +127,9 @@ func (a *App) startAgent(agent, name, program, args string) error {
 }
 
 func (a *App) launch(s workspace.Session, p workspace.Project) error {
+	if a.dataDirectory.Pending != nil && a.dataDirectory.Pending.Mode == datadir.MoveWorktrees {
+		return errors.New(T("Restart or cancel the data directory change before starting terminals"))
+	}
 	if a.worktreeLaunchBlocked() {
 		return errors.New(T("Wait for the worktree operation to finish"))
 	}

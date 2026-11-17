@@ -85,7 +85,9 @@ go test ./internal/desktop -run '^$' -bench BenchmarkNativeWorkspace1000Sessions
 
 ## 数据与资源开销
 
-默认数据位于 `%APPDATA%/Carrel`（其他平台使用 `os.UserConfigDir()`），包含 `workspace.json`、`history/*.vt` 和窗口布局。本程序原名 AgentDesk：首次启动会把 `%APPDATA%/AgentDesk` 的数据移到这里，并接管它留在 herdr-core 里的终端；AgentDesk 仍在运行时会提示先关闭它。配置与快照原子写入；文件和 Git 查询、配置和快照写盘在后台执行。使用本机终端时，退出会关闭各伪终端。
+默认数据位于 `%APPDATA%/Carrel`（其他平台使用 `os.UserConfigDir()`），包含 `workspace.json`、`history/*.vt`、窗口布局和新建的 `worktrees/<仓库标识>/<工作树ID>`。设置中的 **Data directory / 数据目录** 可以更改存放位置，重启后生效：默认迁移配置和会话记录、已有工作树保留原路径；也可以同时迁移 Carrel 创建的工作树，或使用独立数据空间。原数据保留备份；迁移需要空目标目录。旧版在项目旁创建的工作树仍可访问和管理。详见 [数据目录与迁移](docs/data-directory.md)。
+
+本程序原名 AgentDesk：首次启动会把 `%APPDATA%/AgentDesk` 的数据移到这里，并接管它留在 herdr-core 里的终端；AgentDesk 仍在运行时会提示先关闭它。配置与快照原子写入；文件和 Git 查询、配置和快照写盘在后台执行。使用本机终端时，退出会关闭各伪终端。
 
 - 会话、文件、差异和图谱列表只绘制可见行。
 - 文件树按展开加载，不扫描整个仓库。监听项目根目录、已展开目录和 Git 元数据，450 ms 合并事件；窗口重新获得焦点时也会刷新。
