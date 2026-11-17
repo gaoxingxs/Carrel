@@ -314,23 +314,37 @@ func (a *App) worktreeInUse(path string) bool {
 	return false
 }
 
-func (a *App) askRemoveWorktree(path string) {
-	f := a.worktrees
-	w := a.state.Worktree(f.ProjectID, path)
-	if w == nil || !w.Managed || f.Busy {
+// worktreeFailed shows an error in the Worktrees dialog, or as a toast when
+// the sidebar asked.
+func (a *App) worktreeFailed(message string) {
+	if a.worktrees.Open {
+		a.worktrees.Error = message
+	} else {
+		a.notify(message)
+	}
+}
+
+func (a *App) askRemoveWorktree(project, path string) {
+	w := a.state.Worktree(project, path)
+	if w == nil || !w.Managed || a.worktreeLaunchBlocked() {
 		return
 	}
 	if a.worktreeInUse(path) {
-		a.worktrees.Error = T("Stop this worktree's terminals and save its edits first")
+		a.worktreeFailed(T("Stop this worktree's terminals and save its edits first"))
 		return
 	}
 	copy := *w
-	a.ask(T("Remove this worktree folder? The branch and conversation history stay."), func() { a.removeWorktree(copy) })
+	text := T("Remove this worktree folder? Its conversation history stays.")
+	if w.Branch != "" {
+		text = Tf("Remove this worktree folder and delete branch %s? Its conversation history stays.", w.Branch)
+	}
+	a.ask(text, func() { a.removeWorktree(copy) })
 }
 
+// removeWorktree removes the worktree's folder, then its branch.
 func (a *App) removeWorktree(w workspace.Worktree) {
 	if a.worktreeLaunchBlocked() || a.worktreeInUse(w.Path) {
-		a.worktrees.Error = T("Stop this worktree's terminals and save its edits first")
+		a.worktreeFailed(T("Stop this worktree's terminals and save its edits first"))
 		return
 	}
 	a.worktrees.Busy, a.worktrees.Loading, a.worktrees.Error = true, false, ""
@@ -338,15 +352,27 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 	go func() {
 		// Only paths allocated by Carrel may be removed here. A replaced
 		// parent junction or symlink must not turn this into another path.
+		var branch, note string
+		var branchErr error
 		err := checkManagedWorktree(w)
 		if err == nil {
-			err = gitrepo.RemoveWorktree(a.ctx, w.Source, w.Path, w.Common)
+			branch, err = gitrepo.RemoveWorktree(a.ctx, w.Source, w.Path, w.Common)
+		}
+		if err == nil && branch != "" {
+			note, branchErr = gitrepo.DeleteBranch(a.ctx, w.Source, branch)
 		}
 		a.post(func() {
 			a.worktrees.Busy = false
 			if err != nil {
-				a.worktrees.Error = err.Error()
+				a.worktreeFailed(err.Error())
 				return
+			}
+			// The folder is gone either way; Git's note keeps the commit
+			// the branch was at in view.
+			if branchErr != nil {
+				a.notify(branchErr.Error())
+			} else if note != "" {
+				a.notify(note)
 			}
 			// Keep the record for historical sessions. A missing worktree
 			// must fail explicitly on resume, never launch in the main tree.
@@ -369,17 +395,18 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 				a.popup, a.popupOpen = nil, false
 			}
 			a.save()
-			a.readWorktrees()
+			if a.worktrees.Open && a.worktrees.ProjectID == w.ProjectID {
+				a.readWorktrees()
+			}
 		})
 	}()
 }
 
 func (a *App) worktreeDialog(c *ui.Context) {
 	f := &a.worktrees
-	// Keep mutations modal even if Escape or a backdrop click requests close.
-	if f.Busy {
-		f.Open = true
-	}
+	// Keep mutations modal even if Escape or a backdrop click requests close;
+	// one started from the sidebar opens nothing.
+	keep := f.Busy && f.Open
 	modal(c, "worktree-dialog", &f.Open, 620, func() {
 		dialogTitle(c, T("Worktrees"))
 		if f.Loading {
@@ -411,7 +438,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 							ui.Text(c, T("Missing")).FontSize(11).TextColor(yellow)
 						}
 						if record := a.state.Worktree(f.ProjectID, w.Path); record != nil && record.Managed {
-							iconButton(c, "remove", "close", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked || w.Prunable).OnClick(func() { a.askRemoveWorktree(w.Path) })
+							iconButton(c, "remove", "close", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked || w.Prunable).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
 						}
 					})
 				}
@@ -442,7 +469,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 			ui.PrimaryButton(c.Key("create-worktree"), name).Height(32).Disabled(a.worktreeLaunchBlocked() || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.createWorktree)
 		})
 	})
-	if f.Busy {
+	if keep {
 		f.Open = true
 	}
 }

@@ -192,41 +192,66 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 			}
 			a.checkoutCollapsed[g.Key] = !a.checkoutCollapsed[g.Key]
 		})
-		e := ui.ButtonBase(c.Key("checkout")).Label(Tf("Switch to worktree %s", name)).Tooltip(g.Path).Height(27).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).Radius(6).TextColor(muted).Disabled(g.Missing || a.worktrees.Busy)
-		if selected {
-			e.Background(accent.Alpha(.09)).TextColor(fg)
-		} else if e.Hovered() {
-			e.Background(hover)
+		w := a.state.Worktree(g.Key.project, g.Key.cwd)
+		removable := w != nil && w.Managed && !w.Missing
+		unusable := g.Missing || a.worktrees.Busy
+		remove := func() { a.askRemoveWorktree(g.Key.project, g.Key.cwd) }
+		// The checkout is chosen first, so the terminal starts in it; were
+		// it refused, none starts in the wrong one.
+		newTerminal := func() {
+			a.chooseWorktree(g.Key.project, g.Key.cwd)
+			if a.state.ActiveProject == g.Key.project && a.selectedWorktree() == g.Key.cwd {
+				a.createTerminal()
+			}
 		}
-		e.Children(func() {
-			icon(c, "branch").Size(13, 13)
-			ui.Text(c, name).SingleLine().FontSize(11).Grow(1).MinWidth(0)
-			if g.Key.cwd == "" {
-				ui.Text(c, T("Main")).FontSize(9).TextColor(faint)
+		// The row is lit as a whole: its buttons lie in it.
+		item := ui.Row(c.Key("item")).Height(27).Grow(1).MinWidth(0).Padding(0, 2, 0, 0).Radius(6).Background(hover.Alpha(0))
+		if selected {
+			item.Background(accent.Alpha(.09))
+		} else if item.Hovered() {
+			item.Background(hover)
+		}
+		item.Transition(fade).Children(func() {
+			e := ui.ButtonBase(c.Key("checkout")).Label(Tf("Switch to worktree %s", name)).Tooltip(g.Path).Height(27).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).TextColor(muted).Disabled(unusable)
+			if selected || item.Hovered() {
+				e.TextColor(fg)
 			}
-			if g.Missing {
-				ui.Text(c, T("Missing")).FontSize(9).TextColor(yellow)
-			}
-			if a.checkoutCollapsed[g.Key] && count > 0 {
-				ui.Textf(c, "%d", count).FontSize(10).TextColor(faint)
-			}
-		}).OnClick(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) })
-		e.ContextMenu(func(m *ui.Menu) {
-			if m.Item(T("Worktrees")).Icon(menuIcon("branch")).Chosen() {
-				a.openProjectWorktrees(g.Key.project)
-			}
-			if w := a.state.Worktree(g.Key.project, g.Key.cwd); w != nil && w.Managed && !w.Missing {
-				if m.Item(T("Remove worktree")).Icon(menuIcon("trash")).Disabled(a.worktreeLaunchBlocked()).Chosen() {
-					a.openProjectWorktrees(g.Key.project)
-					a.askRemoveWorktree(g.Key.cwd)
+			e.Children(func() {
+				icon(c, "branch").Size(13, 13)
+				ui.Text(c, name).SingleLine().FontSize(11).Shrink(1).MinWidth(0)
+				if g.Key.cwd == "" {
+					ui.Text(c, T("Main")).FontSize(9).TextColor(faint)
 				}
+				if g.Missing {
+					ui.Text(c, T("Missing")).FontSize(9).TextColor(yellow)
+				}
+				ui.Box(c).Grow(1)
+			}).OnClick(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) })
+			e.ContextMenu(func(m *ui.Menu) {
+				if m.Item(T("New terminal")).Icon(menuIcon("plus")).Disabled(unusable).Chosen() {
+					newTerminal()
+				}
+				if removable && m.Item(T("Remove worktree")).Icon(menuIcon("trash")).Disabled(a.worktreeLaunchBlocked()).Chosen() {
+					remove()
+				}
+				m.Separator()
+				if m.Item(T("Worktrees")).Icon(menuIcon("branch")).Chosen() {
+					a.openProjectWorktrees(g.Key.project)
+				}
+			})
+			switch {
+			case item.Hovered():
+				if !unusable {
+					iconButton(c, "new-in-checkout", "plus", Tf("New terminal in %s", name)).Size(22, 22).OnClick(newTerminal)
+				}
+				if removable {
+					iconButton(c, "remove-checkout", "trash", Tf("Remove worktree %s", name)).Size(22, 22).Disabled(a.worktreeLaunchBlocked()).OnClick(remove)
+				}
+			case a.checkoutCollapsed[g.Key] && count > 0:
+				ui.Box(c.Key("count")).Size(22, 22).Center().Children(func() {
+					ui.Textf(c, "%d", count).FontSize(10).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
+				})
 			}
 		})
-		if w := a.state.Worktree(g.Key.project, g.Key.cwd); w != nil && w.Managed && !w.Missing {
-			iconButton(c, "remove-checkout", "trash", Tf("Remove worktree %s", name)).Size(22, 24).Disabled(a.worktreeLaunchBlocked()).OnClick(func() {
-				a.openProjectWorktrees(g.Key.project)
-				a.askRemoveWorktree(g.Key.cwd)
-			})
-		}
 	})
 }

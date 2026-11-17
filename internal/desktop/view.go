@@ -137,7 +137,6 @@ func (a *App) titleBar(c *ui.Context) {
 		}
 		iconButton(c, "focus", "focus", T("Focus mode")+" · "+shortcut("B")).OnClick(func() { a.focusMode = !a.focusMode })
 		iconButton(c, "right", "panel", T("Show or hide the file panel")).OnClick(func() { a.showRight = !a.showRight })
-		iconButton(c, "settings", "settings", T("Settings")+" · "+cmdShortcut(",")).OnClick(a.openSettings)
 	})
 }
 
@@ -152,21 +151,10 @@ func (a *App) branch() string {
 
 func (a *App) sidebar(c *ui.Context) {
 	card(ui.Column(c.Key("sidebar")).Fill(), bgSide).Children(func() {
-		ui.Row(c).Height(42).Shrink(0).Padding(0, 6).Children(func() {
-			field := ui.Row(c.Key("filter")).Height(28).Grow(1).MinWidth(0).Padding(0, 8).Gap(7).Radius(7).Background(fg.Alpha(.04)).Border(1, border.Alpha(0))
-			if field.FocusWithin() {
-				field.Background(bgCenter).Border(1, accent)
-			}
-			field.Transition(fade).Children(func() {
-				icon(c, "search").Size(14, 14).TextColor(faint)
-				ui.TextInputBase(c.Key("session-filter"), &a.search).Placeholder(T("Search")).Label(T("Search projects and sessions")).Grow(1).FontSize(12)
-				if a.search != "" {
-					iconButton(c, "clear-filter", "close", T("Clear")).Size(20, 20).OnClick(func() { a.search = "" })
-				}
-			})
+		ui.Column(c.Key("sidebar-nav")).Shrink(0).Padding(6, 6, 4, 6).Gap(2).Children(func() {
+			a.searchEntry(c)
+			a.tasksButton(c)
 		})
-		a.tasksButton(c)
-		a.usageButton(c)
 		a.projectsHeading(c)
 		rows := a.sidebarRows()
 		type item struct {
@@ -201,9 +189,9 @@ func (a *App) sidebar(c *ui.Context) {
 			switch {
 			case it.row.Project != nil:
 				if it.spaced {
-					return 38
+					return projectHeight + projectSpacing
 				}
-				return 30
+				return projectHeight
 			case it.row.Checkout != nil:
 				return 28
 			case it.row.Session != nil:
@@ -231,6 +219,60 @@ func (a *App) sidebar(c *ui.Context) {
 				ui.Text(c, T("No matching projects or sessions")).FontSize(12).TextColor(muted).Padding(14, 8)
 			}
 		})
+		a.sidebarFoot(c)
+	})
+}
+
+// navButton is one of the sidebar's places: a mark and its name, lit while
+// it is open.
+func navButton(c *ui.Context, key, label string, active bool) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Label(label).Height(30).Shrink(0).Justify(ui.Start).Padding(0, 9).Gap(9).Radius(7).TextColor(muted).Border(1, border.Alpha(0))
+	if active {
+		b.Background(accent.Alpha(.12)).TextColor(accent)
+	} else if b.Hovered() {
+		b.Background(hover).TextColor(fg)
+	}
+	return b.Transition(fade)
+}
+
+// searchEntry is a button until it is chosen, then the field that filters
+// projects and sessions, in the same place.
+func (a *App) searchEntry(c *ui.Context) {
+	label := T("Search projects and sessions")
+	if !a.searchOpen && a.search == "" {
+		navButton(c, "filter-button", label, false).Children(func() {
+			icon(c, "search").Size(15, 15)
+			ui.Text(c, T("Search")).FontSize(13)
+		}).OnClick(func() { a.searchOpen, a.searchFocus = true, true })
+		return
+	}
+	field := ui.Row(c.Key("filter")).Height(30).Shrink(0).Padding(0, 4, 0, 9).Gap(9).Radius(7).Background(bgCenter).Border(1, accent.Alpha(.5))
+	if field.FocusWithin() {
+		field.Border(1, accent)
+		a.searchFocused = true
+	} else if a.searchFocused && a.search == "" {
+		a.searchOpen, a.searchFocused = false, false
+	}
+	field.Transition(fade).Children(func() {
+		icon(c, "search").Size(15, 15).TextColor(muted)
+		input := ui.TextInputBase(c.Key("session-filter"), &a.search).Placeholder(T("Search")).Label(label).Grow(1).FontSize(13)
+		if a.searchFocus {
+			input.Focus()
+			a.searchFocus = false
+		}
+		if a.search != "" {
+			iconButton(c, "clear-filter", "close", T("Clear")).Size(22, 22).OnClick(func() { a.search = "" })
+		}
+	})
+}
+
+// sidebarFoot keeps what is visited now and then under a rule at the foot
+// of the sidebar.
+func (a *App) sidebarFoot(c *ui.Context) {
+	ui.Box(c.Key("foot-rule")).Height(1).Shrink(0).Margin(0, 10).Background(edge)
+	ui.Row(c.Key("sidebar-foot")).Height(40).Shrink(0).Padding(0, 6).Gap(2).Children(func() {
+		iconButton(c, "settings", "settings", T("Settings")+" · "+cmdShortcut(",")).OnClick(a.openSettings)
+		a.usageButton(c)
 	})
 }
 
@@ -239,7 +281,7 @@ func (a *App) sidebar(c *ui.Context) {
 func (a *App) projectsHeading(c *ui.Context) {
 	row := ui.Row(c.Key("projects-heading")).Height(30).Shrink(0).Padding(0, 6, 0, 14).Gap(2)
 	row.Children(func() {
-		ui.Text(c, T("Projects")).FontSize(11).FontWeight(600).TextColor(muted).SingleLine()
+		ui.Text(c, T("Projects")).FontSize(12).FontWeight(600).TextColor(muted).SingleLine()
 		if n := len(a.state.Projects); n > 0 {
 			ui.Box(c).Height(16).Padding(0, 5).Radius(8).Background(fg.Alpha(.06)).Center().Margin(0, 0, 0, 4).Children(func() {
 				ui.Textf(c, "%d", n).FontSize(10).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
@@ -453,12 +495,16 @@ func (a *App) moreRow(c *ui.Context, r sidebarRow) {
 // list.
 type projectDrag string
 
+// A project's header, and the room above it from the one before.
+const projectHeight, projectSpacing = 28, 2
+
 func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, spaced bool) {
 	top := float32(0)
 	if spaced {
-		top = 8
+		top = projectSpacing
 	}
-	row := ui.Row(c.Key(p.ID)).Height(30).Margin(top, 0, 0, 0).Gap(2)
+	// The row is lit as a whole: the button that adds a terminal lies in it.
+	row := ui.Row(c.Key(p.ID)).Height(projectHeight).Margin(top, 0, 0, 0).Padding(0, 2, 0, 0).Radius(6).Background(hover.Alpha(0))
 	if from, ok := ui.Drop[projectDrag](row); ok {
 		// The rows built point into the projects: they move as the next
 		// build starts.
@@ -473,18 +519,18 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 			mark = 2
 		}
 	}
-	row.Children(func() {
-		active := p.ID == a.state.ActiveProject
-		e := ui.ButtonBase(c.Key("project")).Label(Tf("Project %s", p.Name)).Height(30).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).Radius(6).Background(hover.Alpha(0)).TextColor(muted)
+	active := p.ID == a.state.ActiveProject
+	if active && (!a.open[p.ID] || len(a.checkoutGroups[p.ID]) == 0) {
+		row.Background(accent.Alpha(.06))
+	}
+	if row.Hovered() {
+		row.Background(hover)
+	}
+	row.Transition(fade).Children(func() {
+		e := ui.ButtonBase(c.Key("project")).Label(Tf("Project %s", p.Name)).Height(projectHeight).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).TextColor(muted)
 		e.Drag(projectDrag(p.ID))
-		if active {
+		if active || row.Hovered() {
 			e.TextColor(fg)
-			if !a.open[p.ID] || len(a.checkoutGroups[p.ID]) == 0 {
-				e.Background(accent.Alpha(.06))
-			}
-		}
-		if e.Hovered() {
-			e.Background(hover).TextColor(fg)
 		}
 		if e.Dragging() {
 			row.Opacity(.4)
@@ -504,13 +550,11 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 				ic := icon(c, "chevron").Size(12, 12)
 				ic.Rotate(ic.AnimateTo("turn", turn, ui.Snappy))
 			}).OnClick(func() { a.toggleOpen(p.ID) })
-			ui.Text(c, p.Name).SingleLine().Grow(1).MinWidth(32).FontSize(12).FontWeight(600).Tooltip(p.Name)
+			ui.Text(c, p.Name).SingleLine().Shrink(1).MinWidth(32).FontSize(12).FontWeight(600).Tooltip(p.Name)
 			a.projectBranch(c, p)
+			ui.Box(c).Grow(1)
 			if !a.open[p.ID] {
 				a.projectActivity(c, p.ID)
-				if count > 0 {
-					ui.Textf(c, "%d", count).FontSize(10).TextColor(faint)
-				}
 			}
 		})
 		e.OnClick(func() {
@@ -534,16 +578,8 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 				a.removeProject(p.ID)
 			}
 		})
-		if active || row.Hovered() {
-			iconButton(c, "worktrees", "branch", T("Worktrees")).Tooltip(T("Worktrees")+" · "+shortcut("N")).Size(24, 24).OnClick(func() {
-				if p.ID != a.state.ActiveProject {
-					a.selectProject(p.ID)
-				}
-				a.openWorktrees()
-			})
-		} else {
-			ui.Box(c.Key("worktrees-space")).Size(24, 24)
-		}
+		// One slot at the end: the sessions folded away, or under the
+		// pointer the button that adds one.
 		if row.Hovered() && mark == 0 {
 			iconButton(c, "new-in-project", "plus", Tf("New terminal in %s", p.Name)).Size(24, 24).OnClick(func() {
 				if p.ID != a.state.ActiveProject {
@@ -552,7 +588,11 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 				a.createTerminal()
 			})
 		} else {
-			ui.Box(c.Key("new-in-project-space")).Size(24, 24)
+			ui.Box(c.Key("new-in-project-space")).Size(24, 24).Center().Children(func() {
+				if !a.open[p.ID] && count > 0 {
+					ui.Textf(c, "%d", count).FontSize(10).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
+				}
+			})
 		}
 		if mark != 0 {
 			line := ui.Box(c.Key("drop-mark")).Absolute().Left(4).Right(4).Height(2).Radius(1).Background(accent).IgnoreInput(true)

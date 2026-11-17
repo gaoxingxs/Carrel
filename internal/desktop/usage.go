@@ -238,14 +238,13 @@ func usagePercent(n, d int64) string {
 	return fmt.Sprintf("%.1f%%", float64(n)*100/float64(d))
 }
 
+// usageButton sits at the sidebar's foot, lit while usage is open.
 func (a *App) usageButton(c *ui.Context) {
-	b := ui.ButtonBase(c.Key("usage-button")).Label(T("Usage")).Height(34).Margin(0, 8, 6, 8).Padding(0, 10).Gap(9).Radius(7).TextColor(muted)
+	b := iconButton(c, "usage-button", "usage", T("Usage"))
 	if a.usage.Open {
 		b.Background(accent.Alpha(.12)).TextColor(accent)
-	} else if b.Hovered() {
-		b.Background(hover)
 	}
-	b.Children(func() { icon(c, "usage").Size(16, 16); ui.Text(c, T("Usage")).FontSize(13) }).OnClick(func() {
+	b.OnClick(func() {
 		if a.usage.Open {
 			a.hideUsage()
 		} else {

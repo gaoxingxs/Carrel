@@ -125,17 +125,18 @@ func AddWorktree(ctx context.Context, root, path, branch, base string, existing 
 // RemoveWorktree is deliberately conservative: Git rechecks cleanliness,
 // and we additionally refuse ignored files that Git would otherwise delete.
 // expectedCommon binds the operation to the repository inspected by the UI.
-func RemoveWorktree(ctx context.Context, root, path, expectedCommon string) error {
+// It returns the branch the worktree had checked out.
+func RemoveWorktree(ctx context.Context, root, path, expectedCommon string) (string, error) {
 	_, common, err := GitDirs(ctx, root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !workspace.SamePath(common, expectedCommon) {
-		return errors.New(i18n.T("The repository changed; refresh worktrees"))
+		return "", errors.New(i18n.T("The repository changed; refresh worktrees"))
 	}
 	trees, err := Worktrees(ctx, root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	index := -1
 	for i, w := range trees {
@@ -145,45 +146,58 @@ func RemoveWorktree(ctx context.Context, root, path, expectedCommon string) erro
 		}
 	}
 	if index <= 0 {
-		return errors.New(i18n.T("This is not a removable linked worktree"))
+		return "", errors.New(i18n.T("This is not a removable linked worktree"))
 	}
 	if trees[index].Locked || trees[index].Prunable {
-		return errors.New(i18n.T("The worktree is locked or missing"))
+		return "", errors.New(i18n.T("The worktree is locked or missing"))
 	}
 	if trees[index].Detached {
-		return errors.New(i18n.T("Attach HEAD to a branch before removing this worktree"))
+		return "", errors.New(i18n.T("Attach HEAD to a branch before removing this worktree"))
 	}
 	actual, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !workspace.SamePath(actual, path) {
-		return errors.New(i18n.T("The worktree path changed; refresh worktrees"))
+		return "", errors.New(i18n.T("The worktree path changed; refresh worktrees"))
 	}
 	_, targetCommon, err := GitDirs(ctx, path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !workspace.SamePath(targetCommon, common) {
-		return errors.New(i18n.T("The worktree belongs to another repository"))
+		return "", errors.New(i18n.T("The worktree belongs to another repository"))
 	}
 	// These index flags can hide edits from both status and worktree remove.
 	flags, err := runTimed(ctx, time.Minute, path, nil, "ls-files", "-v", "-z")
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, entry := range strings.Split(flags, "\x00") {
 		if len(entry) > 0 && (entry[0] == 'S' || entry[0] >= 'a' && entry[0] <= 'z') {
-			return errors.New(i18n.T("Clear skip-worktree and assume-unchanged flags before removing this worktree"))
+			return "", errors.New(i18n.T("Clear skip-worktree and assume-unchanged flags before removing this worktree"))
 		}
 	}
 	status, err := runTimed(ctx, time.Minute, path, nil, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if status != "" {
-		return errors.New(i18n.T("Keep or move changed, untracked and ignored files before removing this worktree"))
+		return "", errors.New(i18n.T("Keep or move changed, untracked and ignored files before removing this worktree"))
 	}
-	_, err = runTimed(ctx, time.Minute, root, nil, "worktree", "remove", "--", path)
-	return err
+	if _, err = runTimed(ctx, time.Minute, root, nil, "worktree", "remove", "--", path); err != nil {
+		return "", err
+	}
+	return trees[index].Branch, nil
+}
+
+// DeleteBranch deletes a local branch, merged or not; Git still refuses one
+// checked out in any worktree. Git's note names the commit it was at, which
+// gets it back.
+func DeleteBranch(ctx context.Context, root, branch string) (string, error) {
+	if branch == "" || strings.HasPrefix(branch, "-") {
+		return "", errors.New(i18n.T("Enter a valid branch name"))
+	}
+	out, err := runTimed(ctx, time.Minute, root, nil, "-c", "core.hooksPath=", "branch", "-D", "--", branch)
+	return strings.TrimSpace(out), err
 }
