@@ -34,20 +34,15 @@ func (a *App) currentProject() *workspace.Project {
 
 func (a *App) setWorktreeProject() {
 	a.worktreeProject = nil
-	a.worktreeLabel = ""
 	if p := a.state.Project(a.state.ActiveProject); p != nil && p.Worktree != "" {
 		fallback := workspace.Worktree{ProjectID: p.ID, Path: p.Worktree, Source: p.Root}
 		if w := a.state.Worktree(p.ID, p.Worktree); w != nil {
-			a.worktreeLabel = w.Branch
 			copy := workspace.InWorktree(*p, *w)
 			a.worktreeProject = &copy
 		} else {
 			// A stale state must never silently send new work to main.
 			copy := workspace.InWorktree(*p, fallback)
 			a.worktreeProject = &copy
-		}
-		if a.worktreeLabel == "" {
-			a.worktreeLabel = filepath.Base(p.Worktree)
 		}
 	}
 }
@@ -100,7 +95,25 @@ func (a *App) rememberWorktrees(project, source, common string, trees []gitrepo.
 		return
 	}
 	changed := false
+	if a.mainBranches == nil {
+		a.mainBranches = map[string]string{}
+	}
+	for i := range a.state.Worktrees {
+		w := &a.state.Worktrees[i]
+		if w.ProjectID != project {
+			continue
+		}
+		missing := !slices.ContainsFunc(trees, func(t gitrepo.Worktree) bool { return workspace.SamePath(t.Path, w.Path) && !t.Prunable })
+		if w.Missing != missing {
+			w.Missing = missing
+			changed = true
+		}
+	}
 	for _, tree := range trees {
+		if workspace.SamePath(tree.Path, p.Root) && a.mainBranches[project] != tree.Branch {
+			a.mainBranches[project] = tree.Branch
+			a.checkoutGroups = nil
+		}
 		if tree.Bare || workspace.SamePath(tree.Path, p.Root) {
 			continue
 		}
@@ -110,12 +123,13 @@ func (a *App) rememberWorktrees(project, source, common string, trees []gitrepo.
 				changed = true
 			}
 		} else {
-			a.state.Worktrees = append(a.state.Worktrees, workspace.Worktree{ProjectID: project, Path: tree.Path, Source: source, Common: common, Branch: tree.Branch})
+			a.state.Worktrees = append(a.state.Worktrees, workspace.Worktree{ProjectID: project, Path: tree.Path, Source: source, Common: common, Branch: tree.Branch, Missing: tree.Prunable})
 			changed = true
 		}
 	}
 	if changed {
 		a.worktreeContexts = nil
+		a.checkoutGroups = nil
 		a.setWorktreeProject()
 		a.mergeCatalog()
 		if s := a.terminalInfo(a.state.ActiveSession); s != nil && s.ProjectID == project {
@@ -137,8 +151,9 @@ func (a *App) chooseWorktree(project, path string) {
 		return
 	}
 	p.Worktree = path
-	a.state.ActiveSession = ""
-	a.splitID = ""
+	if a.viewCheckout == (checkoutKey{project, path}) {
+		return
+	}
 	a.selectProject(project)
 }
 
@@ -150,6 +165,7 @@ func (a *App) followWorktree(project, cwd string) {
 		return
 	}
 	path := a.state.WorktreeFor(project, cwd)
+	delete(a.checkoutCollapsed, checkoutKey{project, path})
 	if path == p.Worktree && project == a.state.ActiveProject {
 		return
 	}
@@ -167,6 +183,7 @@ func (a *App) createWorktree() {
 		return
 	}
 	a.worktrees.Busy, a.worktrees.Error = true, ""
+	a.worktrees.Request++
 	path := filepath.Join(worktreeParent(f.Root), workspace.ID())
 	go func() {
 		// Creating from a subfolder would silently change what "Main" means.
@@ -195,6 +212,7 @@ func (a *App) createWorktree() {
 				a.state.Worktrees = append(a.state.Worktrees, record)
 			}
 			a.worktreeContexts = nil
+			a.checkoutGroups = nil
 			if a.worktrees.Open && a.state.ActiveProject == f.ProjectID {
 				a.worktrees.Open = false
 				a.chooseWorktree(f.ProjectID, path)
@@ -258,6 +276,7 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 		return
 	}
 	a.worktrees.Busy, a.worktrees.Error = true, ""
+	a.worktrees.Request++
 	go func() {
 		// Only paths allocated by Carrel may be removed here. A replaced
 		// parent junction or symlink must not turn this into another path.
@@ -279,10 +298,13 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 			// must fail explicitly on resume, never launch in the main tree.
 			if record := a.state.Worktree(w.ProjectID, w.Path); record != nil {
 				record.Managed = false
+				record.Missing = true
 			}
+			a.checkoutGroups = nil
 			if p := a.state.Project(w.ProjectID); p != nil && workspace.SamePath(p.Worktree, w.Path) {
 				a.chooseWorktree(w.ProjectID, "")
 			}
+			delete(a.checkoutViews, checkoutKey{w.ProjectID, w.Path})
 			a.fileTabs = slices.DeleteFunc(a.fileTabs, func(p *preview) bool { return p.Doc != nil && workspace.Within(w.Path, p.Doc.Path) })
 			for path := range a.docs {
 				if workspace.Within(w.Path, path) {
@@ -296,22 +318,6 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 			a.readWorktrees()
 		})
 	}()
-}
-
-func (a *App) worktreeButton(c *ui.Context) {
-	p := a.state.Project(a.state.ActiveProject)
-	if p == nil {
-		return
-	}
-	name := T("Main checkout")
-	if p.Worktree != "" {
-		name = a.worktreeLabel
-	}
-	ui.ButtonBase(c.Key("worktrees")).Label(T("Worktrees")).Tooltip(T("Worktrees") + " · " + shortcut("N")).Height(27).PaddingX(8).Gap(6).Radius(6).TextColor(muted).Children(func() {
-		icon(c, "branch").Size(14, 14)
-		ui.Text(c, name).SingleLine().FontSize(11).MaxWidth(160)
-		icon(c, "chevron").Size(10, 10).Rotate(90)
-	}).OnClick(a.openWorktrees)
 }
 
 func (a *App) worktreeDialog(c *ui.Context) {
@@ -397,6 +403,7 @@ func (a *App) discoverWorktrees(p workspace.Project) {
 		return
 	}
 	a.worktreeDiscovery[p.ID] = p.Root
+	req := a.worktrees.Request
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 12*time.Second)
 		defer cancel()
@@ -406,7 +413,11 @@ func (a *App) discoverWorktrees(p workspace.Project) {
 		}
 		_, common, err := gitrepo.GitDirs(ctx, p.Root)
 		if err == nil {
-			a.post(func() { a.rememberWorktrees(p.ID, p.Root, common, trees) })
+			a.post(func() {
+				if req == a.worktrees.Request {
+					a.rememberWorktrees(p.ID, p.Root, common, trees)
+				}
+			})
 		}
 	}()
 }
@@ -430,6 +441,10 @@ func (a *App) inCurrentWorktree(s workspace.Session) bool {
 	if p == nil || p.ID != s.ProjectID {
 		return false
 	}
+	return a.checkoutFor(s) == p.Worktree
+}
+
+func (a *App) checkoutFor(s workspace.Session) string {
 	key := checkoutKey{s.ProjectID, s.Cwd}
 	path, ok := a.worktreeContexts[key]
 	if !ok {
@@ -439,7 +454,7 @@ func (a *App) inCurrentWorktree(s workspace.Session) bool {
 		}
 		a.worktreeContexts[key] = path
 	}
-	return path == p.Worktree
+	return path
 }
 
 func (a *App) selectedWorktree() string {

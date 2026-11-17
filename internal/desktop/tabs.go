@@ -141,6 +141,12 @@ func (a *App) showDocument(p *preview) {
 		same := t.Doc == p.Doc || t.Doc.rev != "" && t.Doc.rev == p.Doc.rev && t.Doc.Path == p.Doc.Path
 		if t.ProjectID == p.ProjectID && t.Worktree == p.Worktree && same && t.Title == p.Title {
 			a.fileTabs[i] = p
+			for key, v := range a.checkoutViews {
+				if v.File == t {
+					v.File = p
+					a.checkoutViews[key] = v
+				}
+			}
 			return
 		}
 	}
@@ -187,6 +193,12 @@ func (a *App) dropFileTab(p *preview) {
 		return
 	}
 	a.fileTabs = slices.Delete(a.fileTabs, i, i+1)
+	for key, v := range a.checkoutViews {
+		if v.File == p {
+			v.File = nil
+			a.checkoutViews[key] = v
+		}
+	}
 	if a.preview != p {
 		return
 	}

@@ -2,6 +2,9 @@ package i18n
 
 // zh is Simplified Chinese.
 var zh = map[string]string{
+	"Switch to worktree %s": "切换到工作树 %s",
+	"Expand worktree %s":    "展开工作树 %s",
+	"Collapse worktree %s":  "收起工作树 %s",
 	"Attach HEAD to a branch before removing this worktree":                        "请先将 HEAD 切换到分支，再移除此工作树",
 	"Clear skip-worktree and assume-unchanged flags before removing this worktree": "请先清除 skip-worktree 和 assume-unchanged 标记，再移除此工作树",
 	"Worktrees":          "工作树",

@@ -91,13 +91,20 @@ type historyWrite struct {
 }
 
 type App struct {
-	worktrees         worktreeForm
-	worktreeProject   *workspace.Project
-	worktreeLabel     string
-	worktreeDiscovery map[string]string
-	worktreeContexts  map[checkoutKey]string
-	coreStarting      int
-	coreRetiring      map[string]bool
+	worktrees            worktreeForm
+	worktreeProject      *workspace.Project
+	worktreeDiscovery    map[string]string
+	worktreeContexts     map[checkoutKey]string
+	checkoutGroups       map[string][]*checkoutGroup
+	checkoutGroupIndex   map[checkoutKey]*checkoutGroup
+	checkoutGroupCount   int
+	checkoutProjectCount int
+	checkoutCollapsed    map[checkoutKey]bool
+	checkoutViews        map[checkoutKey]checkoutView
+	viewCheckout         checkoutKey
+	mainBranches         map[string]string
+	coreStarting         int
+	coreRetiring         map[string]bool
 
 	state          workspace.State
 	store          *workspace.Store
@@ -587,7 +594,23 @@ func (a *App) selectProject(id string) {
 	if p == nil {
 		return
 	}
+	next := checkoutKey{id, p.Worktree}
+	changed := a.viewCheckout != next
+	previous := a.viewCheckout
+	savedView, hasView := a.checkoutViews[next]
+	file := a.preview
+	if changed {
+		a.rememberCheckoutView()
+		file = savedView.File
+	}
 	a.state.ActiveProject = id
+	a.viewCheckout = next
+	if changed {
+		if hasView || previous.project != "" {
+			a.state.ActiveSession = savedView.Session
+		}
+		a.splitID = savedView.Split
+	}
 	a.setWorktreeProject()
 	a.discoverWorktrees(*p)
 	p = a.currentProject()
@@ -596,16 +619,18 @@ func (a *App) selectProject(id string) {
 	}
 	if s := a.terminalInfo(a.state.ActiveSession); s == nil || s.ProjectID != id || !a.inCurrentWorktree(*s) {
 		a.state.ActiveSession = ""
-		for _, t := range a.terminals {
-			if t.ProjectID == id && a.inCurrentWorktree(t) {
-				a.state.ActiveSession = t.ID
-				break
+		if !hasView || savedView.Session != "" {
+			for _, t := range a.terminals {
+				if t.ProjectID == id && a.inCurrentWorktree(t) {
+					a.state.ActiveSession = t.ID
+					break
+				}
 			}
-		}
-		for _, s := range a.state.ProjectSessions(id) {
-			if a.state.ActiveSession == "" && a.inCurrentWorktree(s) {
-				a.state.ActiveSession = s.ID
-				break
+			for _, s := range a.state.ProjectSessions(id) {
+				if a.state.ActiveSession == "" && a.inCurrentWorktree(s) {
+					a.state.ActiveSession = s.ID
+					break
+				}
 			}
 		}
 	}
@@ -618,6 +643,9 @@ func (a *App) selectProject(id string) {
 	a.resetWatch(*p)
 	a.overview = false
 	a.preview = nil
+	if file != nil && slices.Contains(a.fileTabs, file) {
+		a.preview = file
+	}
 	a.previewRequest++
 	a.refresh()
 	if a.state.ActiveSession != "" {
@@ -710,6 +738,9 @@ func (a *App) loadGit() {
 			a.root, a.gitRoots = root, repos
 			a.loading = false
 			a.git = status
+			if err == nil {
+				a.updateCheckoutBranch(root, status.Branch)
+			}
 			a.graphStale = !withGraph
 			if withGraph {
 				a.graph = graph
@@ -864,6 +895,7 @@ func (a *App) saveProject() {
 					p.Worktree = old.Worktree
 				}
 				*old = p
+				a.checkoutGroups = nil
 			} else {
 				a.state.Projects = append(a.state.Projects, p)
 			}

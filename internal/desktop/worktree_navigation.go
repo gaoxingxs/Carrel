@@ -1,0 +1,208 @@
+package desktop
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"carrel/internal/workspace"
+	"github.com/egoist/mygo/ui"
+)
+
+// Checkouts are navigation scopes inside a project, not top-level projects.
+// Labels and grouping keys are rebuilt only when the checkout catalog changes.
+type checkoutGroup struct {
+	Key                  checkoutKey
+	Label, Path, MoreKey string
+	Missing              bool
+	Sessions             []int
+}
+
+type checkoutView struct {
+	Session, Split string
+	File           *preview
+}
+
+// Status already loaded for the active checkout supplies fresh labels without
+// another Git process. Extra repositories must not rename the main checkout.
+func (a *App) updateCheckoutBranch(root, branch string) {
+	p := a.currentProject()
+	if p == nil || !workspace.SamePath(root, p.Root) {
+		return
+	}
+	branch, _, _ = strings.Cut(branch, "...")
+	if strings.HasPrefix(branch, "HEAD (") {
+		branch = T("Detached HEAD")
+	}
+	if p.Worktree == "" {
+		if a.mainBranches == nil {
+			a.mainBranches = map[string]string{}
+		}
+		if a.mainBranches[p.ID] != branch {
+			a.mainBranches[p.ID] = branch
+			a.checkoutGroups = nil
+		}
+	} else if w := a.state.Worktree(p.ID, p.Worktree); w != nil && w.Branch != branch {
+		// A detached label is presentation only, never a branch to base on.
+		if branch == T("Detached HEAD") {
+			branch = ""
+		}
+		if w.Branch != branch {
+			w.Branch = branch
+			a.checkoutGroups = nil
+			a.save()
+		}
+	}
+}
+
+func (a *App) rememberCheckoutView() {
+	if a.viewCheckout.project == "" {
+		return
+	}
+	if a.checkoutViews == nil {
+		a.checkoutViews = map[checkoutKey]checkoutView{}
+	}
+	a.checkoutViews[a.viewCheckout] = checkoutView{a.state.ActiveSession, a.splitID, a.preview}
+}
+
+func (a *App) ensureCheckoutGroups() {
+	if a.checkoutGroups != nil && a.checkoutGroupCount == len(a.state.Worktrees) && a.checkoutProjectCount == len(a.state.Projects) {
+		return
+	}
+	groups := map[string][]*checkoutGroup{}
+	index := map[checkoutKey]*checkoutGroup{}
+	for _, w := range a.state.Worktrees {
+		p := a.state.Project(w.ProjectID)
+		if p == nil || workspace.SamePath(w.Path, p.Root) {
+			continue
+		}
+		if len(groups[p.ID]) == 0 {
+			groups[p.ID] = append(groups[p.ID], &checkoutGroup{Key: checkoutKey{p.ID, ""}, Path: p.Root, Label: a.mainBranches[p.ID], MoreKey: p.ID + "\x00"})
+		}
+		name := w.Branch
+		if name == "" {
+			name = filepath.Base(w.Path)
+		}
+		groups[p.ID] = append(groups[p.ID], &checkoutGroup{Key: checkoutKey{p.ID, w.Path}, Label: name, Path: w.Path, MoreKey: p.ID + "\x00" + w.Path, Missing: w.Missing})
+	}
+	for _, list := range groups {
+		for _, g := range list {
+			index[g.Key] = g
+		}
+		slices.SortFunc(list[1:], func(a, b *checkoutGroup) int {
+			if c := strings.Compare(a.Label, b.Label); c != 0 {
+				return c
+			}
+			return strings.Compare(a.Path, b.Path)
+		})
+	}
+	a.checkoutGroups = groups
+	a.checkoutGroupIndex = index
+	a.checkoutGroupCount, a.checkoutProjectCount = len(a.state.Worktrees), len(a.state.Projects)
+}
+
+func (a *App) checkoutRows(rows []sidebarRow, p *workspace.Project, indices []int, query string, all, open bool) ([]sidebarRow, int) {
+	groups := a.checkoutGroups[p.ID]
+	for _, g := range groups {
+		g.Sessions = g.Sessions[:0]
+	}
+	// Bucket once per project; membership uses the same cached lookup as tabs.
+	// The index is built by ensureCheckoutGroups and reused on every frame.
+	for _, i := range indices {
+		s := a.state.Sessions[i]
+		key := checkoutKey{p.ID, a.checkoutFor(s)}
+		if g := a.checkoutGroupIndex[key]; g != nil {
+			g.Sessions = append(g.Sessions, i)
+		}
+	}
+	total := 0
+	for _, g := range groups {
+		groupMatch := all || strings.Contains(strings.ToLower(g.Label), query)
+		start := len(rows)
+		if open {
+			rows = append(rows, sidebarRow{Checkout: g})
+		}
+		count, hidden := 0, 0
+		expanded := !a.checkoutCollapsed[g.Key] || query != ""
+		for _, j := range g.Sessions {
+			s := &a.state.Sessions[j]
+			if !groupMatch && !strings.Contains(strings.ToLower(s.Name+" "+s.Agent), query) {
+				continue
+			}
+			count++
+			if !open || !expanded {
+				continue
+			}
+			if query == "" && !a.showAll[g.MoreKey] && count > sessionsShown && !a.keepShown(s) {
+				hidden++
+				continue
+			}
+			rows = append(rows, sidebarRow{Session: s, Nth: count - 1 - hidden, Depth: 1})
+		}
+		total += count
+		if !open {
+			continue
+		}
+		if count == 0 && !groupMatch {
+			rows = rows[:start]
+			continue
+		}
+		rows[start].Count = count
+		if !expanded {
+			continue
+		}
+		switch {
+		case count == 0:
+			rows = append(rows, sidebarRow{Depth: 1})
+		case hidden > 0:
+			rows = append(rows, sidebarRow{Of: p, Scope: g, More: hidden, Depth: 1})
+		case query == "" && a.showAll[g.MoreKey] && count > sessionsShown:
+			rows = append(rows, sidebarRow{Of: p, Scope: g, Less: true, Depth: 1})
+		}
+	}
+	return rows, total
+}
+
+func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
+	name := g.Label
+	if g.Key.cwd == "" && name == "" {
+		name = T("Main checkout")
+	}
+	selected := a.state.ActiveProject == g.Key.project && a.selectedWorktree() == g.Key.cwd
+	ui.Row(c.Key(g.MoreKey)).Height(28).Padding(0, 0, 0, sessionIndent).Gap(2).Children(func() {
+		ui.Box(c).Absolute().Left(guideX).Top(-1).Bottom(0).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
+		turn := float32(90)
+		label := Tf("Collapse worktree %s", name)
+		if a.checkoutCollapsed[g.Key] {
+			turn = 0
+			label = Tf("Expand worktree %s", name)
+		}
+		ui.ButtonBase(c.Key("fold")).Label(label).Size(18, 24).Center().TextColor(faint).Children(func() {
+			icon(c, "chevron").Size(11, 11).Rotate(turn)
+		}).OnClick(func() {
+			if a.checkoutCollapsed == nil {
+				a.checkoutCollapsed = map[checkoutKey]bool{}
+			}
+			a.checkoutCollapsed[g.Key] = !a.checkoutCollapsed[g.Key]
+		})
+		e := ui.ButtonBase(c.Key("checkout")).Label(Tf("Switch to worktree %s", name)).Tooltip(g.Path).Height(27).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).Radius(6).TextColor(muted).Disabled(g.Missing || a.worktrees.Busy)
+		if selected {
+			e.Background(accent.Alpha(.09)).TextColor(fg)
+		} else if e.Hovered() {
+			e.Background(hover)
+		}
+		e.Children(func() {
+			icon(c, "branch").Size(13, 13)
+			ui.Text(c, name).SingleLine().FontSize(11).Grow(1).MinWidth(0)
+			if g.Key.cwd == "" {
+				ui.Text(c, T("Main")).FontSize(9).TextColor(faint)
+			}
+			if g.Missing {
+				ui.Text(c, T("Missing")).FontSize(9).TextColor(yellow)
+			}
+			if a.checkoutCollapsed[g.Key] && count > 0 {
+				ui.Textf(c, "%d", count).FontSize(10).TextColor(faint)
+			}
+		}).OnClick(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) })
+	})
+}

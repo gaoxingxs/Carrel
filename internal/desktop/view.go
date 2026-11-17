@@ -153,19 +153,22 @@ func (a *App) sidebar(c *ui.Context) {
 			})
 		})
 		a.projectsHeading(c)
-		if a.state.ActiveProject != "" {
-			a.worktreeButton(c)
-		}
 		rows := a.sidebarRows()
 		a.sideList.Key = func(i int) any {
 			r := rows[i]
 			if r.Project != nil {
 				return "p-" + r.Project.ID
 			}
+			if r.Checkout != nil {
+				return "w-" + r.Checkout.MoreKey
+			}
 			if r.Session != nil {
 				return "s-" + r.Session.ID
 			}
 			if r.Of != nil {
+				if r.Scope != nil {
+					return "more-" + r.Scope.MoreKey
+				}
 				return "more-" + r.Of.ID
 			}
 			return i
@@ -174,12 +177,14 @@ func (a *App) sidebar(c *ui.Context) {
 			r := rows[i]
 			if r.Project != nil {
 				a.projectHeader(c, *r.Project, r.Count, i > 0)
+			} else if r.Checkout != nil {
+				a.checkoutHeader(c, r.Checkout, r.Count)
 			} else if r.Session != nil {
-				a.sessionRow(c, *r.Session, r.Nth)
+				a.sessionRow(c, *r.Session, r.Nth, r.Depth)
 			} else if r.Of != nil {
 				a.moreRow(c, r)
 			} else {
-				ui.Text(c, T("No sessions")).FontSize(11).TextColor(faint).Padding(6, 0, 6, sessionIndent+8)
+				ui.Text(c, T("No sessions")).FontSize(11).TextColor(faint).Padding(6, 0, 6, float32(sessionIndent+8+r.Depth*sessionIndent))
 			}
 		}).Grow(1).Padding(0, 4, 6, 4).Gap(1).Children(func() {
 			if len(rows) == 0 && a.search != "" {
@@ -259,9 +264,12 @@ func (a *App) toggleOpen(id string) {
 const sessionIndent = 18
 
 type sidebarRow struct {
-	Project *workspace.Project
-	Session *workspace.Session
-	Count   int
+	Checkout *checkoutGroup
+	Scope    *checkoutGroup
+	Depth    int
+	Project  *workspace.Project
+	Session  *workspace.Session
+	Count    int
 	// Nth is a session's place under its project, from 0.
 	Nth int
 	// More counts a project's sessions folded away, or Less folds them
@@ -287,6 +295,7 @@ func (a *App) keepShown(s *workspace.Session) bool {
 // every frame, so it reuses its buffers and points into the state.
 func (a *App) sidebarRows() []sidebarRow {
 	a.countActivity()
+	a.ensureCheckoutGroups()
 	query := strings.ToLower(a.search)
 	sessions := a.state.Sessions
 	newest := func(x, y int) int { return sessions[y].Updated.Compare(sessions[x].Updated) }
@@ -331,6 +340,16 @@ func (a *App) sidebarRows() []sidebarRow {
 		open := a.open[p.ID] || query != ""
 		header := len(rows)
 		rows = append(rows, sidebarRow{Project: p})
+		if len(a.checkoutGroups[p.ID]) > 0 {
+			var count int
+			rows, count = a.checkoutRows(rows, p, buckets[i], query, all, open)
+			if count == 0 && !all && len(rows) == header+1 {
+				rows = rows[:header]
+				continue
+			}
+			rows[header].Count = count
+			continue
+		}
 		count, hidden := 0, 0
 		fold := query == "" && !a.showAll[p.ID]
 		for _, j := range buckets[i] {
@@ -370,12 +389,16 @@ func (a *App) sidebarRows() []sidebarRow {
 // moreRow unfolds a project's older sessions, or folds them again.
 func (a *App) moreRow(c *ui.Context, r sidebarRow) {
 	id := r.Of.ID
+	if r.Scope != nil {
+		id = r.Scope.MoreKey
+	}
 	label := Tf("Show more · %d", r.More)
 	if r.Less {
 		label = T("Show less")
 	}
-	ui.Row(c.Key("more-row-"+id)).Padding(0, 0, 0, sessionIndent).Children(func() {
-		ui.Box(c.Key("guide")).Absolute().Left(guideX).Top(-1).Bottom(13).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
+	indent := float32(r.Depth * sessionIndent)
+	ui.Row(c.Key("more-row-"+id)).Padding(0, 0, 0, sessionIndent+indent).Children(func() {
+		ui.Box(c.Key("guide")).Absolute().Left(guideX + indent).Top(-1).Bottom(13).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
 		e := ui.ButtonBase(c.Key("more-"+id)).Label(label).Height(26).Padding(0, 8).Radius(6).TextColor(faint).Background(hover.Alpha(0))
 		if e.Hovered() {
 			e.Background(hover).TextColor(muted)
@@ -416,6 +439,9 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 		e.Drag(projectDrag(p.ID))
 		if active {
 			e.TextColor(fg)
+			if !a.open[p.ID] || len(a.checkoutGroups[p.ID]) == 0 {
+				e.Background(accent.Alpha(.06))
+			}
 		}
 		if e.Hovered() {
 			e.Background(hover).TextColor(fg)
@@ -447,9 +473,7 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 			}
 		})
 		e.OnClick(func() {
-			if p.ID == a.state.ActiveProject {
-				a.toggleOpen(p.ID)
-			} else {
+			if p.ID != a.state.ActiveProject {
 				a.selectProject(p.ID)
 			}
 		})
@@ -469,6 +493,16 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 				a.removeProject(p.ID)
 			}
 		})
+		if active || row.Hovered() {
+			iconButton(c, "worktrees", "branch", T("Worktrees")).Tooltip(T("Worktrees")+" · "+shortcut("N")).Size(24, 24).OnClick(func() {
+				if p.ID != a.state.ActiveProject {
+					a.selectProject(p.ID)
+				}
+				a.openWorktrees()
+			})
+		} else {
+			ui.Box(c.Key("worktrees-space")).Size(24, 24)
+		}
 		if row.Hovered() && mark == 0 {
 			iconButton(c, "new-in-project", "plus", Tf("New terminal in %s", p.Name)).Size(24, 24).OnClick(func() {
 				if p.ID != a.state.ActiveProject {
@@ -476,6 +510,8 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 				}
 				a.createTerminal()
 			})
+		} else {
+			ui.Box(c.Key("new-in-project-space")).Size(24, 24)
 		}
 		if mark != 0 {
 			line := ui.Box(c.Key("drop-mark")).Absolute().Left(4).Right(4).Height(2).Radius(1).Background(accent).IgnoreInput(true)
@@ -587,8 +623,9 @@ type sessionMark struct{}
 
 // sessionRow is a session under its project: in from it, on the project's
 // guide line, which the session in front lights.
-func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth int) {
-	row := ui.Row(c.Key("session-"+s.ID)).Padding(0, 0, 0, sessionIndent)
+func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth, depth int) {
+	indent := float32(depth * sessionIndent)
+	row := ui.Row(c.Key("session-"+s.ID)).Padding(0, 0, 0, sessionIndent+indent)
 	// Rows of a project just unfolded come in one after another; rows
 	// scrolled into view do not.
 	if at, ok := a.unfolded[s.ProjectID]; ok && time.Since(at) < 300*time.Millisecond {
@@ -596,9 +633,12 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth int) {
 		row.Transition(ui.ElementTransition{Animation: &in, Enter: &ui.Motion{Y: -6}})
 	}
 	row.Children(func() {
-		ui.Box(c.Key("guide")).Absolute().Left(guideX).Top(-1).Bottom(0).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
+		ui.Box(c.Key("guide")).Absolute().Left(guideX + indent).Top(-1).Bottom(0).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
+		if depth > 0 {
+			ui.Box(c).Absolute().Left(guideX).Top(-1).Bottom(0).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
+		}
 		if a.sessionSelected(s.ID) {
-			ui.Box(c.Key("in-front")).Absolute().Left(guideX - .5).Top(8).Bottom(8).Width(2).Radius(1).Background(accent).IgnoreInput(true).
+			ui.Box(c.Key("in-front")).Absolute().Left(guideX + indent - .5).Top(8).Bottom(8).Width(2).Radius(1).Background(accent).IgnoreInput(true).
 				Transition(ui.ElementTransition{Animation: &slide, Match: sessionMark{}})
 		}
 		a.sessionButton(c, s)

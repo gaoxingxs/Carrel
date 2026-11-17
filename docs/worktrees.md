@@ -10,13 +10,26 @@ Reviewed official documentation on 2026-11-17:
 | --- | --- | --- |
 | [Conductor](https://www.conductor.build/docs/first-workspace), [Git worktrees](https://www.conductor.build/docs/concepts/git-worktrees) | A workspace represents a task/branch; multiple agents may share it; explicit workspace lifecycle | One checkout per task, independent of conversation lifetime |
 | [Cursor](https://cursor.com/docs/configuration/worktrees) | Worktrees accompany parallel agents; setup, review/apply and cleanup have separate steps | Create/select explicitly; creation does not start an agent or dependency installer |
-| [Paseo](https://paseo.sh/docs/worktrees) | New versus existing branch; workspace lifecycle is independent of agents | A single selector and a new/existing branch form; session selection follows its original checkout |
+| [Paseo](https://paseo.sh/docs/worktrees) | New versus existing branch; workspace lifecycle is independent of agents | Explicit checkout selection and a new/existing branch form; session selection follows its original checkout |
 
 These are documentation-based observations, not a hands-on comparison of installed competitor apps. Carrel keeps its MyGo native UI.
 
 ## Use
 
-Click the branch selector beneath Projects, use the project's Worktrees context menu, or press Ctrl+Shift+N (Command+N on macOS). The dialog lists Git's registered checkouts and highlights the selected one. A tooltip shows its path. Choose New branch and a starting revision, or Existing branch. Git refuses a branch already checked out elsewhere.
+Projects with linked checkouts show `project → main checkout / worktrees → each checkout's sessions`. Projects without linked checkouts retain the flat session list. Click a checkout name to switch directly; its arrow only expands/collapses sessions. A branch name identifies the checkout and a tooltip shows its path. Selecting the current checkout is a no-op, including no Git reload. The selected row is tinted; a folded active project's header carries its selection. Missing checkouts stay visible for history but cannot be selected from the list.
+
+The project's branch icon, Worktrees context menu, or Ctrl+Shift+N (Command+N on macOS) opens creation/management. Choose New branch and a starting revision, or Existing branch. Git refuses a branch already checked out elsewhere. Switching away and back restores the last terminal, split and open file tab in that checkout for the current app lifetime. Hidden tabs and dirty buffers are retained. The selected checkout itself survives restart, as before.
+
+### Local Codeg reference (2026-11-17)
+
+Inspected `D:/dev/code/other/codeg` source, without changing it or launching Codeg:
+
+- `src/components/conversations/sidebar-conversation-grouping.ts:392,1419`: only repos with worktree children become containers; root and worktrees are sibling subgroups, each holding its own conversations. No child worktrees means no redundant root subgroup.
+- `src/components/conversations/sidebar-conversation-list.tsx:461`: in tabs-follow-folder mode, the name selects a scope and a separate chevron folds it. The selected child gets the highlight; a folded container represents its hidden selected scope. Codeg offers this mode as a preference; Carrel already scopes terminal tabs to checkouts.
+- `src/stores/folder-tabs-store.ts:23,102` and its tests: per-scope selection and file references survive switching, including deliberately empty selections. Carrel adopts this behavior without a new preference.
+- `src/lib/branch-switch.ts:7` and `src/hooks/use-switch-to-branch.ts`: a branch already checked out in a worktree navigates there. Codeg can additionally check out other branches in the root. Carrel's sidebar only navigates existing checkouts and never runs checkout as a side effect of selection.
+
+Carrel uses branch names with paths in tooltips, instead of Codeg's `alias [directory]` labels, to keep its narrower native sidebar compact. Its reusable row buffers and cached checkout/session mapping keep grouping off filesystem/Git paths. With 1,000 conversations, `BenchmarkWorktreeSidebarRows` measured 0.028 ms at zero worktrees and 0.096 ms at 100 worktrees; both measured 0 bytes and 0 allocations after warmup. This measures row organization only, not painting.
 
 The project must use the repository root as its main folder. Managed checkouts live beside it under `.carrel-worktrees/<repository-key>/<id>`. Source folders inside the repository are remapped; extra folders outside it stay shared. Files, Git operations and Open with use the selected checkout. Selecting a conversation restores its original checkout. The selected checkout survives a restart.
 
@@ -49,12 +62,13 @@ Windows amd64, Intel i7-1165G7, MyGo 0.8.3:
 - Opt-in herdr-core test: original checkout restored after app detach/reopen; tab close waited for confirmed terminal removal. Test terminals use Carrel's isolated core session and are removed afterward.
 - `go vet ./...`: passed on Windows and cross-vetted for darwin/arm64. macOS runtime behavior has not been tested here.
 - `go tool mygo build -skip-installer`: passed.
+- Nested-sidebar update: native UI tests cover selection versus folding, branch/session search, missing checkouts, and restoring terminal/split/file selections without losing dirty buffers. Full tests, targeted desktop race tests with the opt-in core test, both vet targets, and the Windows build passed. A fresh native smoke confirmed linked-checkout PTY round trip and child-process exit; results are in `artifacts/worktree-nav-native-20261117-100437/report/smoke.json`.
 - Native window smoke: visible native window, no WebView, PTY round trip in the selected linked checkout; test child processes ended with the window. Go runtime 35,989,752 bytes, live Go heap 15,163,376 bytes; shell ready in 1,422 ms including shell startup. These are one-run observations, not a peak-memory guarantee.
 - Tests exercise Chinese/space paths, branch collisions, occupied branches, invalid names, cancellation, disabled checkout hooks, ignored/untracked/modified files, hidden index flags, locked/main checkout protection, linked-index snapshots, stale UI responses, external discovery, persistence, extra-folder mapping and shared nested ref notifications.
 
 `BenchmarkWorkspaceFrame` builds and software-paints a 1440×900 window with 480 sessions and eight terminal views. It is a different measure from the redraw-only budget in ROADMAP. Preliminary sequential measurements were 9.99–11.44 ms before and 9.97–10.30 ms after; background machine load caused other runs to vary substantially. These measurements cannot establish a precise latency regression percentage.
 
-Final three-run medians (`-benchtime=1s -count=3`):
+Initial selector implementation, three-run medians (`-benchtime=1s -count=3`; predates the nested sidebar):
 
 | Measure | No remembered worktrees | 100 remembered worktrees |
 | --- | --- | --- |

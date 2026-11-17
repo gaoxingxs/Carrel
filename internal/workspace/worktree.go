@@ -15,6 +15,7 @@ type Worktree struct {
 	Branch    string `json:"branch,omitempty"`
 	Base      string `json:"base,omitempty"`
 	Managed   bool   `json:"managed,omitempty"`
+	Missing   bool   `json:"missing,omitempty"`
 }
 
 // Within is lexical and performs no disk I/O. Resolve still enforces the
