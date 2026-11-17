@@ -222,6 +222,8 @@ type App struct {
 	codeFor       *ui.Theme
 	// closeAnyway closes the window over unsaved edits, once asked.
 	closeAnyway bool
+	// sessionEnding skips dialogs when the OS has already decided to exit.
+	sessionEnding bool
 	// openers are the apps installed that the project can open in.
 	openers  []opener
 	toolForm toolForm
@@ -395,6 +397,8 @@ func Run(data, legacy, project, smoke string) error {
 		store.Warning = Tf("Couldn't bring AgentDesk's projects here: %v", adoptErr)
 	}
 	a := newApp(store, state)
+	offQuit := mygo.App.OnBeforeQuit(a.beforeQuit)
+	defer offQuit()
 	a.legacyKeys = legacyKeys(data, legacy)
 	if project != "" {
 		p, err := workspace.NormalizeProject(workspace.Project{Root: project})
@@ -435,17 +439,7 @@ func Run(data, legacy, project, smoke string) error {
 			ground = "#0b0e16"
 		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Carrel", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: ground, StateKey: "workspace", Content: ui.View(a.view)})
-		a.win.OnClose(func(e *mygo.CloseEvent) {
-			if a.closeAnyway || a.unsaved() == 0 {
-				return
-			}
-			e.PreventDefault()
-			a.ask(Tf("%d files have unsaved changes. Close anyway?", a.unsaved()), func() {
-				a.closeAnyway = true
-				a.win.Close()
-			})
-			a.win.Invalidate()
-		})
+		a.win.OnClose(a.beforeClose)
 		a.win.OnClosed(a.shutdown)
 		a.focused = a.win.IsFocused()
 		a.alertFn = a.showAlert
@@ -456,6 +450,7 @@ func Run(data, legacy, project, smoke string) error {
 		if store.Warning != "" {
 			a.notify(store.Warning)
 		}
+		a.noticeRecovery()
 		a.startDiscovery()
 		a.findAgents()
 		a.findOpeners()
@@ -595,10 +590,12 @@ func (a *App) shutdown() {
 	}
 	// Local programs end with the app; core terminals were only detached.
 	deadline := time.After(2 * time.Second)
+waitTerminals:
 	for _, t := range local {
 		select {
 		case <-t.Done():
 		case <-deadline:
+			break waitTerminals
 		}
 	}
 	a.save()

@@ -1,6 +1,6 @@
 # Carrel
 
-一个使用 **Go + MyGo v0.8.3 Native UI** 开发的 Agent CLI 桌面工作台。窗口、文件树、Git 面板、弹窗和终端均由原生 UI 绘制，没有 WebView 或 JavaScript 前端。
+一个使用 **Go + MyGo v0.9.2 Native UI** 开发的 Agent CLI 桌面工作台。窗口、文件树、Git 面板、弹窗和终端均由原生 UI 绘制，没有 WebView 或 JavaScript 前端。
 
 ![原生工作台](artifacts/native-welcome.png)
 
@@ -52,11 +52,14 @@ Markdown 文件默认按渲染效果显示，标题栏右侧可切换预览与�
 需要 Go 1.27.3+，Git 用于版本控制面板。Windows 需要支持 ConPTY 的 Windows 10/11；当前已在 Windows amd64 上完成原生窗口与终端验证。
 
 ```powershell
+$env:GOFLAGS = '-tags=mygo_nowebview'
 go tool mygo dev
 go tool mygo build -skip-installer
 ```
 
 MyGo CLI 会下载并校验终端 DLL，然后把它放入产物目录。普通 `go build` 不会自动准备这个动态库。无需 npm、Node、CGO 或 WebView2。
+
+Windows 构建使用 `mygo_nowebview` 去除 WebView2 代码。CI 和验收脚本已设置该标签；macOS 下此标签不改变后端。手机页面仍在手机浏览器中运行。
 
 ```powershell
 # 指定项目与独立数据目录
@@ -88,6 +91,8 @@ go test ./internal/desktop -run '^$' -bench BenchmarkNativeWorkspace1000Sessions
 默认数据位于 `%APPDATA%/Carrel`（其他平台使用 `os.UserConfigDir()`），包含 `workspace.json`、`history/*.vt`、窗口布局和新建的 `worktrees/<仓库标识>/<工作树ID>`。设置中的 **Data directory / 数据目录** 可以更改存放位置，重启后生效：默认迁移配置和会话记录、已有工作树保留原路径；也可以同时迁移 Carrel 创建的工作树，或使用独立数据空间。原数据保留备份；迁移需要空目标目录。旧版在项目旁创建的工作树仍可访问和管理。详见 [数据目录与迁移](docs/data-directory.md)。
 
 本程序原名 AgentDesk：首次启动会把 `%APPDATA%/AgentDesk` 的数据移到这里，并接管它留在 herdr-core 里的终端；AgentDesk 仍在运行时会提示先关闭它。配置与快照原子写入；文件和 Git 查询、配置和快照写盘在后台执行。使用本机终端时，退出会关闭各伪终端。
+
+Windows/macOS 关机或注销时，未保存的编辑会写入数据目录的 `recovery/<时间-批次>/`，不覆盖原文件。下次启动会提示恢复目录；按 `index.json` 中的原路径核对文本副本，再手动恢复需要的内容。副本保留原换行格式，数据目录迁移会一起复制；普通关闭仍提示确认。强制终止进程或断电无法保证执行备份。
 
 - 会话、文件、差异和图谱列表只绘制可见行。
 - 文件树按展开加载，不扫描整个仓库。监听项目根目录、已展开目录和 Git 元数据，450 ms 合并事件；窗口重新获得焦点时也会刷新。

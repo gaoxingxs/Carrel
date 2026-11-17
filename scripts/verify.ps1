@@ -1,7 +1,9 @@
 ﻿$ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$previousGoFlags = $env:GOFLAGS
 Push-Location -LiteralPath $repoRoot
 try {
+    $env:GOFLAGS = '-tags=mygo_nowebview'
     go tool mygo build -skip-installer
     if ($LASTEXITCODE -ne 0) { throw '构建失败' }
     $env:MYGO_GHOSTTY_VT = (Resolve-Path -LiteralPath 'dist\windows-amd64\ghostty-vt.dll').Path
@@ -43,5 +45,6 @@ try {
     Write-Host ('验证通过：' + $reportDir)
 }
 finally {
+    $env:GOFLAGS = $previousGoFlags
     Pop-Location
 }

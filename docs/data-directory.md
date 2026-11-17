@@ -6,7 +6,7 @@ Choosing another folder opens a dialog with three choices. The first is selected
 
 | Choice | Result on next start |
 | --- | --- |
-| Migrate settings and history; keep worktrees in place | Copy projects, sessions, terminal history, window layout, agent catalog and phone identity. Existing worktrees keep their paths. New ones use the new data directory. |
+| Migrate settings and history; keep worktrees in place | Copy projects, sessions, terminal history, editor recovery copies, window layout, agent catalog and phone identity. Existing worktrees keep their paths. New ones use the new data directory. |
 | Also migrate Carrel worktrees | Also copy managed, available worktrees, preserving staged/unstaged, untracked and ignored files. Repair Git registration and remap saved session paths. External and missing worktrees stay in place. |
 | Use an independent data space | Open the selected folder's existing workspace, or a fresh workspace if empty. Do not copy the current workspace. |
 
@@ -22,7 +22,7 @@ Existing worktrees in the legacy sibling `.carrel-worktrees` directory retain re
 
 ## Validation (2026-11-17)
 
-- Product package tests passed. `go test ./...` also picked up an unrelated local `artifacts/mygo-0.9.2-check` probe that fails against pinned MyGo 0.8.3; that probe was left unchanged.
+- Product package tests passed. The later MyGo 0.9.2 upgrade also verified that editor recovery copies follow the migrated data directory; see `VERIFICATION.md` for the upgrade checks.
 - Migration and native UI race tests passed, including C-to-D volume copying, staged/unstaged/untracked/ignored content, interrupted Git repair, rollback, default/cancel choices, and legacy checkout removal. The opt-in core preflight test checks the installed CLI's presentation JSON as well as API-shaped fixtures.
 - Windows build and Windows/darwin-arm64 vet passed. macOS runtime has not been exercised.
 - The built native app migrated a temporary workspace and its checkout from C to D, opened a visible window without WebView, and completed a PTY round trip in the new path. Git status retained the untracked fixture file, and test child processes exited. Report: `artifacts/data-native-20261117-104900/report-final/smoke.json`.

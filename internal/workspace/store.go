@@ -1,10 +1,12 @@
 package workspace
 
 import (
+	"bytes"
 	"carrel/internal/i18n"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -135,6 +137,10 @@ func (s *Store) Sweep(keep map[string]bool, before time.Time) error {
 }
 
 func atomicWrite(path string, data []byte) error {
+	return atomicWriteFrom(path, bytes.NewReader(data))
+}
+
+func atomicWriteFrom(path string, data io.WriterTo) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".carrel-*")
 	if err != nil {
 		return err
@@ -142,7 +148,7 @@ func atomicWrite(path string, data []byte) error {
 	tmp := f.Name()
 	defer os.Remove(tmp)
 	if err = f.Chmod(0600); err == nil {
-		_, err = f.Write(data)
+		_, err = data.WriteTo(f)
 	}
 	if err == nil {
 		err = f.Sync()
