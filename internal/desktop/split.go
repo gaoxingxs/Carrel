@@ -131,6 +131,9 @@ func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool)
 				})
 			}
 		}
+		if a.conversationPane(c, id, l, focus) {
+			return
+		}
 		v := terminal.View(c.Key("term-"+id), l.Term).Grow(1).FillWidth().MinHeight(0)
 		if focus {
 			v.AutoFocus()

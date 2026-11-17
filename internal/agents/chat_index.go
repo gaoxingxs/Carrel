@@ -1,0 +1,168 @@
+package agents
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+const chatRecordLimit = 16 << 20
+
+// ChatRef is a small index entry. Bodies remain on disk until a visible row
+// asks for them, so opening a large conversation does not retain its JSONL.
+type ChatRef struct {
+	ID, Kind, Preview, Tool, CallID string
+	At, Offset                      int64
+	Length, Part                    int
+	Error                           bool
+}
+
+// ChatIndex is owned by one reader goroutine, never by the UI thread.
+type ChatIndex struct {
+	Agent, Path string
+	Offset      int64
+	info        os.FileInfo
+	boundary    [32]byte
+	head        [32]byte
+	headLen     int
+	seenSize    int64
+	seenMod     int64
+	// BytesRead counts transcript bytes, useful for testing incremental work.
+	BytesRead int64
+}
+
+// Scan reads bounded batches. An incomplete line remains unread until the
+// file grows. A replacement, truncation or rewritten boundary resets the view.
+func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool, err error) {
+	f, err := os.Open(s.Path)
+	if err != nil {
+		return nil, false, false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, false, false, err
+	}
+	if s.info != nil && os.SameFile(s.info, info) && info.Size() == s.seenSize && info.ModTime().UnixNano() == s.seenMod {
+		return nil, false, false, nil
+	}
+	reset = s.info == nil || !os.SameFile(s.info, info) || info.Size() < s.Offset
+	if !reset && s.Offset > 0 {
+		reset = chatDigest(f, max(0, s.Offset-256), s.Offset) != s.boundary || chatDigest(f, 0, int64(s.headLen)) != s.head
+		if info.Size() == s.seenSize && info.ModTime().UnixNano() != s.seenMod {
+			reset = true
+		}
+	}
+	if reset {
+		s.Offset, s.headLen = 0, 0
+	}
+	s.info = info
+	if _, err = f.Seek(s.Offset, io.SeekStart); err != nil {
+		return
+	}
+	r := bufio.NewReaderSize(io.LimitReader(f, info.Size()-s.Offset), 64<<10)
+	start := s.Offset
+	for count := 0; count < 512 && s.Offset-start < 2<<20; count++ {
+		if err = ctx.Err(); err != nil {
+			return
+		}
+		var line []byte
+		n, oversized := 0, false
+		for {
+			if err = ctx.Err(); err != nil {
+				return
+			}
+			part, e := r.ReadSlice('\n')
+			n += len(part)
+			if n <= chatRecordLimit {
+				line = append(line, part...)
+			} else {
+				oversized = true
+				line = nil
+			}
+			if errors.Is(e, bufio.ErrBufferFull) {
+				continue
+			}
+			if e != nil {
+				if !errors.Is(e, io.EOF) {
+					err = e
+					return
+				}
+				s.seenSize, s.seenMod = info.Size(), info.ModTime().UnixNano()
+				s.remember(f)
+				return refs, reset, false, nil
+			}
+			break
+		}
+		s.BytesRead += int64(n)
+		if oversized {
+			refs = append(refs, ChatRef{ID: fmt.Sprintf("large:%d", s.Offset), Kind: "large", Offset: s.Offset, Length: n})
+		} else {
+			for i, m := range ChatLine(s.Agent, bytes.TrimSpace(line)) {
+				id := m.ID
+				if id == "" {
+					id = fmt.Sprintf("%d:%d", s.Offset, i)
+				}
+				preview := m.Text
+				if len(preview) > 320 {
+					preview = cut(preview, 320)
+				}
+				preview = strings.Join(strings.Fields(preview), " ")
+				refs = append(refs, ChatRef{ID: id, Kind: m.Kind, Preview: preview, Tool: m.Tool, CallID: m.CallID, At: m.At, Offset: s.Offset, Length: n, Part: i, Error: m.Error})
+			}
+		}
+		s.Offset += int64(n)
+	}
+	s.remember(f)
+	more = s.Offset < info.Size()
+	if !more {
+		s.seenSize, s.seenMod = info.Size(), info.ModTime().UnixNano()
+	}
+	return
+}
+
+func (s *ChatIndex) remember(f *os.File) {
+	s.boundary = chatDigest(f, max(0, s.Offset-256), s.Offset)
+	if s.headLen == 0 && s.Offset > 0 {
+		s.headLen = int(min(256, s.Offset))
+		s.head = chatDigest(f, 0, int64(s.headLen))
+	}
+}
+
+func chatDigest(f *os.File, start, end int64) [32]byte {
+	b := make([]byte, end-start)
+	_, _ = f.ReadAt(b, start)
+	return sha256.Sum256(b)
+}
+
+// Read resolves one immutable reference. A later file rewrite is detected by
+// Scan; callers discard reads whose index generation no longer matches.
+func (s *ChatIndex) Read(ref ChatRef) (ChatMessage, error) {
+	if ref.Length > chatRecordLimit || ref.Length <= 0 {
+		return ChatMessage{}, errors.New("record exceeds the display limit")
+	}
+	f, err := os.Open(s.Path)
+	if err != nil {
+		return ChatMessage{}, err
+	}
+	defer f.Close()
+	b := make([]byte, ref.Length)
+	if _, err = f.ReadAt(b, ref.Offset); err != nil {
+		return ChatMessage{}, err
+	}
+	messages := ChatLine(s.Agent, bytes.TrimSpace(b))
+	if ref.Part < 0 || ref.Part >= len(messages) {
+		return ChatMessage{}, errors.New("conversation changed")
+	}
+	m := messages[ref.Part]
+	if m.ID != "" && m.ID != ref.ID {
+		return ChatMessage{}, errors.New("conversation changed")
+	}
+	return m, nil
+}

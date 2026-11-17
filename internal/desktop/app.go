@@ -93,6 +93,8 @@ type historyWrite struct {
 }
 
 type App struct {
+	chats                map[string]*chatView
+	chatInputCheck       func(agentproc.Agent) bool // nil uses the live process identity
 	tasks                taskBoard
 	taskEdit             taskEditor
 	taskStart            taskStartForm

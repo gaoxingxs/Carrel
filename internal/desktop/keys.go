@@ -37,6 +37,11 @@ func cmdShortcut(key string) string {
 var digitKeys = []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
 
 func (a *App) shortcuts(c *ui.Context) {
+	if v := a.chats[a.state.ActiveSession]; v != nil && !v.terminal && !a.overview && !a.tasks.Open && a.preview == nil {
+		if c.Shortcut(appMod, ui.KeyF) {
+			v.showAnchors()
+		}
+	}
 	keys := []struct {
 		mods ui.Modifiers
 		key  ui.Key
