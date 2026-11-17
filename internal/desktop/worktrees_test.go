@@ -50,7 +50,12 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	i18n.Set("")
 	t.Cleanup(func() { i18n.Set("zh") })
 	a, p, tt := worktreeFixture(t)
-	click(t, tt, "Worktrees")
+	if err := tt.RightClick("Project Worktree demo"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Worktrees"); err != nil {
+		t.Fatal(err)
+	}
 	waitUI(t, tt, func() bool { return !a.worktrees.Loading })
 	if a.worktrees.Error != "" {
 		t.Fatal(a.worktrees.Error)
@@ -116,8 +121,19 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	// context menu, without knowing about the project Worktrees dialog.
 	a.worktrees.Open = false
 	tt.Frame()
-	if _, ok := tt.Find("Remove worktree feat/ui"); !ok {
-		t.Fatal("missing sidebar removal")
+	if _, ok := tt.Find("Remove worktree feat/ui"); ok {
+		t.Fatal("removal shown before the pointer is on the row")
+	}
+	row, ok := tt.Find("Switch to worktree feat/ui")
+	if !ok {
+		t.Fatal("missing checkout row")
+	}
+	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	for _, label := range []string{"Remove worktree feat/ui", "New terminal in feat/ui"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("hover lacks %q", label)
+		}
 	}
 	if err := tt.RightClick("Switch to worktree feat/ui"); err != nil {
 		t.Fatal(err)
@@ -126,8 +142,14 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if !strings.Contains(a.confirmText, "feat/ui") {
+		t.Fatalf("confirmation does not name the branch: %q", a.confirmText)
+	}
 	click(t, tt, "Confirm")
 	waitUI(t, tt, func() bool { return !a.worktrees.Busy && !a.worktrees.Loading })
+	if a.worktrees.Open {
+		t.Fatal("sidebar removal opened the Worktrees dialog")
+	}
 	if a.worktrees.Error != "" {
 		t.Fatal(a.worktrees.Error)
 	}
@@ -140,8 +162,8 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	if err = a.launch(workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Cwd: record.Path}, p); err == nil {
 		t.Fatal("missing session silently resumed in main")
 	}
-	if _, err = gitrepo.Run(a.ctx, p.Root, "rev-parse", "--verify", "feat/ui"); err != nil {
-		t.Fatal("branch was removed", err)
+	if _, err = gitrepo.Run(a.ctx, p.Root, "rev-parse", "--verify", "refs/heads/feat/ui"); err == nil {
+		t.Fatal("branch kept")
 	}
 }
 

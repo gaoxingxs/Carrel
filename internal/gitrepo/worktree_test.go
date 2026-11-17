@@ -66,21 +66,21 @@ func TestWorktreeLifecycleAndProtection(t *testing.T) {
 			t.Fatalf("accepted %q", branch)
 		}
 	}
-	if err := RemoveWorktree(ctx, root, root, common); err == nil {
+	if _, err := RemoveWorktree(ctx, root, root, common); err == nil {
 		t.Fatal("removed primary checkout")
 	}
-	if err := RemoveWorktree(ctx, root, path, "wrong repo"); err == nil {
+	if _, err := RemoveWorktree(ctx, root, path, "wrong repo"); err == nil {
 		t.Fatal("ignored repository identity")
 	}
 	run("worktree", "lock", path)
-	if err := RemoveWorktree(ctx, root, path, common); err == nil {
+	if _, err := RemoveWorktree(ctx, root, path, common); err == nil {
 		t.Fatal("removed locked checkout")
 	}
 	run("worktree", "unlock", path)
 	if _, err := Run(ctx, path, "switch", "--detach"); err != nil {
 		t.Fatal(err)
 	}
-	if err := RemoveWorktree(ctx, root, path, common); err == nil {
+	if _, err := RemoveWorktree(ctx, root, path, common); err == nil {
 		t.Fatal("removed detached HEAD")
 	}
 	if _, err := Run(ctx, path, "switch", "feat/中文"); err != nil {
@@ -94,7 +94,7 @@ func TestWorktreeLifecycleAndProtection(t *testing.T) {
 		if err := os.WriteFile(full, []byte("keep\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := RemoveWorktree(ctx, root, path, common); err == nil {
+		if _, err := RemoveWorktree(ctx, root, path, common); err == nil {
 			t.Fatalf("deleted %s", name)
 		}
 		if name == "a.txt" {
@@ -110,14 +110,24 @@ func TestWorktreeLifecycleAndProtection(t *testing.T) {
 	if err := os.Remove(filepath.Join(path, "cache")); err != nil {
 		t.Fatal(err)
 	}
-	if err := RemoveWorktree(ctx, root, path, common); err != nil {
+	branch, err := RemoveWorktree(ctx, root, path, common)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("directory remains: %v", err)
 	}
-	if run("rev-parse", "feat/中文") != base {
-		t.Fatal("deleted branch")
+	if branch != "feat/中文" || run("rev-parse", "feat/中文") != base {
+		t.Fatalf("removal touched branch %q", branch)
+	}
+	if _, err := DeleteBranch(ctx, root, "--force"); err == nil {
+		t.Fatal("accepted an option as a branch")
+	}
+	if note, err := DeleteBranch(ctx, root, branch); err != nil || !strings.Contains(note, branch) {
+		t.Fatalf("branch kept: %q %v", note, err)
+	}
+	if _, err := Run(ctx, root, "rev-parse", "--verify", "refs/heads/"+branch); err == nil {
+		t.Fatal("branch remains")
 	}
 	if run("status", "--porcelain") != "" {
 		t.Fatal("main checkout changed")
@@ -136,7 +146,7 @@ func TestWorktreeRejectsHiddenIndexEdits(t *testing.T) {
 		if _, err := Run(ctx, path, "update-index", "--"+flag, "a.txt"); err != nil {
 			t.Fatal(err)
 		}
-		if err := RemoveWorktree(ctx, root, path, common); err == nil {
+		if _, err := RemoveWorktree(ctx, root, path, common); err == nil {
 			t.Fatalf("removed with %s", flag)
 		}
 		if _, err := Run(ctx, path, "update-index", "--no-"+flag, "a.txt"); err != nil {

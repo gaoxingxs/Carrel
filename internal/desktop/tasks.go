@@ -163,18 +163,12 @@ func (a *App) removeTask(id string) {
 
 func (a *App) tasksButton(c *ui.Context) {
 	a.taskGroups()
-	b := ui.ButtonBase(c.Key("tasks-button")).Label(T("Tasks")).Height(34).Margin(0, 8, 6, 8).Padding(0, 10).Gap(9).Radius(7).TextColor(muted)
-	if a.tasks.Open {
-		b.Background(accent.Alpha(.12)).TextColor(accent)
-	} else if b.Hovered() {
-		b.Background(hover)
-	}
-	b.Children(func() {
-		icon(c, "check").Size(16, 16)
+	navButton(c, "tasks-button", T("Tasks"), a.tasks.Open).Children(func() {
+		icon(c, "todo").Size(15, 15)
 		ui.Text(c, T("Tasks")).FontSize(13)
 		ui.Box(c).Grow(1)
 		if a.tasks.remaining > 0 {
-			ui.Textf(c, "%d", a.tasks.remaining).FontSize(11).TextColor(muted)
+			ui.Textf(c, "%d", a.tasks.remaining).FontSize(11).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
 		}
 	}).OnClick(a.toggleTasks).Tooltip(shortcut("D"))
 }

@@ -408,8 +408,8 @@ var fileIcons = func() map[string]*ui.SVG {
 		out["kind-"+letters] = monogram(letters)
 	}
 	// The toolbar's, in the toolbar's own lines.
-	out["file-plus"] = svg(`<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8Z"/><path d="M14 3v5h5M12 11.5v6M9 14.5h6"/>`)
-	out["folder-plus"] = svg(`<path d="M3 7V5h6l2 2h10v12H3Z"/><path d="M12 10.5v5m-2.5-2.5h5"/>`)
+	out["file-plus"] = svg(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M9 15h6M12 18v-6"/>`)
+	out["folder-plus"] = svg(`<path d="M12 10v6M9 13h6M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>`)
 	return out
 }()
 

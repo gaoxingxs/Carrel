@@ -190,7 +190,7 @@ func TestTitleBarAsHighAsWindowButtons(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.view, 1300, 820)
 	tt.Frame()
-	if e, ok := tt.Find("设置 · " + cmdShortcut(",")); !ok || math.Abs(float64(e.Y+e.H/2-titleBarHeight/2)) > .5 {
+	if e, ok := tt.Find(T("Show or hide the file panel")); !ok || math.Abs(float64(e.Y+e.H/2-titleBarHeight/2)) > .5 {
 		t.Fatalf("title bar buttons not centered in its %d DIPs: %+v", titleBarHeight, e)
 	}
 }

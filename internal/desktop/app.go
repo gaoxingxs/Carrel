@@ -172,6 +172,9 @@ type App struct {
 	commit         *commitView
 	monitorTargets chan []processTarget
 	search         string
+	// searchOpen shows the sidebar's search field in place of its button;
+	// it closes, empty, once focus has been in it and left.
+	searchOpen, searchFocus, searchFocused bool
 	// open are the projects that list their sessions; the rest fold.
 	// unfolded is when each was last opened, as its rows come in.
 	open     map[string]bool
