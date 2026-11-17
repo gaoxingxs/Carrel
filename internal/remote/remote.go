@@ -1,0 +1,378 @@
+// Package remote lets a phone, or any browser, follow Carrel's agents: on
+// the same network, or through a tunnel of the person's own. Everything
+// past the page itself goes through a Noise connection (IK) whose key the
+// pairing QR code carries in its fragment, which browsers never send: on
+// plain HTTP, whoever listens on the network reads nothing, and a device
+// gets in only with a pairing code once, then with its own key.
+package remote
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/flynn/noise"
+)
+
+// Prologue binds the handshake to this protocol and its version.
+const Prologue = "carrel-phone/1"
+
+// DefaultPort is where the server listens unless told otherwise.
+const DefaultPort = 7391
+
+// Pairing, after Ovis: a code of six digits lives ten minutes and five
+// wrong tries spend it; twenty failures in ten minutes stop pairing for ten.
+const (
+	codeLife   = 10 * time.Minute
+	codeTries  = 5
+	failWindow = 10 * time.Minute
+	failLimit  = 20
+	pauseFor   = 10 * time.Minute
+)
+
+var suite = noise.NewCipherSuite(noise.DH25519, noise.CipherChaChaPoly, noise.HashSHA256)
+
+// Why a device was not let in, as the phone shows it.
+const (
+	errNotPaired = "not_paired"
+	errCodeWrong = "code_wrong"
+	errCodeOld   = "code_expired"
+	errPaused    = "paused"
+	errBadHello  = "bad_hello"
+)
+
+// Info is what a phone shows of the computer it reached.
+type Info struct {
+	Name string `json:"name"`
+	Lang string `json:"lang,omitempty"`
+}
+
+// Server is phone access: the pairing state, the paired devices and the
+// connections, and the web server while it runs.
+type Server struct {
+	dir string
+	key noise.DHKey
+
+	mu         sync.Mutex
+	devices    []Device
+	code       string
+	codeRole   string // the role the code pairs a device in
+	codeUntil  time.Time
+	codeMisses int
+	fails      []time.Time
+	pausedTill time.Time
+	peers      map[*peer]struct{}
+	board      []byte
+	info       Info
+	hosts      []string
+	host       Host
+	vapid      *ecdsa.PrivateKey
+	pushClient *http.Client
+	pushErrs   map[string]string // the last push that failed, by device
+	srv        *http.Server
+	addr       string
+	// changed is told, on a goroutine of the server, that the devices or
+	// the connections changed.
+	changed func()
+	now     func() time.Time
+}
+
+// Open reads the key and the devices kept in dir, making the key the first
+// time. Nothing listens until Start.
+func Open(dir string, changed func()) (*Server, error) {
+	key, err := loadKey(dir)
+	if err != nil {
+		return nil, err
+	}
+	devices, err := loadDevices(dir)
+	if err != nil {
+		return nil, err
+	}
+	vapid, err := loadVAPID(dir)
+	if err != nil {
+		return nil, err
+	}
+	if changed == nil {
+		changed = func() {}
+	}
+	return &Server{dir: dir, key: key, devices: devices, vapid: vapid, pushClient: &http.Client{Timeout: 15 * time.Second}, pushErrs: map[string]string{}, peers: map[*peer]struct{}{}, changed: changed, now: time.Now}, nil
+}
+
+// PublicKey is the key the phone checks Carrel by.
+func (s *Server) PublicKey() []byte { return s.key.Public }
+
+// SetInfo sets what phones show of this computer, as they connect.
+func (s *Server) SetInfo(info Info) {
+	s.mu.Lock()
+	s.info = info
+	s.mu.Unlock()
+}
+
+// Start listens on listen (":7391" for every address); requests only come
+// in from private networks and this computer (see allowedPeer). hosts are
+// names, besides addresses and this computer's, the page may be opened
+// under: a tunnel's.
+func (s *Server) Start(listen string, hosts []string) error {
+	s.mu.Lock()
+	if s.srv != nil {
+		s.hosts = slices.Clone(hosts)
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	s.mu.Lock()
+	s.srv, s.addr, s.hosts = srv, ln.Addr().String(), slices.Clone(hosts)
+	s.mu.Unlock()
+	go func() { _ = srv.Serve(ln) }()
+	return nil
+}
+
+// SetHosts replaces the extra names the page may be opened under.
+func (s *Server) SetHosts(hosts []string) {
+	s.mu.Lock()
+	s.hosts = slices.Clone(hosts)
+	s.mu.Unlock()
+}
+
+// Running reports that the server listens.
+func (s *Server) Running() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.srv != nil
+}
+
+// Addr is the address the server listens on, "" when stopped.
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.addr
+}
+
+// Stop closes the server and every connection.
+func (s *Server) Stop() {
+	s.mu.Lock()
+	srv := s.srv
+	s.srv, s.addr = nil, ""
+	peers := slices.Collect(func(yield func(*peer) bool) {
+		for p := range s.peers {
+			if !yield(p) {
+				return
+			}
+		}
+	})
+	s.mu.Unlock()
+	for _, p := range peers {
+		p.close("stopped")
+	}
+	if srv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+	}
+}
+
+// Code is the pairing code, made anew when the last one was spent or ran
+// out, with when it runs out.
+func (s *Server) Code() (string, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.code == "" || !s.now().Before(s.codeUntil) {
+		n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+		if err != nil {
+			return "", time.Time{}
+		}
+		s.code, s.codeUntil, s.codeMisses = fmt.Sprintf("%06d", n.Int64()), s.now().Add(codeLife), 0
+	}
+	return s.code, s.codeUntil
+}
+
+// Link is the address a phone opens to pair: base, the page's address as
+// the phone reaches it, with Carrel's key and the code in its fragment.
+func (s *Server) Link(base string) string {
+	code, _ := s.Code()
+	frag := url.Values{}
+	frag.Set("k", base64.RawURLEncoding.EncodeToString(s.key.Public))
+	frag.Set("c", code)
+	return strings.TrimRight(base, "/") + "/#" + frag.Encode()
+}
+
+// Devices are the devices paired, the first paired first.
+func (s *Server) Devices() []Device {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.devices)
+}
+
+// Connected reports which devices are connected now, by ID.
+func (s *Server) Connected() map[string]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	on := map[string]int{}
+	for p := range s.peers {
+		on[p.device]++
+	}
+	return on
+}
+
+// Remove unpairs a device and closes its connections at once.
+func (s *Server) Remove(id string) error {
+	s.mu.Lock()
+	i := slices.IndexFunc(s.devices, func(d Device) bool { return d.ID == id })
+	if i < 0 {
+		s.mu.Unlock()
+		return nil
+	}
+	s.devices = slices.Delete(slices.Clone(s.devices), i, i+1)
+	err := saveDevices(s.dir, s.devices)
+	var gone []*peer
+	for p := range s.peers {
+		if p.device == id {
+			gone = append(gone, p)
+		}
+	}
+	s.mu.Unlock()
+	for _, p := range gone {
+		p.close("removed")
+	}
+	go s.changed()
+	return err
+}
+
+// Board is what the phones list, which they get as it changes.
+type Board struct {
+	Agents []Agent `json:"agents"`
+}
+
+// Agent is one agent at work on the board.
+type Agent struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Agent   string `json:"agent"`
+	Project string `json:"project,omitempty"`
+	// Group is 0 for those that need the person, 1 at work, 2 the rest.
+	Group int `json:"group"`
+	// State is idle, working, done, blocked, error or attention; Status
+	// says it in the interface's language.
+	State  string `json:"state,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Status string `json:"status,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Since  int64  `json:"since"` // Unix milliseconds
+}
+
+// SetBoard has every phone show b, when it changed.
+func (s *Server) SetBoard(b Board) {
+	if b.Agents == nil {
+		b.Agents = []Agent{}
+	}
+	data, err := json.Marshal(struct {
+		T string `json:"t"`
+		Board
+	}{"board", b})
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	if bytes.Equal(data, s.board) {
+		s.mu.Unlock()
+		return
+	}
+	s.board = data
+	peers := make([]*peer, 0, len(s.peers))
+	for p := range s.peers {
+		peers = append(peers, p)
+	}
+	s.mu.Unlock()
+	for _, p := range peers {
+		p.push(data)
+	}
+}
+
+// hello is what the phone says in the first handshake message.
+type hello struct {
+	V     int    `json:"v"`
+	Code  string `json:"code,omitempty"`
+	Label string `json:"label,omitempty"`
+}
+
+// welcome is Carrel's answer in the second: the device, or why not.
+type welcome struct {
+	V      int    `json:"v"`
+	Error  string `json:"error,omitempty"`
+	Device string `json:"device,omitempty"`
+	// Role is the device's: "" to answer, RoleWatch to watch only.
+	Role string `json:"role,omitempty"`
+	// VAPID is the key push alerts are signed with, for the page to
+	// subscribe with; Push, that this device has.
+	VAPID string `json:"vapid,omitempty"`
+	Push  bool   `json:"push,omitempty"`
+	Info
+}
+
+// admit lets in a paired device, or pairs one that brings the code.
+func (s *Server) admit(key []byte, h hello) (Device, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if i := slices.IndexFunc(s.devices, func(d Device) bool { return subtle.ConstantTimeCompare(d.Key, key) == 1 }); i >= 0 {
+		s.devices = slices.Clone(s.devices)
+		s.devices[i].Seen = now
+		if h.Label != "" && s.devices[i].Label == "" {
+			s.devices[i].Label = cleanLabel(h.Label)
+		}
+		_ = saveDevices(s.dir, s.devices)
+		return s.devices[i], ""
+	}
+	if h.Code == "" {
+		return Device{}, errNotPaired
+	}
+	if now.Before(s.pausedTill) {
+		return Device{}, errPaused
+	}
+	if s.code == "" || !now.Before(s.codeUntil) {
+		s.failed(now)
+		return Device{}, errCodeOld
+	}
+	if subtle.ConstantTimeCompare([]byte(h.Code), []byte(s.code)) != 1 {
+		if s.codeMisses++; s.codeMisses >= codeTries {
+			s.code = ""
+		}
+		s.failed(now)
+		return Device{}, errCodeWrong
+	}
+	// A code pairs one device.
+	s.code = ""
+	d := Device{ID: deviceID(key), Key: slices.Clone(key), Label: cleanLabel(h.Label), Role: s.codeRole, Added: now, Seen: now}
+	s.devices = append(slices.Clone(s.devices), d)
+	_ = saveDevices(s.dir, s.devices)
+	return d, ""
+}
+
+// failed counts a failed pairing, pausing pairing after too many.
+func (s *Server) failed(now time.Time) {
+	s.fails = slices.DeleteFunc(append(s.fails, now), func(t time.Time) bool { return now.Sub(t) > failWindow })
+	if len(s.fails) >= failLimit {
+		s.pausedTill, s.fails, s.code = now.Add(pauseFor), nil, ""
+	}
+}
+
+var errClosed = errors.New("closed")

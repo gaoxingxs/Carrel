@@ -127,27 +127,76 @@ func (c *Client) Attach(ctx context.Context, address string, cols, rows, history
 	return &Stream{c: c, channel: r.Channel, rt: c.route(r.Channel)}, nil
 }
 
-func (s *Stream) Read(p []byte) (int, error) {
-	if len(s.pending) == 0 {
-		s.rt.mu.Lock()
-		for len(s.rt.queue) == 0 && !s.rt.ended {
-			s.rt.cond.Wait()
-		}
-		if len(s.rt.queue) == 0 {
-			s.rt.mu.Unlock()
-			s.c.forget(s.channel, s.rt)
-			return 0, io.EOF
-		}
-		s.pending = s.rt.queue[0]
-		s.rt.queue = s.rt.queue[1:]
-		s.rt.mu.Unlock()
+// Watch attaches as an observer, which neither types nor sets the size: the
+// screen comes at the terminal's own size, cols × rows as it is now, and
+// Next reports each size it takes after.
+func (c *Client) Watch(ctx context.Context, address string, cols, rows, history int) (*Stream, error) {
+	var r struct {
+		Channel uint32 `json:"channel"`
 	}
-	n := copy(p, s.pending)
-	s.pending = s.pending[n:]
+	params := map[string]any{"terminal": address, "cols": cols, "rows": rows, "history": history, "observe": true, "resize_notifications": true}
+	if err := c.Call(ctx, "terminal.attach", params, &r); err != nil {
+		return nil, err
+	}
+	return &Stream{c: c, channel: r.Channel, rt: c.route(r.Channel)}, nil
+}
+
+// next takes the stream's next frame, waiting for one; io.EOF once ended.
+func (s *Stream) next() (frame, error) {
+	s.rt.mu.Lock()
+	defer s.rt.mu.Unlock()
+	for len(s.rt.queue) == 0 && !s.rt.ended {
+		s.rt.cond.Wait()
+	}
+	if len(s.rt.queue) == 0 {
+		s.c.forget(s.channel, s.rt)
+		return frame{}, io.EOF
+	}
+	f := s.rt.queue[0]
+	s.rt.queue = s.rt.queue[1:]
+	return f, nil
+}
+
+func (s *Stream) credit(n int) {
 	var credit [4]byte
 	binary.LittleEndian.PutUint32(credit[:], uint32(n))
 	_ = s.c.send(s.channel, kindCredit, credit[:])
+}
+
+func (s *Stream) Read(p []byte) (int, error) {
+	for len(s.pending) == 0 {
+		f, err := s.next()
+		if err != nil {
+			return 0, err
+		}
+		if f.kind == kindData {
+			s.pending = f.payload
+		}
+	}
+	n := copy(p, s.pending)
+	s.pending = s.pending[n:]
+	s.credit(n)
 	return n, nil
+}
+
+// Next returns the next of what the core sends a watcher: output, or the
+// size the terminal took, which comes before the output written at it.
+func (s *Stream) Next() (data []byte, size *Size, err error) {
+	for {
+		f, err := s.next()
+		if err != nil {
+			return nil, nil, err
+		}
+		switch f.kind {
+		case kindData:
+			s.credit(len(f.payload))
+			return f.payload, nil, nil
+		case kindResize:
+			if len(f.payload) >= 4 {
+				return nil, &Size{Cols: int(binary.LittleEndian.Uint16(f.payload)), Rows: int(binary.LittleEndian.Uint16(f.payload[2:]))}, nil
+			}
+		}
+	}
 }
 
 func (s *Stream) Write(p []byte) (int, error) {

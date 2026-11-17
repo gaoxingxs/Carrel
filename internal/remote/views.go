@@ -1,0 +1,396 @@
+package remote
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"slices"
+	"time"
+
+	"carrel/internal/agents"
+)
+
+// Host is what phones reach of the app beyond the board. Its methods are
+// called on the server's goroutines, never the window's.
+type Host interface {
+	// Transcript is the transcript of the agent at id: its kind and path,
+	// "" when none is known.
+	Transcript(id string) (agent, path string)
+	// Type sends data to the agent's terminal as if typed.
+	Type(id string, data []byte) error
+	// Paste pastes text into the agent's terminal: bracketed when its
+	// program asks, so a line break in it does not send it.
+	Paste(id, text string) error
+	// Watch follows a herdr-core terminal from its screen on; nil without
+	// an error for a terminal this app runs, whose Screen is read instead.
+	Watch(id string) (Watcher, error)
+	// Screen is the text at the end of a terminal this app runs.
+	Screen(id string) (string, error)
+}
+
+// Watcher is a terminal's output as it comes, at the terminal's own size.
+type Watcher interface {
+	Size() (cols, rows int)
+	// Next returns output, or the size the terminal took (cols > 0).
+	Next() (data []byte, cols, rows int, err error)
+	Close() error
+}
+
+// SetHost connects the server to the app.
+func (s *Server) SetHost(h Host) {
+	s.mu.Lock()
+	s.host = h
+	s.mu.Unlock()
+}
+
+func (s *Server) theHost() Host {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.host
+}
+
+const (
+	chatTail    = 2 << 20 // bytes of a transcript read when it opens
+	chatEntries = 300     // entries sent when it opens
+	chatPoll    = time.Second
+	screenPoll  = 2 * time.Second
+	screenLines = 60
+	outBatch    = 30 * time.Millisecond
+	outMax      = 48 << 10
+)
+
+// A phone looks at one agent at a time: its conversation, and its terminal
+// while that shows. Each runs on a goroutine of its own until replaced,
+// closed, or the connection ends.
+type views struct {
+	chat, term context.CancelFunc
+	// typed wakes the screen of a local terminal, which the input changed.
+	typed chan struct{}
+}
+
+func (p *peer) stopChat() {
+	if p.views.chat != nil {
+		p.views.chat()
+		p.views.chat = nil
+	}
+}
+
+func (p *peer) stopTerm() {
+	if p.views.term != nil {
+		p.views.term()
+		p.views.term = nil
+	}
+}
+
+// deliver queues msg, waiting while the queue is full: a terminal's output
+// waits for the phone rather than dropping it, and the core waits too.
+func (p *peer) deliver(ctx context.Context, msg any) bool {
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return false
+	}
+	select {
+	case p.out <- data:
+		return true
+	case <-ctx.Done():
+		return false
+	case <-p.ctx.Done():
+		return false
+	}
+}
+
+type request struct {
+	T    string `json:"t"`
+	ID   string `json:"id"`
+	Data string `json:"data"`
+	// An answer: the option's key, for the prompt named FP.
+	Key string `json:"key"`
+	FP  string `json:"fp"`
+	// On: the page is in front (visible).
+	On bool `json:"on"`
+	// Sub is a push subscription, nil to stop alerts; Hello the first
+	// alert, in the page's words, that says they arrive.
+	Sub   *PushSub `json:"sub"`
+	Hello Alert    `json:"hello"`
+}
+
+// handle answers a phone's request beyond a ping.
+func (p *peer) handle(r request) {
+	host := p.s.theHost()
+	if host == nil {
+		return
+	}
+	switch r.T {
+	case "open":
+		p.stopChat()
+		ctx, cancel := context.WithCancel(p.ctx)
+		p.views.chat = cancel
+		go p.followChat(ctx, host, r.ID)
+	case "close":
+		p.stopChat()
+		p.stopTerm()
+	case "term":
+		p.stopTerm()
+		ctx, cancel := context.WithCancel(p.ctx)
+		p.views.term = cancel
+		go p.followTerm(ctx, host, r.ID)
+	case "unterm":
+		p.stopTerm()
+	case "visible":
+		p.visible.Store(r.On)
+	case "push":
+		if err := p.subscribe(r.Sub, r.Hello); err != nil {
+			p.deliver(p.ctx, map[string]string{"t": "error", "error": err.Error()})
+		}
+	case "prompt":
+		go p.sendPrompt(host, r.ID)
+	case "answer":
+		if !p.answers() {
+			p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "code": "watch_only"})
+			return
+		}
+		go p.answer(host, r)
+	case "input", "paste":
+		if r.Data == "" || len(r.Data) > 64<<10 {
+			return
+		}
+		if !p.answers() {
+			p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "code": "watch_only"})
+			return
+		}
+		var err error
+		if r.T == "paste" {
+			err = host.Paste(r.ID, r.Data)
+		} else {
+			err = host.Type(r.ID, []byte(r.Data))
+		}
+		if err != nil {
+			p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "error": err.Error()})
+			return
+		}
+		select {
+		case p.views.typed <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// followChat sends the end of the agent's conversation, then what is
+// added to it, reading the transcript again as it grows.
+func (p *peer) followChat(ctx context.Context, host Host, id string) {
+	var agent, path string
+	var at, size int64
+	first := true
+	tick := time.NewTicker(chatPoll)
+	defer tick.Stop()
+	for n := 0; ; n++ {
+		if path == "" && n%3 == 0 {
+			if agent, path = host.Transcript(id); path != "" && !agents.HasConversation(agent) {
+				path = ""
+			}
+			if path == "" && first {
+				first = false
+				if !p.deliver(ctx, map[string]any{"t": "chat", "id": id, "none": true}) {
+					return
+				}
+			}
+		}
+		if path != "" {
+			if info, err := os.Stat(path); err == nil && (at == 0 || info.Size() != size) {
+				size = info.Size()
+				from := at
+				if at == 0 {
+					from = -chatTail
+				}
+				entries, next, err := agents.ReadConversation(agent, path, from)
+				if err == nil {
+					reset := at == 0
+					at = next
+					if reset && len(entries) > chatEntries {
+						entries = entries[len(entries)-chatEntries:]
+					}
+					if (reset || len(entries) > 0) && !p.deliver(ctx, map[string]any{"t": "chat", "id": id, "reset": reset, "agent": agent, "entries": nonNil(entries)}) {
+						return
+					}
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func nonNil(e []agents.Entry) []agents.Entry {
+	if e == nil {
+		return []agents.Entry{}
+	}
+	return e
+}
+
+// followTerm sends a herdr-core terminal's output as it comes, in batches,
+// or the text at the end of a local terminal while it changes.
+func (p *peer) followTerm(ctx context.Context, host Host, id string) {
+	w, err := host.Watch(id)
+	if err != nil {
+		p.deliver(ctx, map[string]string{"t": "term", "id": id, "error": err.Error()})
+		return
+	}
+	if w == nil {
+		p.followScreen(ctx, host, id)
+		return
+	}
+	go func() {
+		<-ctx.Done()
+		_ = w.Close()
+	}()
+	cols, rows := w.Size()
+	if !p.deliver(ctx, map[string]any{"t": "term", "id": id, "cols": cols, "rows": rows}) {
+		return
+	}
+	type piece struct {
+		data       []byte
+		cols, rows int
+		err        error
+	}
+	pieces := make(chan piece, 64)
+	go func() {
+		defer close(pieces)
+		for {
+			data, c, r, err := w.Next()
+			select {
+			case pieces <- piece{data, c, r, err}:
+			case <-ctx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	var buf []byte
+	flush := func() bool {
+		if len(buf) == 0 {
+			return true
+		}
+		ok := p.deliver(ctx, map[string]any{"t": "out", "id": id, "data": buf}) // []byte goes as base64
+		buf = nil
+		return ok
+	}
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			if !flush() {
+				return
+			}
+		case pc, ok := <-pieces:
+			if !ok {
+				return
+			}
+			if pc.err != nil {
+				flush()
+				p.deliver(ctx, map[string]string{"t": "term", "id": id, "ended": "1"})
+				return
+			}
+			if pc.cols > 0 {
+				// Output written at the old size goes first.
+				if !flush() || !p.deliver(ctx, map[string]any{"t": "size", "id": id, "cols": pc.cols, "rows": pc.rows}) {
+					return
+				}
+				continue
+			}
+			if len(buf) == 0 {
+				timer.Reset(outBatch)
+			}
+			buf = append(buf, pc.data...)
+			if len(buf) >= outMax {
+				timer.Stop()
+				if !flush() {
+					return
+				}
+			}
+		}
+	}
+}
+
+// followScreen sends the last lines of a local terminal's text, again when
+// they change, and soon after the phone types.
+func (p *peer) followScreen(ctx context.Context, host Host, id string) {
+	tick := time.NewTicker(screenPoll)
+	defer tick.Stop()
+	last := ""
+	for first := true; ; first = false {
+		text, err := host.Screen(id)
+		if err == nil && (first || text != last) {
+			last = text
+			if !p.deliver(ctx, map[string]any{"t": "screen", "id": id, "text": tailLines(text, screenLines)}) {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		case <-p.views.typed:
+			// The program answers the keys a moment later.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(400 * time.Millisecond):
+			}
+		}
+	}
+}
+
+// tailLines is the last n lines of text, without the blank ones at its end.
+func tailLines(text string, n int) string {
+	end := len(text)
+	for end > 0 && (text[end-1] == '\n' || text[end-1] == ' ' || text[end-1] == '\r') {
+		end--
+	}
+	start := end
+	for i := 0; i < n && start > 0; i++ {
+		start--
+		for start > 0 && text[start-1] != '\n' {
+			start--
+		}
+	}
+	return text[start:end]
+}
+
+// sendPrompt tells the phone the menu the agent shows now, if any.
+func (p *peer) sendPrompt(host Host, id string) {
+	text, err := host.Screen(id)
+	var pr *Prompt
+	if err == nil {
+		pr = ParsePrompt(text)
+	}
+	p.deliver(p.ctx, map[string]any{"t": "prompt", "id": id, "prompt": pr})
+}
+
+// answer chooses an option of the menu the phone saw, only while the agent
+// still shows that menu: an answer to an earlier question, or one another
+// device gave meanwhile, is not typed into whatever came after.
+func (p *peer) answer(host Host, r request) {
+	text, err := host.Screen(r.ID)
+	var pr *Prompt
+	if err == nil {
+		pr = ParsePrompt(text)
+	}
+	if pr == nil || pr.FP != r.FP || !slices.ContainsFunc(pr.Options, func(o Option) bool { return o.Key == r.Key }) {
+		p.deliver(p.ctx, map[string]any{"t": "error", "id": r.ID, "code": "changed"})
+		p.deliver(p.ctx, map[string]any{"t": "prompt", "id": r.ID, "prompt": pr})
+		return
+	}
+	if err := host.Type(r.ID, []byte(r.Key)); err != nil {
+		p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "error": err.Error()})
+		return
+	}
+	p.deliver(p.ctx, map[string]string{"t": "answered", "id": r.ID, "key": r.Key})
+}

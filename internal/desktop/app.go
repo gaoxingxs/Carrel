@@ -219,6 +219,7 @@ type App struct {
 	message              string
 	toast                bool // message is yet to show
 	settings             settingsForm
+	phone                phoneState
 	palette              commandPalette
 	paletteList          ui.ListState
 }
@@ -425,6 +426,9 @@ func Run(data, legacy, project, smoke string) error {
 		go sweepPastes(time.Now())
 		if smoke == "" {
 			a.startCore()
+			if a.state.Phone.On {
+				a.startPhone()
+			}
 		}
 		a.win.OnFocus(func() {
 			a.focused = true
@@ -536,6 +540,9 @@ func (a *App) shutdown() {
 		return
 	}
 	a.cancel()
+	if a.phone.srv != nil {
+		a.phone.srv.Stop()
+	}
 	if a.watch != nil {
 		_ = a.watch.Close()
 	}

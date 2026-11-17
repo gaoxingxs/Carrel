@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"carrel/internal/hc"
+	"carrel/internal/remote"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -276,6 +277,24 @@ func (a *App) alert(id string, l *liveSession) {
 	if a.alertFn != nil && !a.state.Quiet {
 		a.alertFn(id, title, l.Status.describe())
 	}
+	a.alertPhones(id, l, title)
+}
+
+// alertPhones sends a push alert to the phones that asked for them, while
+// the person is away from the window: with the menu the agent shows, read
+// off the window's thread, for the alert to answer.
+func (a *App) alertPhones(id string, l *liveSession, title string) {
+	if !a.phoneRunning() || a.focused {
+		return
+	}
+	srv, term, body := a.phone.srv, l.Term, l.Status.describe()
+	go func() {
+		var pr *remote.Prompt
+		if term != nil {
+			pr = remote.ParsePrompt(term.Text())
+		}
+		srv.Alert(remote.Alert{ID: id, Title: title, Body: body, Prompt: pr})
+	}()
 }
 
 // showAlert is alertFn in the running app: a desktop notification, which

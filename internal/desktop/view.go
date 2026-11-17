@@ -13,6 +13,7 @@ func (a *App) view(c *ui.Context) {
 	a.drain()
 	a.releaseDocuments()
 	a.markSeen()
+	a.syncPhone()
 	a.followTheme(c)
 	c.SetTheme(a.theme)
 	a.shortcuts(c)

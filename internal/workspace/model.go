@@ -98,6 +98,18 @@ type State struct {
 	// LocalTerminals keeps terminals in this process though herdr-core is
 	// installed.
 	LocalTerminals bool `json:"localTerminals,omitempty"`
+	// Phone is phone access; its key and devices are kept apart, in the
+	// data folder's "phone" folder.
+	Phone PhoneAccess `json:"phone,omitzero"`
+}
+
+// PhoneAccess is whether phones may reach Carrel, on which port, and the
+// address the pairing link names: "" for the first found on this network,
+// else a URL or host as typed, a tunnel's included.
+type PhoneAccess struct {
+	On      bool   `json:"on,omitempty"`
+	Port    int    `json:"port,omitempty"`
+	Address string `json:"address,omitempty"`
 }
 
 // Tool is an app added to open the project in: Command, from PATH or a

@@ -1,0 +1,374 @@
+package desktop
+
+import (
+	"cmp"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"carrel/internal/remote"
+	"github.com/egoist/mygo/ui"
+	"rsc.io/qr"
+)
+
+// Phone access: phones on this network, or reaching it through the
+// person's own tunnel, pair by a QR code and follow the agents. The server
+// and its connections run off the main thread; what they need of the app,
+// the board, is handed over as it changes.
+type phoneState struct {
+	srv   *remote.Server
+	err   string   // why it could not start
+	addrs []string // this computer's addresses phones may reach, as base URLs
+	// pairing shows the QR code; qrFor is the link it holds.
+	pairing bool
+	qrFor   string
+	qr      ui.ImageSource
+	// refreshFor is the code a refresh is set for, as it runs out.
+	refreshFor string
+	// listen replaces every address on the port, for tests.
+	listen string
+}
+
+var tailnet = netip.MustParsePrefix("100.64.0.0/10")
+
+func (a *App) phonePort() int { return cmp.Or(a.state.Phone.Port, remote.DefaultPort) }
+
+// startPhone opens the server, made the first time, and listens.
+func (a *App) startPhone() {
+	p := &a.phone
+	if p.srv == nil {
+		srv, err := remote.Open(filepath.Join(a.store.Dir, "phone"), func() { a.post(func() {}) })
+		if err != nil {
+			p.err = err.Error()
+			return
+		}
+		srv.SetHost(phoneHost{a})
+		p.srv = srv
+	}
+	p.srv.SetInfo(remote.Info{Name: hostName(), Lang: a.state.Language})
+	if err := p.srv.Start(cmp.Or(p.listen, fmt.Sprintf(":%d", a.phonePort())), a.phoneHosts()); err != nil {
+		p.err = Tf("Couldn't listen on port %d: %v", a.phonePort(), err)
+		return
+	}
+	p.err = ""
+	a.syncPhone()
+	a.findPhoneAddresses()
+}
+
+func (a *App) stopPhone() {
+	p := &a.phone
+	p.pairing = false
+	p.err = ""
+	if p.srv != nil {
+		p.srv.Stop()
+	}
+}
+
+func (a *App) phoneRunning() bool { return a.phone.srv != nil && a.phone.srv.Running() }
+
+// syncPhone hands the board to the phones, which get it when it changed.
+// It runs as the window's view builds, after the updates that change it.
+func (a *App) syncPhone() {
+	if !a.phoneRunning() {
+		return
+	}
+	cards := a.agentCards()
+	b := remote.Board{Agents: make([]remote.Agent, len(cards))}
+	for i, card := range cards {
+		b.Agents[i] = remote.Agent{ID: card.ID, Name: card.Name, Agent: card.Agent, Project: card.Project, Group: card.group,
+			State: card.Status.State, Kind: card.Status.Kind, Status: card.Status.describe(), Title: card.Title, Since: card.Since.UnixMilli()}
+	}
+	a.phone.srv.SetBoard(b)
+}
+
+func hostName() string {
+	name, err := os.Hostname()
+	if err != nil {
+		return "Carrel"
+	}
+	return name
+}
+
+// findPhoneAddresses lists this computer's addresses, off the main thread.
+func (a *App) findPhoneAddresses() {
+	port := a.phonePort()
+	go func() {
+		addrs := phoneAddresses(port)
+		a.post(func() {
+			a.phone.addrs = addrs
+			if a.phone.srv != nil {
+				a.phone.srv.SetHosts(a.phoneHosts())
+			}
+		})
+	}()
+}
+
+// virtualAdapter: an adapter of a virtual machine, a container or a VPN,
+// which a phone on the network does not reach.
+func virtualAdapter(name string) bool {
+	name = strings.ToLower(name)
+	for _, s := range []string{"vethernet", "vmware", "virtualbox", "hyper-v", "wsl", "docker", "bluetooth", "loopback", "vpn", "utun", "zerotier", "npcap", "vmnet", "vboxnet", "br-", "veth"} {
+		if strings.Contains(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// phoneAddresses are the addresses phones may open, best first: the private
+// network's, then a tailnet's, then those of virtual adapters.
+func phoneAddresses(port int) []string {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	type found struct {
+		url  string
+		rank int
+	}
+	var list []found
+	for _, ifc := range ifs {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := ifc.Addrs()
+		for _, ad := range addrs {
+			ipn, ok := ad.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip, ok := netip.AddrFromSlice(ipn.IP)
+			if !ok {
+				continue
+			}
+			ip = ip.Unmap()
+			if !ip.Is4() {
+				continue
+			}
+			rank := -1
+			switch {
+			case tailnet.Contains(ip):
+				rank = 1
+			case ip.IsPrivate():
+				rank = 0
+				if virtualAdapter(ifc.Name) {
+					rank = 2
+				}
+			}
+			if rank >= 0 {
+				list = append(list, found{fmt.Sprintf("http://%s:%d", ip, port), rank})
+			}
+		}
+	}
+	slices.SortStableFunc(list, func(x, y found) int { return x.rank - y.rank })
+	urls := make([]string, len(list))
+	for i, f := range list {
+		urls[i] = f.url
+	}
+	return slices.Compact(urls)
+}
+
+// phoneBase is the page's address the pairing link names.
+func (a *App) phoneBase() string {
+	if addr := strings.TrimSpace(a.state.Phone.Address); addr != "" {
+		if !strings.Contains(addr, "://") {
+			addr = "http://" + addr
+		}
+		return strings.TrimRight(addr, "/")
+	}
+	if len(a.phone.addrs) > 0 {
+		return a.phone.addrs[0]
+	}
+	return fmt.Sprintf("http://localhost:%d", a.phonePort())
+}
+
+// phoneHosts are the names besides addresses the page answers under: the
+// one typed, a tunnel's.
+func (a *App) phoneHosts() []string {
+	host := remote.HostOf(a.phoneBase())
+	if host == "" {
+		return nil
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return nil
+	}
+	return []string{host}
+}
+
+// qrImage draws text as a QR code, black on white with a quiet zone.
+func qrImage(text string) (ui.ImageSource, error) {
+	code, err := qr.Encode(text, qr.M)
+	if err != nil {
+		return nil, err
+	}
+	const quiet = 3
+	n := code.Size + 2*quiet
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d"><rect width="%d" height="%d" fill="#ffffff"/><path fill="#000000" d="`, n*4, n*4, n, n, n, n)
+	for y := range code.Size {
+		for x := range code.Size {
+			if code.Black(x, y) {
+				fmt.Fprintf(&b, "M%d %dh1v1h-1z", x+quiet, y+quiet)
+			}
+		}
+	}
+	b.WriteString(`"/></svg>`)
+	return ui.ParseSVG([]byte(b.String()))
+}
+
+func (a *App) setPhone(on bool) {
+	a.state.Phone.On = on
+	a.save()
+	if on {
+		a.startPhone()
+	} else {
+		a.stopPhone()
+	}
+}
+
+// phoneSettings is the Settings section: the switch, the address, pairing
+// and the devices paired.
+func (a *App) phoneSettings(c *ui.Context) {
+	f := &a.settings
+	p := &a.phone
+	settingRow(c, T("Phone access"), func() {
+		ui.Switch(c.Key("phone"), &f.phone).Label(T("Follow your agents from a phone")).OnChange(func() { a.setPhone(f.phone) })
+		if p.err != "" {
+			ui.Text(c, p.err).FontSize(12).TextColor(red).Grow(1).MinWidth(0).SingleLine().Tooltip(p.err)
+		}
+	})
+	if !f.phone || !a.phoneRunning() {
+		return
+	}
+	// The address is one of this computer's, or a tunnel's typed in.
+	tunnel := T("Tunnel")
+	setAddress := func(addr string) {
+		a.state.Phone.Address = strings.TrimSpace(addr)
+		if len(p.addrs) > 0 && a.state.Phone.Address == p.addrs[0] {
+			a.state.Phone.Address = ""
+		}
+		a.save()
+		p.srv.SetHosts(a.phoneHosts())
+	}
+	settingRow(c, T("Address"), func() {
+		choices := append(slices.Clone(p.addrs), tunnel)
+		// Once the addresses are found, or one was set before.
+		if f.phoneAddress == "" && (len(p.addrs) > 0 || a.state.Phone.Address != "") {
+			f.phoneAddress = a.phoneBase()
+			if !slices.Contains(p.addrs, f.phoneAddress) {
+				f.phoneTunnel, f.phoneAddress = f.phoneAddress, tunnel
+			}
+		}
+		ui.Select(c.Key("phone-address"), &f.phoneAddress, choices).Label(T("Address")).Width(240).OnChange(func() {
+			if f.phoneAddress == tunnel {
+				setAddress(f.phoneTunnel)
+				return
+			}
+			setAddress(f.phoneAddress)
+		})
+		if f.phoneAddress == tunnel {
+			ui.TextInput(c.Key("phone-tunnel"), &f.phoneTunnel).Label(tunnel).Placeholder("https://…").Grow(1).MinWidth(0).OnChange(func() { setAddress(f.phoneTunnel) })
+		}
+	})
+	ui.Row(c.Key("phone-pair")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
+		ui.Text(c, T("Pair")).Width(settingLabel).FontSize(12).TextColor(muted).Margin(7, 0, 0, 0)
+		if !p.pairing {
+			button(c, "phone-show-qr", T("Pair a phone")).OnClick(func() { p.pairing = true })
+			return
+		}
+		link := p.srv.Link(a.phoneBase())
+		if link != p.qrFor {
+			p.qrFor = link
+			p.qr, _ = qrImage(link)
+		}
+		code, until := p.srv.Code()
+		if p.refreshFor != code {
+			// A new code, and with it a new QR code, as this one runs out.
+			p.refreshFor = code
+			time.AfterFunc(time.Until(until)+time.Second, func() { a.post(func() {}) })
+		}
+		ui.Box(c.Key("qr")).Size(176, 176).Padding(6).Radius(8).Background(ui.Hex("#ffffff")).Shrink(0).Children(func() {
+			if p.qr != nil {
+				ui.Image(c, p.qr).Size(164, 164)
+			}
+		})
+		ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
+			// The role the phone pairs in; another spends the code.
+			roles := []string{T("Can answer"), T("Watch only")}
+			ui.Segmented(c.Key("pair-role"), &f.pairRole, roles...).Label(T("Pair as")).OnChange(func() {
+				p.srv.SetPairRole(roleOf(f.pairRole))
+			})
+			ui.Text(c, code[:3]+" "+code[3:]).Font(a.monoFont()).FontSize(22).FontWeight(600).Selectable()
+			ui.Text(c, Tf("Expires in %s", humanDuration(max(time.Minute, time.Until(until))))).FontSize(11).TextColor(faint)
+			ui.Row(c).Gap(8).Children(func() {
+				button(c, "phone-copy", T("Copy link")).OnClick(func() { c.WriteClipboard(link) })
+				button(c, "phone-hide-qr", T("Hide")).OnClick(func() { p.pairing = false })
+			})
+		})
+	})
+	devices := p.srv.Devices()
+	if len(devices) == 0 {
+		return
+	}
+	on := p.srv.Connected()
+	ui.Row(c.Key("phone-devices")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
+		ui.Text(c, T("Devices")).Width(settingLabel).FontSize(12).TextColor(muted).Margin(7, 0, 0, 0)
+		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
+			for _, d := range devices {
+				ui.Row(c.Key("device-" + d.ID)).Height(30).Gap(8).Children(func() {
+					dot := faint
+					if on[d.ID] > 0 {
+						dot = green
+					}
+					ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
+					ui.Text(c, cmp.Or(d.Label, d.ID)).FontSize(12).SingleLine().MinWidth(0)
+					seen := T("Connected")
+					if on[d.ID] == 0 {
+						seen = Tf("%s ago", humanDuration(max(time.Minute, time.Since(d.Seen))))
+					}
+					if d.Push != nil {
+						seen += " · " + T("Alerts")
+					}
+					status := ui.Text(c, seen).FontSize(11).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
+					if e := p.srv.PushError(d.ID); e != "" {
+						status.TextColor(red).Tooltip(e)
+					}
+					id := d.ID
+					// The role shown is the device's, each frame.
+					role := new(int)
+					*role = roleIndex(d.Role)
+					ui.Segmented(c.Key("role-"+id), role, T("Can answer"), T("Watch only")).Label(Tf("Role of %s", cmp.Or(d.Label, d.ID))).OnChange(func() {
+						if err := p.srv.SetRole(id, roleOf(*role)); err != nil {
+							a.notify(err.Error())
+						}
+					})
+					button(c, "remove-"+id, T("Remove")).OnClick(func() {
+						if err := p.srv.Remove(id); err != nil {
+							a.notify(err.Error())
+						}
+					})
+				})
+			}
+		})
+	})
+}
+
+// roleOf is the role at index i of the choice: answer, or watch only.
+func roleOf(i int) string {
+	if i == 1 {
+		return remote.RoleWatch
+	}
+	return ""
+}
+
+func roleIndex(role string) int {
+	if role == remote.RoleWatch {
+		return 1
+	}
+	return 0
+}

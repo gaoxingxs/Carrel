@@ -3,8 +3,13 @@ module carrel
 go 1.27.3
 
 require (
+	github.com/coder/websocket v1.8.15
 	github.com/egoist/mygo v0.8.3
+	github.com/flynn/noise v1.1.0
 	github.com/fsnotify/fsnotify v1.9.0
+	golang.org/x/crypto v0.57.0
+	golang.org/x/sys v0.48.0
+	rsc.io/qr v0.2.0
 )
 
 require (
@@ -13,7 +18,6 @@ require (
 	github.com/go-text/typesetting-utils v0.0.0-20261009215314-bb530f4842f3 // indirect
 	golang.org/x/image v0.46.0 // indirect
 	golang.org/x/net v0.59.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )
 

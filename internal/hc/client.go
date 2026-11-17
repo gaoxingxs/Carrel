@@ -90,7 +90,7 @@ type Client struct {
 type route struct {
 	mu     sync.Mutex
 	cond   *sync.Cond
-	queue  [][]byte
+	queue  []frame
 	reason json.RawMessage
 	ended  bool
 }
@@ -196,8 +196,8 @@ func (c *Client) read(r *bufio.Reader) {
 		rt := c.route(channel)
 		rt.mu.Lock()
 		switch header[4] {
-		case kindData:
-			rt.queue = append(rt.queue, payload)
+		case kindData, kindResize:
+			rt.queue = append(rt.queue, frame{header[4], payload})
 		case kindClose:
 			rt.ended = true
 			rt.reason = payload

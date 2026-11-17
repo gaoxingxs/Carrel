@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"carrel/internal/i18n"
+	"carrel/internal/remote"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
@@ -66,6 +67,12 @@ type settingsForm struct {
 	lang               int // in i18n.Languages
 	// commands are the agents' command lines as typed, by agent.
 	commands map[string]*string
+	// phone is phone access; phoneAddress the address chosen, or "Tunnel"
+	// with phoneTunnel the one typed.
+	phone                     bool
+	phoneAddress, phoneTunnel string
+	// pairRole is the role a phone pairs in: 0 answers, 1 watches only.
+	pairRole int
 }
 
 // defaultFont is how a font setting shows the platform's own. A change of
@@ -147,8 +154,16 @@ func (a *App) openSettings() {
 		f.shells = append(f.shells, shellChoice{filepath.Base(a.state.Shell[0]), a.state.Shell})
 		f.shell = filepath.Base(a.state.Shell[0])
 	}
+	f.phone = a.state.Phone.On
+	if a.phone.srv != nil {
+		f.pairRole = roleIndex(a.phone.srv.PairRole())
+	}
 	a.settings = f
 	a.settingsOpen = true
+	a.phone.pairing = false
+	if a.phoneRunning() {
+		a.findPhoneAddresses()
+	}
 	a.loadFonts()
 	a.readCoreStatus()
 }
@@ -280,6 +295,7 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm) {
 		})
 		a.coreSettings(c)
 		a.agentCommandSettings(c, f)
+		a.phoneSettings(c)
 		settingRow(c, T("Data"), func() {
 			ui.Text(c, a.store.Dir).TextColor(faint).FontSize(11).SingleLine().Grow(1).MinWidth(0).Tooltip(a.store.Dir).Selectable()
 		})
@@ -295,6 +311,9 @@ func (a *App) setLanguage(code string) {
 	a.state.Language = code
 	i18n.Set(code)
 	a.save()
+	if a.phone.srv != nil {
+		a.phone.srv.SetInfo(remote.Info{Name: hostName(), Lang: code})
+	}
 	a.openSettings()
 }
 
