@@ -37,6 +37,59 @@ func worktreeRepo(t testing.TB) (string, func(...string) string) {
 	return root, run
 }
 
+func TestRemoveWorktreeAndBranch(t *testing.T) {
+	ctx := context.Background()
+	root, run := worktreeRepo(t)
+	_, common, err := GitDirs(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		branch           string
+		unique, upstream bool
+	}{{"merged", false, false}, {"unmerged", true, false}, {"pushed", true, true}} {
+		branch, unique := tc.branch, tc.unique
+		parent, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(parent, "checkout")
+		if _, err := AddWorktree(ctx, root, path, branch, "HEAD", false); err != nil {
+			t.Fatal(err)
+		}
+		if unique {
+			if _, err := Run(ctx, path, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "unique work"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tc.upstream {
+			// Git's own -d check passes against an upstream that has the
+			// work, although main does not.
+			run("branch", branch+"-upstream", branch)
+			run("branch", "--set-upstream-to="+branch+"-upstream", branch)
+		}
+		removeErr, branchErr := RemoveWorktreeAndBranch(ctx, root, path, common, "wrong-branch")
+		if removeErr == nil || branchErr != nil {
+			t.Fatal("stale branch not rejected")
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal("stale branch removed checkout")
+		}
+		removeErr, branchErr = RemoveWorktreeAndBranch(ctx, root, path, common, branch)
+		if removeErr != nil || (branchErr != nil) != unique {
+			t.Fatalf("remove=%v branch=%v unique=%v", removeErr, branchErr, unique)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("checkout kept")
+		}
+		_, err = Run(ctx, root, "show-ref", "--verify", "refs/heads/"+branch)
+		if (err == nil) != unique {
+			t.Fatalf("branch existence: %v", err)
+		}
+	}
+	run("rev-parse", "main")
+}
+
 func TestWorktreeLifecycleAndProtection(t *testing.T) {
 	root, run := worktreeRepo(t)
 	ctx := context.Background()

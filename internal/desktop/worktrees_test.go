@@ -127,8 +127,8 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	if err = a.launch(workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Cwd: record.Path}, p); err == nil {
 		t.Fatal("missing session silently resumed in main")
 	}
-	if _, err = gitrepo.Run(a.ctx, p.Root, "rev-parse", "--verify", "feat/ui"); err != nil {
-		t.Fatal("branch was removed", err)
+	if _, err = gitrepo.Run(a.ctx, p.Root, "rev-parse", "--verify", "feat/ui"); err == nil {
+		t.Fatal("merged branch was kept")
 	}
 }
 

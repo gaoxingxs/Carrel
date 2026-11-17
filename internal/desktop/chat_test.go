@@ -49,6 +49,21 @@ func chatFixture(t testing.TB, n int) (*App, string, *echoConn) {
 	a.terminals = []workspace.Session{s}
 	a.state.ActiveSession = s.ID
 	conn := &echoConn{out: make(chan []byte, 16), done: make(chan struct{})}
+	var pending strings.Builder
+	conn.onWrite = func(data []byte) {
+		pending.Write(data)
+		if string(data) != "\r" {
+			return
+		}
+		message := strings.TrimSuffix(strings.TrimPrefix(pending.String(), "\x1b[200~"), "\x1b[201~\r")
+		pending.Reset()
+		b, _ := json.Marshal(map[string]any{"type": "user", "uuid": fmt.Sprintf("sent-%d", time.Now().UnixNano()), "message": map[string]string{"content": message}})
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		if err == nil {
+			_, _ = f.Write(append(b, '\n'))
+			_ = f.Close()
+		}
+	}
 	term, err := terminal.New(terminal.Options{Conn: conn, NoBlink: true, Theme: terminalTheme()})
 	if err != nil {
 		t.Fatal(err)
@@ -230,6 +245,8 @@ func TestChatScreenshot(t *testing.T) {
 	tt := ui.NewTester(a.view, width, 900)
 	v := waitChat(t, a, id, tt, 5)
 	v.draft = "Keep the current CLI session and add user-message anchors."
+	v.status = agents.ChatStatus{Model: "claude-sonnet-4-6", Effort: "high", Used: 45600, Capacity: 200000, HasUsage: true}
+	a.mainBranches = map[string]string{"p": "feat/chat-composer"}
 	if os.Getenv("CARREL_SCREENSHOT_CHAT_QUESTION") == "1" {
 		v.question = remote.ParseQuestion(chatChoice)
 		v.questionAfter = time.Now().Add(time.Hour)
@@ -367,6 +384,9 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore bool) {
 		t.Logf("herdr-core %s, session %s", core.Hello.Version, hc.Session)
 	} else {
 		a = testApp(t)
+		// Match the core fixture and keep user profile startup outside the
+		// questionnaire/send timing checks.
+		a.state.Shell = []string{"powershell.exe", "-NoLogo", "-NoProfile"}
 		go a.monitorProcesses()
 	}
 	p := workspace.Project{ID: "native-chat", Name: "Native Chat", Root: shellDir(t)}

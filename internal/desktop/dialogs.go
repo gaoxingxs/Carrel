@@ -132,6 +132,9 @@ func (a *App) dialogs(c *ui.Context) {
 	a.paletteView(c)
 	modal(c, "confirm-dialog", &a.confirmOpen, 450, func() {
 		ui.Text(c, a.confirmText).FontSize(14).FontWeight(600).Margin(0, 0, 8, 0)
+		if a.confirmOption != "" {
+			ui.Checkbox(c.Key("confirm-option"), &a.confirmChecked, a.confirmOption).FontSize(12).Margin(0, 0, 12, 0)
+		}
 		ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
 			button(c, "cancel", T("Cancel")).OnClick(func() { a.confirmOpen = false })
 			ui.PrimaryButton(c.Key("confirm"), T("Confirm")).OnClick(func() {

@@ -126,6 +126,35 @@ func AddWorktree(ctx context.Context, root, path, branch, base string, existing 
 // and we additionally refuse ignored files that Git would otherwise delete.
 // expectedCommon binds the operation to the repository inspected by the UI.
 func RemoveWorktree(ctx context.Context, root, path, expectedCommon string) error {
+	return removeWorktree(ctx, root, path, expectedCommon, "")
+}
+
+// Removal can succeed even when Git refuses branch deletion (for example,
+// unmerged commits). Report that separately so the UI still removes the checkout.
+func RemoveWorktreeAndBranch(ctx context.Context, root, path, common, branch string) (removeErr, branchErr error) {
+	if branch == "" || strings.HasPrefix(branch, "-") || branch == "HEAD" {
+		return errors.New(i18n.T("Enter a valid branch name")), nil
+	}
+	if _, err := Run(ctx, root, "check-ref-format", "refs/heads/"+branch); err != nil {
+		return err, nil
+	}
+	if err := removeWorktree(ctx, root, path, common, branch); err != nil {
+		return err, nil
+	}
+	// `branch -d` checks a tracking branch against its upstream, so a pushed
+	// but unmerged branch would pass. Also require it in the main checkout.
+	if _, err := Run(ctx, root, "merge-base", "--is-ancestor", "refs/heads/"+branch, "HEAD"); err != nil {
+		into := "HEAD"
+		if out, err := Run(ctx, root, "rev-parse", "--abbrev-ref", "HEAD"); err == nil && strings.TrimSpace(out) != "" {
+			into = strings.TrimSpace(out)
+		}
+		return nil, errors.New(i18n.Tf("not merged into %s", into))
+	}
+	_, err := Run(ctx, root, "branch", "-d", "--", branch)
+	return nil, err
+}
+
+func removeWorktree(ctx context.Context, root, path, expectedCommon, expectedBranch string) error {
 	_, common, err := GitDirs(ctx, root)
 	if err != nil {
 		return err
@@ -152,6 +181,9 @@ func RemoveWorktree(ctx context.Context, root, path, expectedCommon string) erro
 	}
 	if trees[index].Detached {
 		return errors.New(i18n.T("Attach HEAD to a branch before removing this worktree"))
+	}
+	if expectedBranch != "" && trees[index].Branch != expectedBranch {
+		return errors.New(i18n.T("The worktree branch changed; refresh worktrees"))
 	}
 	actual, err := filepath.EvalSymlinks(path)
 	if err != nil {

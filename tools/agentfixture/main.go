@@ -71,6 +71,7 @@ func runChat(store, path string, questionnaire bool) {
 	fmt.Print("\x1b[?2004hCARREL_CHAT_READY\r\n")
 	defer fmt.Print("\x1b[?2004l")
 	var input []byte
+	var pasteAt time.Time
 	b := make([]byte, 4096)
 	for len(input) < 128<<10 {
 		n, err := os.Stdin.Read(b)
@@ -78,7 +79,17 @@ func runChat(store, path string, questionnaire bool) {
 			return
 		}
 		input = append(input, b[:n]...)
+		if strings.HasSuffix(string(input), "\x1b[201~") {
+			pasteAt = time.Now()
+			fmt.Print("PASTE_RECEIVED\r\n")
+		}
 		if strings.HasSuffix(string(input), "\x1b[201~\r") {
+			// Model Codex's paste-burst suppression instead of accepting an
+			// Enter coalesced with the paste, which concealed the regression.
+			if pasteAt.IsZero() || time.Since(pasteAt) < 120*time.Millisecond {
+				fmt.Print("ENTER_BECAME_NEWLINE\r\n")
+				continue
+			}
 			break
 		}
 	}

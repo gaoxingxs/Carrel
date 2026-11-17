@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -35,7 +34,12 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, focus b
 			} else {
 				b.Background(ui.Transparent).TextColor(muted)
 			}
-			b.OnClick(func() { v.terminal = mode.terminal })
+			b.OnClick(func() {
+				v.terminal = mode.terminal
+				if mode.terminal {
+					v.inputPending = false
+				}
+			})
 		}
 		statusDot(c, l.Status, 7)
 		ui.Box(c).Grow(1)
@@ -209,37 +213,6 @@ func (a *App) chatTool(c *ui.Context, v *chatView, r agents.ChatRef) {
 				}
 			})
 		}
-	})
-}
-
-func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
-	ui.Row(c.Key("chat-composer-wrap")).FillWidth().Justify(ui.Center).Padding(8, 20, 14, 20).Shrink(0).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(820).Gap(6).Children(func() {
-			if v.inputErr != "" {
-				ui.Text(c, v.inputErr).FontSize(11).TextColor(yellow)
-			}
-			ui.Row(c.Key("chat-composer")).FillWidth().AlignItems(ui.End).Padding(7).Gap(8).Radius(10).Background(bgSide).Border(1, border).Children(func() {
-				input := ui.TextArea(c.Key("chat-input"), &v.draft).Label(T("Message")).Placeholder(Tf("Message %s…", v.agent)).Grow(1).MinWidth(0).
-					Lines(1, 5).MinHeight(34).FontSize(13).Background(ui.Transparent).Border(0, ui.Transparent).
-					OnTextKey(func(k ui.TextKey) bool {
-						if k.Key != ui.KeyEnter || k.Mods != 0 {
-							return false
-						}
-						v.draft = k.Text()
-						a.sendChat(id, v, v.draft)
-						return true
-					})
-				if focus {
-					input.AutoFocus()
-				}
-				can := a.canChatSend(id, v)
-				iconButton(c, "chat-send", "arrow", T("Send message")).Size(32, 32).Radius(7).Background(accent).TextColor(current.accentText).
-					Disabled(!can || strings.TrimSpace(v.draft) == "").Tooltip(T("Enter to send · Shift+Enter for a new line")).OnClick(func() { a.sendChat(id, v, v.draft) })
-				if !can && !v.sending && v.question == nil {
-					iconButton(c, "chat-input-terminal", "terminal", T("Open terminal")).Size(30, 30).OnClick(func() { v.terminal = true })
-				}
-			})
-		})
 	})
 }
 

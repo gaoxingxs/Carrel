@@ -39,6 +39,10 @@ type chatView struct {
 	list, anchors                ui.ListState
 	md                           markdown.Options
 	draft, err, inputErr         string
+	status                       agents.ChatStatus
+	attachments                  []string
+	pasting                      int
+	inputPending                 bool
 	loading, sending, active     bool
 	outline                      bool
 	query, filteredQuery         string
@@ -88,15 +92,18 @@ func (a *App) chatFor(id string) *chatView {
 	if v != nil && v.agent == s.Agent && v.path == s.SourcePath && v.session == s.ID {
 		return v
 	}
-	draft, terminal := "", s.SourcePath == ""
-	if v != nil {
-		if v.cancel != nil {
-			v.cancel()
-		}
-		draft, terminal = v.draft, v.terminal
-	}
-	v = &chatView{agent: s.Agent, path: s.SourcePath, cwd: s.Cwd, session: s.ID, draft: draft, terminal: terminal, loading: s.SourcePath != "", filteredCount: -1,
+	prev := v
+	v = &chatView{agent: s.Agent, path: s.SourcePath, cwd: s.Cwd, session: s.ID, terminal: s.SourcePath == "", loading: s.SourcePath != "", filteredCount: -1,
 		ids: map[string]int{}, results: map[string]agents.ChatRef{}, calls: map[string]bool{}, open: map[string]bool{}, bodies: map[string]chatBody{}, pending: map[string]bool{}, reads: make(chan chatRead, 64), activity: make(chan bool, 1)}
+	if prev != nil {
+		if prev.cancel != nil {
+			prev.cancel()
+		}
+		// A transcript can attach or change mid-send (first message, /clear).
+		// Input state continues here; workers resolve the current view by id.
+		v.draft, v.terminal, v.attachments = prev.draft, prev.terminal, prev.attachments
+		v.inputErr, v.pasting, v.sending, v.inputPending = prev.inputErr, prev.pasting, prev.sending, prev.inputPending
+	}
 	if v.cwd == "" {
 		if p := a.state.Project(s.ProjectID); p != nil {
 			v.cwd = p.Root
@@ -152,7 +159,7 @@ func (a *App) syncChatViews() {
 		if active {
 			a.syncChatQuestion(id, v)
 		}
-		if !shown && a.live[id] == nil || !shown && v.draft == "" && len(a.chats) > 4 && time.Since(v.lastUsed) > time.Minute {
+		if !shown && !v.sending && v.pasting == 0 && len(v.attachments) == 0 && (a.live[id] == nil || v.draft == "" && len(a.chats) > 4 && time.Since(v.lastUsed) > time.Minute) {
 			if v.cancel != nil {
 				v.cancel()
 			}
@@ -168,6 +175,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 	tick.Stop()
 	active, generation, lastError := false, uint64(0), ""
 	first := true
+	var lastStatus agents.ChatStatus
 	// One batch in flight bounds memory and main-thread work while opening
 	// large histories. A hidden window cannot accumulate unbounded closures.
 	deliver := func(fn func()) bool {
@@ -223,7 +231,8 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 			if reset {
 				generation++
 			}
-			if len(refs) > 0 || reset || msg != lastError || first {
+			status := reader.Status
+			if len(refs) > 0 || reset || msg != lastError || first || status != lastStatus {
 				g := generation
 				if !deliver(func() {
 					v.err = msg
@@ -231,12 +240,14 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 						v.reset(g)
 					}
 					v.append(refs)
+					v.status = status
 					v.loading = false
 				}) {
 					return false
 				}
 			}
 			lastError = msg
+			lastStatus = status
 			first = false
 			if !more {
 				return true
@@ -373,13 +384,24 @@ func (v *chatView) body(r agents.ChatRef) (string, bool) {
 
 func (a *App) canChatSend(id string, v *chatView) bool {
 	l := a.live[id]
-	return a.chatProcessAvailable(id, v) && l.Status.State != "blocked" && l.Status.State != stateAttention && v.question == nil && !v.sending
+	return a.chatProcessAvailable(id, v) && l.Status.State != "blocked" && l.Status.State != stateAttention && v.question == nil && !v.sending && v.pasting == 0 && !v.inputPending
 }
 
 // Recheck the detected process off the UI thread immediately before input.
 // Sending is serialized and never resumes or launches an agent implicitly.
 func (a *App) sendChat(id string, v *chatView, text string) bool {
 	text = strings.TrimRight(text, " \t\r\n")
+	draft := text
+	attachments := slices.Clone(v.attachments)
+	for _, path := range attachments {
+		if text != "" {
+			text += "\n"
+		}
+		// Use explicit file references, including image-only submissions.
+		// A bare image path can be rewritten into a native image placeholder
+		// by Codex, which no longer has the same text in its durable receipt.
+		text += "Attached file: " + quoteArg(path)
+	}
 	if text == "" || !a.canChatSend(id, v) {
 		return false
 	}
@@ -393,33 +415,147 @@ func (a *App) sendChat(id string, v *chatView, text string) bool {
 	}
 	l := a.live[id]
 	detected, gen, term, root := l.Detected, l.gen, l.Term, l.ShellPID
+	input := l.lastInput
+	path, agent := v.path, v.agent
 	v.sending = true
 	v.inputErr = ""
 	go func() {
-		valid := a.checkChatProcess(detected, root)
-		// A menu not yet reflected by process/status tracking still needs the
-		// terminal. Parsing is on this worker, never in the paint loop.
-		if valid && (remote.ParseQuestion(term.Text()) != nil || remote.ParsePrompt(term.Text()) != nil) {
-			valid = false
+		pasted, confirmed := false, false
+		defer func() {
+			a.post(func() {
+				// The view may have been rebuilt for a new transcript path.
+				cur := a.chats[id]
+				if cur == nil {
+					return
+				}
+				cur.sending = false
+				switch {
+				case confirmed:
+					if strings.TrimRight(cur.draft, " \t\r\n") == draft {
+						cur.draft = ""
+					}
+					if slices.Equal(cur.attachments, attachments) {
+						cur.attachments = nil
+					}
+					cur.list.ScrollToEnd()
+				case cur.terminal:
+					// The user took over in the terminal; it shows the outcome.
+				case pasted:
+					cur.inputPending = true
+					cur.inputErr = T("The CLI did not confirm sending. Your draft is saved; review the terminal before retrying.")
+				default:
+					// Nothing was written: a menu, another input or a process
+					// change needs the terminal.
+					cur.inputErr = T("Open the terminal to continue this interaction")
+					cur.questionUntil = time.Now().Add(3 * time.Second)
+				}
+			})
+		}()
+		// Receipts come from this worker's own read of records appended after
+		// now, so hiding the pane or rebuilding the view cannot lose them.
+		receipt := agents.ChatReceipt{Agent: agent, Path: path}
+		if info, err := os.Stat(path); err == nil {
+			receipt.Offset = info.Size()
 		}
-		a.post(func() {
-			v.sending = false
-			if !valid || a.chats[id] != v || a.live[id] != l || l.gen != gen || l.Detected != detected || !a.canChatSend(id, v) {
-				v.inputErr = T("Open the terminal to continue this interaction")
-				v.questionUntil = time.Now().Add(3 * time.Second)
+		guard := func() bool {
+			cur := a.chats[id]
+			return cur != nil && !cur.terminal && a.live[id] == l && l.gen == gen && l.Detected == detected && l.lastInput == input && a.chatProcessAvailable(id, cur)
+		}
+		// Only the paste checks for a menu: once the message is in the CLI's
+		// input box, a numbered list in it would look like one.
+		send := func(data string, menu bool) bool {
+			if !a.checkChatProcess(detected, root) {
+				return false
+			}
+			if menu {
+				screen := term.Text()
+				if remote.ParseQuestion(screen) != nil || remote.ParsePrompt(screen) != nil {
+					return false
+				}
+			}
+			deadline := time.Now().Add(time.Second)
+			ok, ran := onMain(a, func() bool {
+				if !guard() || time.Now().After(deadline) {
+					return false
+				}
+				term.Send([]byte(data))
+				l.lastInput = time.Now()
+				input = l.lastInput
+				return true
+			})
+			return ran && ok
+		}
+		wireText := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+		previous := term.Text()
+		if !send("\x1b[200~"+wireText+"\x1b[201~", true) {
+			return
+		}
+		pasted = true
+		// Codex turns Enter within 120 ms of a paste burst into a newline.
+		// Wait for the paste to render, then for 250 ms of quiet. A working
+		// CLI redraws its spinner continuously, so 1 s after the first
+		// change is enough for the PTY to have caught up.
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		start := time.Now()
+		var changed, quiet time.Time
+		for {
+			if time.Since(start) > 5*time.Second {
 				return
 			}
-			// These supported interactive CLIs accept bracketed text. Send it
-			// directly so Kitty clipboard negotiation cannot leave Enter ahead
-			// of an asynchronous paste. One queue item prevents interleaving.
-			wireText := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-			term.Send([]byte("\x1b[200~" + wireText + "\x1b[201~\r"))
-			l.lastInput = time.Now()
-			if strings.TrimRight(v.draft, " \t\r\n") == text {
-				v.draft = ""
+			select {
+			case <-a.ctx.Done():
+				return
+			case <-tick.C:
 			}
-			v.list.ScrollToEnd()
-		})
+			ok, ran := onMain(a, guard)
+			if !ran || !ok {
+				return
+			}
+			if screen := term.Text(); screen != previous {
+				previous, quiet = screen, time.Now()
+				if changed.IsZero() {
+					changed = quiet
+				}
+			}
+			if !changed.IsZero() && time.Since(start) >= 250*time.Millisecond && (time.Since(quiet) >= 250*time.Millisecond || time.Since(changed) >= time.Second) {
+				break
+			}
+		}
+		if !send("\r", false) {
+			return
+		}
+		if path == "" {
+			// No transcript is known yet, so there is no receipt to wait for.
+			confirmed = true
+			return
+		}
+		// A terminal write is not a receipt. Only the CLI's own record of the
+		// message confirms it; never retry automatically and risk duplication.
+		// A working CLI may hold the message until its turn ends.
+		sent := time.Now()
+		type check struct{ ok, working bool }
+		for {
+			select {
+			case <-a.ctx.Done():
+				return
+			case <-tick.C:
+			}
+			if found, _ := receipt.Find(wireText); found {
+				confirmed = true
+				return
+			}
+			c, ran := onMain(a, func() check { return check{guard(), l.Status.State == "working"} })
+			if !ran || !c.ok {
+				return
+			}
+			if wait := time.Since(sent); wait > 8*time.Second {
+				if !c.working || wait > 10*time.Minute {
+					return
+				}
+				tick.Reset(500 * time.Millisecond)
+			}
+		}
 	}()
 	return true
 }

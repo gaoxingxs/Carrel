@@ -39,11 +39,11 @@ Git worktrees created by other tools appear after opening or refreshing the dial
 
 - Git remains authoritative for branch occupancy and checkout metadata. Creation pins a new branch's starting commit; existing branches record the HEAD actually checked out. No branch reset, force checkout, automatic merge or setup hook runs.
 - Creation and removal run in the background with bounded timeouts and output. Async reads carry request IDs; a late file/Git response cannot replace the selected checkout's view.
-- Removal requires confirmation and preserves branches and conversation history. It checks repository identity, registered linked checkout, canonical path, ownership, locks and missing state. Detached HEAD must be attached to a branch first, so detached commits are not abandoned by removal.
+- Removal requires confirmation and preserves conversation history. The dialog defaults to deleting the associated branch if merged; uncheck it to keep the branch. The branch must be merged into the main checkout's HEAD: `branch -d` alone compares a tracking branch with its upstream, so a pushed but unmerged branch would pass. Git's non-forced `branch -d` then still refuses unmerged or occupied branches, and the app reports when the checkout was removed but the branch was kept. It checks repository identity, registered linked checkout, canonical path, ownership, locks and missing state. A changed branch aborts before removal. Detached HEAD must be attached to a branch first, so detached commits are not abandoned by removal.
 - Running/lost terminals, core reconnect/start/close in progress, unfinished local shutdown, dirty editors and pending file writes block removal. The app blocks new terminal/file writes during a worktree mutation.
 - Modified, staged, untracked and ignored content blocks removal. Index `assume-unchanged` and `skip-worktree` flags also block removal. Git performs its own final non-forced removal check.
 - Removal is not an OS-wide transaction: another application must not write to the checkout while it is being removed. Carrel cannot stop arbitrary external writers. A failed operation keeps Git's recoverable state and reports the error; it does not recursively delete leftovers.
-- A crash between Git creation and workspace persistence can leave a checkout discovered as external. Its files remain; use Git to remove it after review. Automatic cleanup, branch deletion and pruning are deliberately absent.
+- A crash between Git creation and workspace persistence can leave a checkout discovered as external. Its files remain; use Git to remove it after review. There is no automatic background cleanup or pruning.
 
 ## Resource model
 

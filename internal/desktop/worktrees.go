@@ -321,10 +321,14 @@ func (a *App) askRemoveWorktree(path string) {
 		return
 	}
 	copy := *w
-	a.ask(T("Remove this worktree folder? The branch and conversation history stay."), func() { a.removeWorktree(copy) })
+	a.ask(T("Remove this worktree folder? Conversation history stays."), func() { a.removeWorktree(copy, a.confirmChecked) })
+	if copy.Branch != "" {
+		a.confirmOption = Tf("Delete branch %s if merged", copy.Branch)
+		a.confirmChecked = true
+	}
 }
 
-func (a *App) removeWorktree(w workspace.Worktree) {
+func (a *App) removeWorktree(w workspace.Worktree, deleteBranch bool) {
 	if a.worktreeLaunchBlocked() || a.worktreeInUse(w.Path) {
 		a.worktrees.Error = T("Stop this worktree's terminals and save its edits first")
 		return
@@ -335,8 +339,13 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 		// Only paths allocated by Carrel may be removed here. A replaced
 		// parent junction or symlink must not turn this into another path.
 		err := checkManagedWorktree(w)
+		var branchErr error
 		if err == nil {
-			err = gitrepo.RemoveWorktree(a.ctx, w.Source, w.Path, w.Common)
+			if deleteBranch {
+				err, branchErr = gitrepo.RemoveWorktreeAndBranch(a.ctx, w.Source, w.Path, w.Common, w.Branch)
+			} else {
+				err = gitrepo.RemoveWorktree(a.ctx, w.Source, w.Path, w.Common)
+			}
 		}
 		a.post(func() {
 			a.worktrees.Busy = false
@@ -366,6 +375,9 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 			}
 			a.save()
 			a.readWorktrees()
+			if branchErr != nil {
+				a.ask(Tf("Worktree removed. Branch %s was kept: %s", w.Branch, branchErr.Error()), nil)
+			}
 		})
 	}()
 }
