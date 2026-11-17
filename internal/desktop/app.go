@@ -109,6 +109,8 @@ type App struct {
 	checkoutViews        map[checkoutKey]checkoutView
 	viewCheckout         checkoutKey
 	mainBranches         map[string]string
+	branchChecks         map[string]branchCheck
+	branchesLoading      bool
 	coreStarting         int
 	coreRetiring         map[string]bool
 
@@ -152,6 +154,7 @@ type App struct {
 	changeScope    string // "" the working tree, "session" the agent's own changes
 	review         sessionChanges
 	reviewRequest  uint64
+	reviewCancel   context.CancelFunc
 	// changeFolds are the folders folded in the change trees, by scope and
 	// path; foldsChanged counts their changes, for the trees kept.
 	changeFolds             map[string]bool
@@ -201,6 +204,7 @@ type App struct {
 	gitCancel   context.CancelFunc
 	lastRefresh time.Time
 	git         gitrepo.Status
+	gitTop      string
 	graph       []gitrepo.GraphRow
 	// gitRoots are the repositories the Git panels can show; gitChoice the
 	// one chosen, as the list names it.
@@ -217,15 +221,18 @@ type App struct {
 	docs  map[string]*document
 	shown docsShown
 	// fileTabs are the files open in tabs; popup the one over the window.
-	fileTabs  []*preview
-	popup     *preview
-	popupOpen bool
+	fileTabs     []*preview
+	popup        *preview
+	popupLeaving *preview
+	popupOpen    bool
 	// gaps is theme with its dividers unseen, made for gapsFor.
 	gaps, gapsFor *ui.Theme
 	code          *editor.Theme
 	codeFor       *ui.Theme
 	// closeAnyway closes the window over unsaved edits, once asked.
 	closeAnyway bool
+	// sessionEnding skips dialogs when the OS has already decided to exit.
+	sessionEnding bool
 	// openers are the apps installed that the project can open in.
 	openers  []opener
 	toolForm toolForm
@@ -399,6 +406,8 @@ func Run(data, legacy, project, smoke string) error {
 		store.Warning = Tf("Couldn't bring AgentDesk's projects here: %v", adoptErr)
 	}
 	a := newApp(store, state)
+	offQuit := mygo.App.OnBeforeQuit(a.beforeQuit)
+	defer offQuit()
 	a.legacyKeys = legacyKeys(data, legacy)
 	if project != "" {
 		p, err := workspace.NormalizeProject(workspace.Project{Root: project})
@@ -439,17 +448,7 @@ func Run(data, legacy, project, smoke string) error {
 			ground = "#0b0e16"
 		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Carrel", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: ground, StateKey: "workspace", Content: ui.View(a.view)})
-		a.win.OnClose(func(e *mygo.CloseEvent) {
-			if a.closeAnyway || a.unsaved() == 0 {
-				return
-			}
-			e.PreventDefault()
-			a.ask(Tf("%d files have unsaved changes. Close anyway?", a.unsaved()), func() {
-				a.closeAnyway = true
-				a.win.Close()
-			})
-			a.win.Invalidate()
-		})
+		a.win.OnClose(a.beforeClose)
 		a.win.OnClosed(a.shutdown)
 		a.focused = a.win.IsFocused()
 		a.alertFn = a.showAlert
@@ -460,6 +459,7 @@ func Run(data, legacy, project, smoke string) error {
 		if store.Warning != "" {
 			a.notify(store.Warning)
 		}
+		a.noticeRecovery()
 		a.startDiscovery()
 		a.findAgents()
 		a.findOpeners()
@@ -600,10 +600,12 @@ func (a *App) shutdown() {
 	}
 	// Local programs end with the app; core terminals were only detached.
 	deadline := time.After(2 * time.Second)
+waitTerminals:
 	for _, t := range local {
 		select {
 		case <-t.Done():
 		case <-deadline:
+			break waitTerminals
 		}
 	}
 	a.save()
@@ -659,6 +661,7 @@ func (a *App) selectProject(id string) {
 		}
 	}
 	a.root = p.Root
+	a.gitTop = ""
 	a.git = gitrepo.Status{}
 	a.graph = nil
 	a.gitRoots = nil
@@ -686,6 +689,7 @@ func (a *App) refreshCatalog() {
 }
 
 func (a *App) refresh() {
+	a.refreshProjectBranches()
 	p := a.currentProject()
 	if p == nil {
 		return
@@ -712,7 +716,7 @@ func (a *App) refresh() {
 }
 
 func (a *App) loadGit() {
-	if a.changeScope == "session" {
+	if a.changeScope == "session" || a.panel == panelChanges && a.showRight {
 		a.loadSessionChanges()
 	}
 	a.gitRequest++
@@ -742,10 +746,11 @@ func (a *App) loadGit() {
 			root = repos[0]
 		}
 		status, err := gitrepo.ReadStatus(ctx, root)
+		top := ""
 		var graph []gitrepo.GraphRow
 		if err == nil {
 			// Known before a change opens, which then starts one Git, not two.
-			_, _ = gitrepo.Toplevel(ctx, root)
+			top, _ = gitrepo.Toplevel(ctx, root)
 		}
 		if err == nil && withGraph {
 			history, herr := gitrepo.History(ctx, root)
@@ -762,6 +767,7 @@ func (a *App) loadGit() {
 			a.root, a.gitRoots = root, repos
 			a.loading = false
 			a.git = status
+			a.gitTop = top
 			if err == nil {
 				a.updateCheckoutBranch(root, status.Branch)
 			}

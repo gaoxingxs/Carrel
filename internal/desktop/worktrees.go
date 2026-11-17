@@ -413,7 +413,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 				}
 			})
 		})
-		ui.Segmented(c.Key("worktree-mode"), &f.Mode, T("New branch"), T("Existing branch")).Disabled(f.Busy)
+		segmented(c.Key("worktree-mode"), &f.Mode, T("New branch"), T("Existing branch")).Disabled(f.Busy)
 		field(c, T("Branch"), func() {
 			ui.TextInput(c.Key("worktree-branch"), &f.Branch).Label(T("Worktree branch")).Height(34).Disabled(f.Busy)
 		})

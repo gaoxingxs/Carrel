@@ -386,9 +386,12 @@ func TestPage(t *testing.T) {
 	if k, _ := base64.RawURLEncoding.DecodeString(frag.Get("k")); string(k) != string(s.PublicKey()) {
 		t.Fatalf("link %s", link)
 	}
-	out, err := exec.Command(node, "testdata/phone.mjs", "ws://"+s.Addr()+"/ws", frag.Get("k"), frag.Get("c")).CombinedOutput()
+	cmd := exec.Command(node, "testdata/phone.mjs", "ws://"+s.Addr()+"/ws", frag.Get("k"), frag.Get("c"))
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
+		t.Fatalf("%v\n%s\n%s", err, out, stderr.String())
 	}
 	var got struct {
 		Welcome, Again welcome

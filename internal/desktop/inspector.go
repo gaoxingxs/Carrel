@@ -205,15 +205,21 @@ func (a *App) graphView(c *ui.Context) {
 		a.emptyPanel(c, "branch", T("No commits yet"))
 		return
 	}
-	ui.List(c.Key("graph"), nil, len(a.graph), func(i int) {
+	// Keep every lane at the same x across rows, including incoming lanes
+	// which disappear at a root. A wide graph can scroll horizontally.
+	lanes := 2
+	for _, row := range a.graph {
+		lanes = max(lanes, row.Width)
+	}
+	width := float32(lanes)*18 + 12
+	list := ui.List(c.Key("graph"), nil, len(a.graph), func(i int) {
 		row := a.graph[i]
-		width := float32(max(2, row.Width))*13 + 10
-		e := ui.ButtonBase(c.Key(row.Commit.Hash)).Label(Tf("Commit %s", row.Commit.Subject)).Height(61).Padding(0, 12, 0, 8).Gap(4).Background(hover.Alpha(0))
+		e := ui.ButtonBase(c.Key(row.Commit.Hash)).Label(Tf("Commit %s", row.Commit.Subject)).Height(68).Padding(0, barRoom, 0, 4).Gap(6).Background(hover.Alpha(0))
 		if e.Hovered() {
 			e.Background(hover)
 		}
 		e.Transition(fade).Children(func() {
-			ui.Box(c).Width(width).Height(61).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { a.drawGraph(p, r, row, i) })
+			ui.Box(c).Width(width).Height(68).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { a.drawGraph(p, r, row, i) })
 			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
 				ui.Text(c, row.Commit.Subject).FontSize(12).SingleLine().Tooltip(row.Commit.Subject)
 				ui.Row(c).Gap(6).Children(func() {
@@ -221,30 +227,47 @@ func (a *App) graphView(c *ui.Context) {
 					ui.Text(c, row.Commit.Author).SingleLine().Grow(1).FontSize(10).TextColor(muted)
 				})
 				if row.Commit.Refs != "" {
-					ui.Text(c, row.Commit.Refs).FontSize(9).TextColor(green).SingleLine().Tooltip(row.Commit.Refs)
+					ui.Row(c).Gap(4).MinWidth(0).Children(func() {
+						icon(c, "branch").Size(11, 11).TextColor(green)
+						ui.Text(c, row.Commit.Refs).FontSize(10).TextColor(green).SingleLine().MinWidth(0).Shrink(1).
+							Padding(1, 5).Radius(4).Background(green.Alpha(.1)).Tooltip(row.Commit.Refs)
+					})
 				}
 			})
 		}).Tooltip(row.Commit.Hash + "\n" + row.Commit.Time.Format("2006-01-02 15:04")).OnClick(func() { a.openCommit(row.Commit) })
 	}).Grow(1)
+	if lanes > 5 {
+		list.RowWidth(width + 220)
+	}
 }
 
 func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index int) {
-	x := func(l int) float32 { return r.X + 8 + float32(l)*13 }
+	x := func(l int) float32 { return r.X + 9 + float32(l)*18 }
 	mid := r.Y + r.H/2
 	if index > 0 {
 		for _, e := range a.graph[index-1].Edges {
 			col := graphColor(e.Color)
 			path := (&ui.Path{}).MoveTo(x(e.To), r.Y).LineTo(x(e.To), mid)
-			p.StrokePath(path, 1.5, col)
+			p.StrokePath(path, 2, col)
 		}
 	}
 	for _, e := range row.Edges {
 		col := graphColor(e.Color)
-		path := (&ui.Path{}).MoveTo(x(e.From), mid).LineTo(x(e.To), r.Y+r.H)
-		p.StrokePath(path, 1.5, col)
+		path := (&ui.Path{}).MoveTo(x(e.From), mid)
+		if e.From == e.To {
+			path.LineTo(x(e.To), r.Y+r.H)
+		} else {
+			path.CubeTo(x(e.From), mid+r.H*.3, x(e.To), mid+r.H*.2, x(e.To), r.Y+r.H)
+		}
+		p.StrokePath(path, 2, col)
 	}
-	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, 4.5), graphColor(row.Color))
-	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, 2), bgSide)
+	radius := float32(4.5)
+	if len(row.Commit.Parents) > 1 {
+		radius = 6
+	}
+	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, radius+1.5), bgSide)
+	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, radius), graphColor(row.Color))
+	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, radius-2.5), bgSide)
 }
 
 // indexButtons stage a change, or take it out of the index.
@@ -273,6 +296,9 @@ func (a *App) repoSelect(c *ui.Context, p workspace.Project) {
 	ui.Select(c.Key("git-root"), &a.gitChoice, labels).Label(T("Git folder")).Height(30).FontSize(11).Margin(4, 4, 6, 4).OnChange(func() {
 		if i := slices.Index(labels, a.gitChoice); i >= 0 {
 			a.root = a.gitRoots[i]
+			a.gitTop = ""
+			a.reviewRequest++
+			a.review = sessionChanges{}
 			a.git, a.graph, a.commit, a.gitError = gitrepo.Status{}, nil, nil, ""
 			a.loadGit()
 		}

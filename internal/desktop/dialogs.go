@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -15,14 +16,22 @@ func modal(c *ui.Context, key string, open *bool, width float32, fn func()) {
 }
 
 // dialogLook dims the window and raises the panel over it as it opens.
-func dialogLook(c *ui.Context, backdrop, panel ui.Element) {
+func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
 	scrim := ui.RGBA(0, 0, 0, .55)
 	if !dark {
 		scrim = ui.RGBA(20, 20, 30, .22)
 	}
-	appear(c, backdrop.Background(scrim), ui.Pose{Fade: 1})
+	motion := ui.ElementTransition{Duration: 180 * time.Millisecond,
+		ExitDuration: 130 * time.Millisecond, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+	// MyGo 0.9.2's diff divider still retains a per-frame element in its paint
+	// callback. It cannot be replayed in an exit copy after the editor closes.
+	if len(liveEditor) > 0 && liveEditor[0] {
+		motion.Exit = nil
+	}
+	backdrop.Background(scrim).Transition(motion)
 	panel.Radius(12).Background(bgCenter).Border(1, border).Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, .38))
-	appear(c, panel, ui.Pose{Y: 8, Scale: .97, Fade: 1})
+	// The backdrop owns the exit copy, including the panel.
+	panel.Transition(ui.ElementTransition{Colors: true, Animation: &slide, Enter: &ui.Motion{Y: 12, Scale: .97}})
 }
 
 func dialogTitle(c *ui.Context, text string) {
@@ -136,6 +145,7 @@ func (a *App) dialogs(c *ui.Context) {
 
 // popupView shows a file over the window, when files open there.
 func (a *App) popupView(c *ui.Context) {
+	a.popupExit(c)
 	if a.popup == nil {
 		return
 	}
@@ -147,8 +157,35 @@ func (a *App) popupView(c *ui.Context) {
 		}
 	}
 	ui.DialogBase(c.Key("file-popup"), &a.popupOpen, func(backdrop, panel ui.Element) {
-		dialogLook(c, backdrop, panel)
+		dialogLook(c, backdrop, panel, true)
 		panel.Width(1100).MaxWidthPercent(92).HeightPercent(86).Padding(cardInset + 1)
 		a.documentView(c, a.popup)
+	})
+}
+
+// Rebuild a closing editor for each frame instead of replaying MyGo's saved
+// paint callbacks. The disappearing overlay takes neither input nor focus.
+func (a *App) popupExit(c *ui.Context) {
+	p := a.popupLeaving
+	if p == nil {
+		return
+	}
+	if a.popup != nil || c.Preferences().ReduceMotion || c.Instant() {
+		a.popupLeaving = nil
+		return
+	}
+	ui.Overlay(c.Key("file-exit"), func() {
+		back := ui.Box(c.Key(p)).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().IgnoreInput(true)
+		started := ui.Local(back, "start", func() time.Time { return c.Now() })
+		t := min(float32(c.Now().Sub(*started))/float32(130*time.Millisecond), 1)
+		if t >= 1 {
+			a.popupLeaving = nil
+			return
+		}
+		back.Background(ui.RGBA(0, 0, 0, .4)).Opacity(1 - t).Children(func() {
+			ui.Column(c).Width(1100).MaxWidthPercent(92).HeightPercent(86).Padding(cardInset+1).
+				Radius(12).Background(bgCenter).Border(1, border).Translate(0, 8*t).Children(func() { a.documentView(c, p) })
+		})
+		c.Invalidate()
 	})
 }

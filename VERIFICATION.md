@@ -1,6 +1,52 @@
 # 验收记录
 
-环境：Windows amd64，AMD Ryzen 5 5600H，Go 1.27.3，MyGo 0.8.3。以下结论仅针对当前本地构建。
+## 四象限待办合入 MyGo 0.9.2（2026-11-17）
+
+将 `feat/todo` 的 `f4540b3` 与 main 的 `6e69b67` 合并验证。中文翻译表冲突保留双方新增文案；保留 main 的 MyGo 0.9.2、原生构建标签、后台 Diff、系统退出恢复及工作区交互改进。
+
+- `go test -tags=mygo_nowebview ./... -count=1` 全部通过，设置 `MYGO_GHOSTTY_VT` 启用原生终端测试。包含待办交互、真实 Git 工作树、失败重试保留修改、初始消息参数、持久化和数据目录迁移回归。
+- `go vet -tags=mygo_nowebview ./...`、Windows 原生正式构建、macOS arm64 交叉编译、格式及差异检查通过。
+- 独立数据目录下 Windows 待办窗口及 ConPTY 自检通过，`visible=true`、`ptyRoundTrip=true`、`webview=false`，进程退出码 0；Go 堆约 17.0 MiB。测试窗口已关闭。
+- `BenchmarkTasks` 单次本机抽测：1000 条约 0.61 ms/帧、12,732 B/帧；10000 条约 1.33 ms/帧、12,931 B/帧；关闭面板约 0.24–0.60 ms/帧。帧时间受环境波动影响，不作为跨设备性能保证。
+
+日志、基准与原生截图位于 `artifacts/merge-tasks-0.9.2/`。执行测试使用测试程序模拟 Agent，没有运行实际 Agent 任务或外部 herdr-core 集成测试。
+
+## 工作区交互改进合入 MyGo 0.9.2（2026-11-17）
+
+将 `feat/some` 的 `22d7335` 合入已升级 MyGo 0.9.2 的 main。没有文本冲突；保留 main 的原生构建标签、后台 Diff 比较、系统退出恢复及终端退出期限。核对 0.9.2 源码后确认 Diff 分隔线仍持有帧内元素，保留弹窗退出时逐帧重建的兼容处理。
+
+- `go test -tags=mygo_nowebview ./... -count=1` 全部通过，设置 `MYGO_GHOSTTY_VT` 启用原生终端测试；包含同名目录/文件、变更计数、折叠动画、重命名选区、图谱曲线及长分支标签回归。
+- `go vet -tags=mygo_nowebview ./...`、`git diff --check`、Windows 原生正式构建及 macOS arm64 交叉编译通过。
+- 独立数据目录下 Windows 窗口及 ConPTY 自检通过，`visible=true`、`ptyRoundTrip=true`、`webview=false`，进程退出码 0。测试窗口已关闭，用户原有 Carrel 保持运行。
+- 1000 会话静止界面基准约 0.306 ms/次、5,508 B/次、141 次分配；单次本机采样，不代表不同机器或复杂终端画面的性能。
+
+日志和自检截图在 `artifacts/merge-ui-0.9.2/`。没有运行 Agent 任务或外部 herdr-core 集成测试。
+
+## MyGo 0.9.2 升级（2026-11-17）
+
+Windows amd64、Intel i7-1165G7、Go 1.27.3。依赖升级至 MyGo 0.9.2；Windows 构建使用 `mygo_nowebview`，正式产物还包含 MyGo 的 `mygo_nodownload,mygo_noinspector` 标签，`CGO_ENABLED=0`。
+
+| 检查 | 结果 |
+| --- | --- |
+| 全套测试 | 首轮 171 项通过、1 项终端启动等待超时、16 项跳过；失败项单独复测通过，随后桌面整包 93 项通过、12 项跳过 |
+| 新增回归 | 系统退出备份、普通关闭取消、保留外部编辑、备份写入失败、数据目录迁移、大 Diff 首帧后台比较均通过；追加双终端共享退出期限测试通过（约 2 秒） |
+| 静态检查与格式 | `go vet -tags=mygo_nowebview ./...`、gofmt、git diff --check 通过 |
+| Windows 正式构建 | 主程序 19,723,264 字节；安装包 7,155,705 字节；终端 DLL 2,173,952 字节 |
+| Windows 实机 | 原生窗口截图、ConPTY 往返、提示徽标、双启动单实例、关闭后重开通过 |
+| 系统退出 | 向独立测试进程发送 WM_ENDSESSION 后，退出回调完成、窗口销毁、工作区写盘；随后测试工具结束消息循环，未实际注销系统 |
+| macOS | darwin/arm64、CGO_ENABLED=0 交叉编译通过；尚无实机验收 |
+
+未运行 Agent 任务、真实 herdr-core 集成或已安装 Agent CLI 检查。测试窗口与子进程均已清理；用户原先运行的 Carrel 保持运行。安装包已生成，未执行安装或卸载。
+
+系统退出时，未保存内容流式、原子写入数据目录的 `recovery/<批次>/`，包含原路径清单；不覆盖项目文件。普通关闭仍可取消。6 万行 Diff 回归确认首帧进入后台比较，并在完成后正确显示增删统计。多终端退出共用一个 2 秒期限，超时后结束全部等待，避免阻塞后续单实例启动。
+
+新日志、构建信息、窗口截图、性能采样和基准位于 [artifacts/mygo-0.9.2-upgrade](artifacts/mygo-0.9.2-upgrade)。窗口自检末段约 2.9 秒，平均工作集约 96.5 MiB、累计 CPU 增加约 0.141 秒，活跃 Go 堆约 14.0 MiB；这是单次本机样本，不含 Shell 子进程，也不是性能保证。
+
+停止本次构建与窗口自检后，两个现有基准各采样三次（`-benchtime=2s`）：1000 会话帧耗时中位数 0.341 ms（0.306–0.473 ms）、4,923 B / 140 次分配；100 worktree 复杂工作区中位数 17.676 ms（11.690–20.838 ms）、338,127 B / 9,743 次分配。环境波动仍明显，不将前后样本解读为固定提升比例。
+
+## 历史验收：MyGo 0.8.3
+
+环境：Windows amd64，AMD Ryzen 5 5600H，Go 1.27.3，MyGo 0.8.3。以下保留旧版本构建的验收结果，不代表当前产物。
 
 | 要求 | 验证证据 |
 | --- | --- |

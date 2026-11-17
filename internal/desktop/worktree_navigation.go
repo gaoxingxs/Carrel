@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
@@ -30,11 +31,16 @@ func (a *App) updateCheckoutBranch(root, branch string) {
 	if p == nil || !workspace.SamePath(root, p.Root) {
 		return
 	}
-	branch, _, _ = strings.Cut(branch, "...")
+	branch, _ = branchParts(branch)
+	branch = strings.TrimPrefix(strings.TrimPrefix(branch, "No commits yet on "), "Initial commit on ")
 	if strings.HasPrefix(branch, "HEAD (") {
 		branch = T("Detached HEAD")
 	}
 	if p.Worktree == "" {
+		if a.branchChecks == nil {
+			a.branchChecks = map[string]branchCheck{}
+		}
+		a.branchChecks[p.ID] = branchCheck{p.Root, time.Now()}
 		if a.mainBranches == nil {
 			a.mainBranches = map[string]string{}
 		}
@@ -178,7 +184,8 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 			label = Tf("Expand worktree %s", name)
 		}
 		ui.ButtonBase(c.Key("fold")).Label(label).Size(18, 24).Center().TextColor(faint).Children(func() {
-			icon(c, "chevron").Size(11, 11).Rotate(turn)
+			chevron := icon(c, "chevron").Size(11, 11)
+			chevron.Rotate(chevron.AnimateTo("turn", turn, ui.Snappy))
 		}).OnClick(func() {
 			if a.checkoutCollapsed == nil {
 				a.checkoutCollapsed = map[checkoutKey]bool{}

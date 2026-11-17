@@ -1,11 +1,27 @@
 package desktop
 
 import (
+	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
+
+var menuIcons sync.Map
+
+func menuIcon(name string) *mygo.MenuIcon {
+	if icon, ok := menuIcons.Load(name); ok {
+		return icon.(*mygo.MenuIcon)
+	}
+	pic, err := mygo.NewMenuIconSVG(icons[name], true)
+	if err != nil {
+		return nil
+	}
+	icon, _ := menuIcons.LoadOrStore(name, pic)
+	return icon.(*mygo.MenuIcon)
+}
 
 // Surfaces: the window is a ground on which the panels lie as cards, each
 // edged with a hairline and rounded; one cyan accent marks only what is in
@@ -96,7 +112,8 @@ func makeTheme(font string) *ui.Theme {
 	t.AccentPressed = current.accentPressed
 	t.AccentText = current.accentText
 	t.InactiveAccent = accent
-	t.Selection = selected
+	// Text selection must stand out from both the input and panel surfaces.
+	t.Selection = accent.Alpha(.38)
 	t.Focus = accent
 	t.Danger = red
 	t.Success = green
@@ -142,6 +159,10 @@ func svg(path string) *ui.SVG {
 }
 
 var icons = map[string]*ui.SVG{
+	"copy":     svg(`<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>`),
+	"edit":     svg(`<path d="m15 4 5 5M4 20l5-1L21 7l-5-5L4 14Z"/>`),
+	"trash":    svg(`<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/>`),
+	"image":    svg(`<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="2"/><path d="m3 17 5-5 4 4 4-6 5 7"/>`),
 	"folder":   svg(`<path d="M3 7V5h6l2 2h10v12H3Z"/>`),
 	"plus":     svg(`<path d="M12 5v14M5 12h14"/>`),
 	"terminal": svg(`<path d="m5 6 5 6-5 6m8 0h6"/>`),

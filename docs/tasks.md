@@ -31,8 +31,8 @@
 
 `TestTasksNativeScreens` 输出深色、浅色、1000×640 最小窗口及开始弹窗截图到 `artifacts/`。`CARREL_SMOKE_TASKS=1` 可在现有 `--smoke` 自检中额外捕获原生待办窗口。
 
-性能基准：`go test ./internal/desktop -run '^$' -bench '^BenchmarkTasks$' -benchtime=1s`。Windows / Intel i7-1165G7 / 1440×900 的最终测量：1000 条和 10000 条均约 1.29 ms/帧；关闭面板约 0.36–0.60 ms/帧。1000 与 10000 条可见帧分配均约 13.5 KB，符合虚拟化预期。数据为本机 headless 原生绘制测试，非所有设备的保证，也不包含 Agent 子进程开销。
+性能基准：`go test -tags=mygo_nowebview ./internal/desktop -run '^$' -bench '^BenchmarkTasks$' -benchtime=1s`。MyGo 0.9.2 / Windows / Intel i7-1165G7 / 1440×900 的单次测量：1000 条约 0.61 ms/帧、12,732 B/帧；10000 条约 1.33 ms/帧、12,931 B/帧；关闭面板约 0.24–0.60 ms/帧。数据为本机 headless 原生绘制测试，受环境波动影响，非所有设备的保证，也不包含 Agent 子进程开销。
 
 原生窗口自检：`artifacts/task-smoke-20261117-115951/report/`。ConPTY 回显、可见原生窗口、无 WebView 均通过，进程退出码 0。该次样本 Go 堆约 16.2 MiB，应用工作集峰值约 109.2 MiB（包含原生 UI、字体和终端，不包含子进程）。自检使用独立数据目录，测试窗口已关闭。
 
-完整回归的手机页面测试在本机 Node 版本下需要 `NODE_OPTIONS=--disable-warning=MODULE_TYPELESS_PACKAGE_JSON`，避免原有测试把 stderr 警告与 JSON 混合；待办代码没有修改手机页面。
+合入 MyGo 0.9.2 后，`go test -tags=mygo_nowebview ./... -count=1` 完整回归通过。main 已修正手机页面测试，将 stderr 警告与 JSON 输出分开，无需再禁用 Node 警告。最新原生窗口自检与性能基准位于 `artifacts/merge-tasks-0.9.2/`，验收结果见 `VERIFICATION.md`。

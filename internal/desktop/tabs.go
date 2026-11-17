@@ -40,17 +40,17 @@ func (a *App) tabs(c *ui.Context) {
 				e.TextColor(fg.Mix(muted, .3))
 			}
 			e.ContextMenu(func(m *ui.Menu) {
-				if m.Item(T("Open on the right")).Disabled(t.ID == a.state.ActiveSession || t.ID == beside).Chosen() {
+				if m.Item(T("Open on the right")).Icon(menuIcon("split")).Disabled(t.ID == a.state.ActiveSession || t.ID == beside).Chosen() {
 					a.openBeside(t.ID)
 				}
-				if beside != "" && m.Item(T("Close split")).Chosen() {
+				if beside != "" && m.Item(T("Close split")).Icon(menuIcon("close")).Chosen() {
 					a.splitID = ""
 				}
 				m.Separator()
-				if s := a.state.Session(t.ID); s != nil && m.Item(resumeLabel(*s)).Disabled(l != nil && l.Running).Chosen() {
+				if s := a.state.Session(t.ID); s != nil && m.Item(resumeLabel(*s)).Icon(menuIcon("play")).Disabled(l != nil && l.Running).Chosen() {
 					a.restartSession(s.ID)
 				}
-				if m.Item(T("Stop process")).Disabled(l == nil || !l.Running).Chosen() {
+				if m.Item(T("Stop process")).Icon(menuIcon("stop")).Disabled(l == nil || !l.Running).Chosen() {
 					a.ask(T("Stop this terminal's process?"), func() { a.closeTerminal(t.ID) })
 				}
 			})
@@ -225,12 +225,14 @@ func (a *App) closePopup() {
 			a.popupOpen = true
 			a.ask(Tf("Discard the unsaved changes to %s?", filepath.Base(d.Path)), func() {
 				delete(a.docs, d.Path)
+				a.popupLeaving = a.popup
 				a.popup, a.popupOpen = nil, false
 			})
 			return
 		}
 		a.saveDocument(d, false)
 	}
+	a.popupLeaving = a.popup
 	a.popup, a.popupOpen = nil, false
 }
 

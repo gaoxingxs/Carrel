@@ -222,7 +222,7 @@ const autoSaveDelay = time.Second
 // skips one changed on disk under the edits, which then waits for the
 // person, as without auto save.
 func (a *App) autoSave() {
-	if !a.state.AutoSave {
+	if !a.state.AutoSave || a.sessionEnding {
 		return
 	}
 	for _, d := range a.docs {
@@ -257,7 +257,7 @@ func (a *App) saveDocument(d *document, force bool) { a.writeDocument(d, force, 
 // writeDocument saves d, over what changed on disk with force. Auto save
 // does not ask over a change on disk: the edits wait, marked.
 func (a *App) writeDocument(d *document, force, auto bool) {
-	if d == nil || d.saving || d.state.ReadOnly || a.worktrees.Busy {
+	if d == nil || d.saving || d.state.ReadOnly || a.worktrees.Busy || a.sessionEnding {
 		return
 	}
 	d.saving = true
@@ -374,7 +374,20 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 	d := p.Doc
 	font := ui.Font{Family: a.monoFont(), Size: max(12, a.state.FontSize-1)}
 	popup := p == a.popup
-	ui.Row(c).Height(34).Shrink(0).Padding(0, 4, 0, 12).Gap(8).Children(func() {
+	header := ui.Row(c).Height(34).Shrink(0).Padding(0, 4, 0, 12).Gap(8)
+	// Keep the header above the editor, but build the diff before reading
+	// Stats: DiffView registers the window that receives its background
+	// comparison. Stats on an unseen buffer would compare synchronously.
+	if p.Changes != nil {
+		p.Changes.Font, p.Changes.Theme, p.Changes.Wrap = font, a.codeTheme(), a.state.WordWrap
+		editor.DiffView(c, p.Changes).Grow(1).FillWidth().MinHeight(0)
+	} else if isMarkdown(d.Path) && !d.source {
+		a.markdownView(c, d)
+	} else {
+		d.state.Font, d.state.Theme, d.state.SoftWrap = font, a.codeTheme(), a.state.WordWrap
+		editor.View(c, &d.state).Grow(1).FillWidth().MinHeight(0)
+	}
+	header.Children(func() {
 		if popup {
 			fileGlyph(c, d.Path, 14)
 			ui.Text(c, p.Title).FontSize(12).FontWeight(600).SingleLine().Shrink(0)
@@ -426,17 +439,6 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 			iconButton(c, "popup-close", "close", Tf("Close %s", p.Title)).Size(26, 26).OnClick(a.closePopup)
 		}
 	})
-	if p.Changes != nil {
-		p.Changes.Font, p.Changes.Theme, p.Changes.Wrap = font, a.codeTheme(), a.state.WordWrap
-		editor.DiffView(c, p.Changes).Grow(1).FillWidth().MinHeight(0)
-		return
-	}
-	if isMarkdown(d.Path) && !d.source {
-		a.markdownView(c, d)
-		return
-	}
-	d.state.Font, d.state.Theme, d.state.SoftWrap = font, a.codeTheme(), a.state.WordWrap
-	editor.View(c, &d.state).Grow(1).FillWidth().MinHeight(0)
 }
 
 // shortPath is a file's path within the project, or its full path when it

@@ -253,11 +253,16 @@ func (a *App) filterPill(c *ui.Context, g int, label string, n int, col ui.Color
 	e := ui.ButtonBase(c.Key("filter-"+label)).Label(label).Height(26).Padding(0, 10).Gap(6).Radius(13).Background(fg.Alpha(0)).Border(1, border.Alpha(0)).TextColor(muted)
 	switch {
 	case on:
-		e.Background(bgRaised).Border(1, edge).TextColor(fg)
+		e.TextColor(fg)
 	case e.Hovered():
 		e.Background(fg.Alpha(.05)).TextColor(fg)
 	}
 	e.Transition(fade).Children(func() {
+		if on {
+			ui.Box(c.Key("filter-mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(13).
+				Background(bgRaised).Border(1, edge).IgnoreInput(true).ZIndex(-1).
+				Transition(ui.ElementTransition{Animation: &slide, Match: filterMark{}})
+		}
 		if g >= 0 {
 			ui.Box(c).Size(6, 6).Radius(3).Background(col)
 		}
@@ -290,11 +295,7 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 			agentIcon(c, card.Agent, 30)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Text(c, card.Name).FontSize(13).FontWeight(600).SingleLine().Tooltip(card.Name)
-				sub := card.Agent
-				if card.Project != "" {
-					sub = card.Project + " · " + card.Agent
-				}
-				ui.Text(c, sub).FontSize(11).TextColor(faint).SingleLine()
+				ui.Text(c, card.Agent).FontSize(11).TextColor(faint).SingleLine()
 			})
 			statusDot(c, card.Status, 8)
 		})
@@ -310,17 +311,20 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 			if card.Title != "" && !card.Status.needsYou() {
 				line = card.Title
 			}
+			if card.Project != "" {
+				line = card.Project + " · " + line
+			}
 			ui.Text(c, line).FontSize(12).TextColor(col).SingleLine().Grow(1).MinWidth(0).Tooltip(line)
 			ui.Text(c, humanTime(card.Since)).FontSize(10).TextColor(faint).SingleLine().Shrink(0)
 		})
 	})
 	e.OnClick(func() { a.reveal(card.ID) })
 	e.ContextMenu(func(m *ui.Menu) {
-		if m.Item(T("Open")).Chosen() {
+		if m.Item(T("Open")).Icon(menuIcon("arrow")).Chosen() {
 			a.reveal(card.ID)
 		}
 		m.Separator()
-		if m.Item(T("Stop process")).Chosen() {
+		if m.Item(T("Stop process")).Icon(menuIcon("stop")).Chosen() {
 			a.ask(T("Close the terminal and stop the agent in it?"), func() { a.closeTerminal(card.ID) })
 		}
 	})

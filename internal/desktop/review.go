@@ -63,6 +63,9 @@ func (a *App) reviewSession() *workspace.Session {
 		id = l.SessionID
 	}
 	if s := a.state.Session(id); s != nil && s.Baseline != "" {
+		if a.gitTop != "" && !workspace.SamePath(a.gitTop, s.BaselineRoot) && !workspace.SamePath(a.root, s.BaselineRoot) {
+			return nil
+		}
 		return s
 	}
 	return nil
@@ -76,22 +79,35 @@ type sessionChanges struct {
 	loading bool
 }
 
+func reviewKey(s *workspace.Session) string {
+	return s.ID + ":" + s.Baseline + ":" + s.BaselineRoot
+}
+
 func (a *App) loadSessionChanges() {
+	if a.reviewCancel != nil {
+		a.reviewCancel()
+		a.reviewCancel = nil
+	}
 	s := a.reviewSession()
 	if s == nil {
+		a.reviewRequest++
+		a.review = sessionChanges{}
 		return
 	}
-	key := s.ID + ":" + s.Baseline
+	key := reviewKey(s)
 	if a.review.key != key {
 		a.review = sessionChanges{key: key}
 	}
 	a.review.loading = true
 	a.reviewRequest++
 	req, root, base := a.reviewRequest, s.BaselineRoot, s.Baseline
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.reviewCancel = cancel
 	go func() {
-		changes, now, err := gitrepo.ChangedSince(a.ctx, root, base)
+		defer cancel()
+		changes, now, err := gitrepo.ChangedSince(ctx, root, base)
 		a.post(func() {
-			if req != a.reviewRequest {
+			if current := a.reviewSession(); req != a.reviewRequest || current == nil || reviewKey(current) != key {
 				return
 			}
 			a.review = sessionChanges{key: key, changes: changes, now: now}
@@ -126,8 +142,8 @@ func (a *App) reviewChanges(id string) {
 // scopeBar switches the change panel between the working tree and the
 // changes of the session in front.
 func (a *App) scopeBar(c *ui.Context, s *workspace.Session) {
-	key := s.ID + ":" + s.Baseline
-	if a.changeScope == "session" && a.review.key != key && !a.review.loading {
+	key := reviewKey(s)
+	if a.review.key != key {
 		a.loadSessionChanges()
 	}
 	ui.Row(c.Key("scope")).Height(28).Shrink(0).Margin(2, 6, 6, 6).Padding(2).Gap(2).Radius(8).Background(fg.Alpha(.045)).Children(func() {
@@ -141,6 +157,11 @@ func (a *App) scopeBar(c *ui.Context, s *workspace.Session) {
 			}
 			on := a.changeScope == scope.id
 			e := ui.ButtonBase(c.Key("scope-" + scope.icon)).Label(Tf("Change scope %s", T(scope.name))).Height(24).Grow(1).Basis(0).Center().Gap(6).Radius(6).TextColor(muted)
+			if scope.id == "session" {
+				e.Tooltip(T("Compared with the session's starting snapshot, including committed changes"))
+			} else {
+				e.Tooltip(T("Uncommitted files, including staged and untracked files"))
+			}
 			if on {
 				e.TextColor(fg)
 			} else if e.Hovered() {

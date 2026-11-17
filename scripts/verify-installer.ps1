@@ -4,8 +4,10 @@
 # The install is per user and needs no administrator.
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$previousGoFlags = $env:GOFLAGS
 Push-Location -LiteralPath $repoRoot
 try {
+    $env:GOFLAGS = '-tags=mygo_nowebview'
     go tool mygo build
     if ($LASTEXITCODE -ne 0) { throw '构建失败' }
     $setup = Get-ChildItem 'dist\windows-amd64' -Filter '*-setup-*.exe' | Select-Object -First 1
@@ -42,5 +44,6 @@ try {
     Write-Host ('安装包验证通过：' + $setup.Name + '，' + [math]::Round($setup.Length / 1MB, 1) + ' MB')
 }
 finally {
+    $env:GOFLAGS = $previousGoFlags
     Pop-Location
 }

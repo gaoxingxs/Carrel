@@ -90,7 +90,7 @@ func (a *App) pane(c *ui.Context, key string, left, right float32, fn func()) {
 // card is a panel lying on the ground: rounded, edged with a translucent
 // hairline, its content kept clear of the corners.
 func card(e ui.Element, ground ui.Color) ui.Element {
-	return e.Background(ground).Radius(cardRadius).Border(1, edge).Padding(cardInset)
+	return e.Background(ground).Radius(cardRadius).Border(1, edge).Padding(cardInset, 0)
 }
 
 // The corners of the cards, and how far their content keeps from the edge
@@ -163,29 +163,54 @@ func (a *App) sidebar(c *ui.Context) {
 		a.tasksButton(c)
 		a.projectsHeading(c)
 		rows := a.sidebarRows()
-		a.sideList.Key = func(i int) any {
-			r := rows[i]
-			if r.Project != nil {
-				return "p-" + r.Project.ID
-			}
-			if r.Checkout != nil {
-				return "w-" + r.Checkout.MoreKey
-			}
-			if r.Session != nil {
-				return "s-" + r.Session.ID
-			}
-			if r.Of != nil {
-				if r.Scope != nil {
-					return "more-" + r.Scope.MoreKey
-				}
-				return "more-" + r.Of.ID
-			}
-			return i
+		type item struct {
+			row    sidebarRow
+			key    string
+			spaced bool
 		}
-		ui.List(c.Key("projects"), &a.sideList, len(rows), func(i int) {
-			r := rows[i]
+		items := make([]item, len(rows))
+		parent := ""
+		for i, r := range rows {
+			id := ""
+			switch {
+			case r.Project != nil:
+				id = "p-" + r.Project.ID
+				parent = id
+			case r.Checkout != nil:
+				id = "w-" + r.Checkout.MoreKey
+				parent = id
+			case r.Session != nil:
+				id = "s-" + r.Session.ID
+			case r.Of != nil:
+				id = "more-" + r.Of.ID
+				if r.Scope != nil {
+					id = "more-" + r.Scope.MoreKey
+				}
+			default:
+				id = "empty-" + parent
+			}
+			items[i] = item{r, id, i > 0}
+		}
+		foldingList(c, "projects:"+a.search, &a.sideList, items, func(it item) any { return it.key }, func(it item) float32 {
+			switch {
+			case it.row.Project != nil:
+				if it.spaced {
+					return 38
+				}
+				return 30
+			case it.row.Checkout != nil:
+				return 28
+			case it.row.Session != nil:
+				return 30
+			case it.row.Of != nil:
+				return 26
+			default:
+				return 28
+			}
+		}, func(it item) {
+			r := it.row
 			if r.Project != nil {
-				a.projectHeader(c, *r.Project, r.Count, i > 0)
+				a.projectHeader(c, *r.Project, r.Count, it.spaced)
 			} else if r.Checkout != nil {
 				a.checkoutHeader(c, r.Checkout, r.Count)
 			} else if r.Session != nil {
@@ -473,7 +498,8 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 				ic := icon(c, "chevron").Size(12, 12)
 				ic.Rotate(ic.AnimateTo("turn", turn, ui.Snappy))
 			}).OnClick(func() { a.toggleOpen(p.ID) })
-			ui.Text(c, p.Name).SingleLine().Grow(1).FontSize(12).FontWeight(600)
+			ui.Text(c, p.Name).SingleLine().Grow(1).MinWidth(32).FontSize(12).FontWeight(600).Tooltip(p.Name)
+			a.projectBranch(c, p)
 			if !a.open[p.ID] {
 				a.projectActivity(c, p.ID)
 				if count > 0 {
@@ -487,18 +513,18 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 			}
 		})
 		e.ContextMenu(func(m *ui.Menu) {
-			if m.Item(T("Worktrees")).Chosen() {
+			if m.Item(T("Worktrees")).Icon(menuIcon("branch")).Chosen() {
 				a.selectProject(p.ID)
 				a.openWorktrees()
 			}
-			if files := fileManager(); m.Item(openLabel(files)).Chosen() {
+			if files := fileManager(); m.Item(openLabel(files)).Icon(menuIcon("folder")).Chosen() {
 				a.openProjectIn(p, files)
 			}
 			m.Separator()
-			if m.Item(T("Edit project")).Chosen() {
+			if m.Item(T("Edit project")).Icon(menuIcon("settings")).Chosen() {
 				a.editProject(p.ID)
 			}
-			if m.Item(T("Remove project")).Chosen() {
+			if m.Item(T("Remove project")).Icon(menuIcon("trash")).Chosen() {
 				a.removeProject(p.ID)
 			}
 		})
@@ -635,12 +661,7 @@ type sessionMark struct{}
 func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth, depth int) {
 	indent := float32(depth * sessionIndent)
 	row := ui.Row(c.Key("session-"+s.ID)).Padding(0, 0, 0, sessionIndent+indent)
-	// Rows of a project just unfolded come in one after another; rows
-	// scrolled into view do not.
-	if at, ok := a.unfolded[s.ProjectID]; ok && time.Since(at) < 300*time.Millisecond {
-		in := ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond}, Delay: time.Duration(min(nth, 8)) * 22 * time.Millisecond}
-		row.Transition(ui.ElementTransition{Animation: &in, Enter: &ui.Motion{Y: -6}})
-	}
+
 	row.Children(func() {
 		ui.Box(c.Key("guide")).Absolute().Left(guideX + indent).Top(-1).Bottom(0).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
 		if depth > 0 {
@@ -701,22 +722,22 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 	e.OnClick(func() { a.selectSession(s.ID) })
 	e.ContextMenu(func(m *ui.Menu) {
 		_, running := a.sessionTerminal(s.ID)
-		if s.Baseline != "" && m.Item(T("Review changes")).Chosen() {
+		if s.Baseline != "" && m.Item(T("Review changes")).Icon(menuIcon("changes")).Chosen() {
 			a.reviewChanges(s.ID)
 		}
-		if m.Item(T("Rename")).Chosen() {
+		if m.Item(T("Rename")).Icon(menuIcon("edit")).Chosen() {
 			a.renameID = s.ID
 			a.renameText = s.Name
 			a.renameOpen = true
 		}
-		if m.Item(T("Stop process")).Disabled(running == nil || !running.Running).Chosen() {
+		if m.Item(T("Stop process")).Icon(menuIcon("stop")).Disabled(running == nil || !running.Running).Chosen() {
 			a.ask(T("Stop this session's process? Its terminal history is kept."), func() { a.closeSession(s.ID) })
 		}
-		if m.Item(resumeLabel(s)).Disabled(running != nil && running.Running).Chosen() {
+		if m.Item(resumeLabel(s)).Icon(menuIcon("play")).Disabled(running != nil && running.Running).Chosen() {
 			a.restartSession(s.ID)
 		}
 		m.Separator()
-		if m.Item(T("Remove from list")).Chosen() {
+		if m.Item(T("Remove from list")).Icon(menuIcon("trash")).Chosen() {
 			a.askRemoveSession(s.ID)
 		}
 	})
@@ -729,7 +750,7 @@ func (a *App) center(c *ui.Context) {
 			page := ui.Column(c.Key(a.stageKey(s))).Absolute().Fill().MinWidth(0).MinHeight(0)
 			move := ui.ElementTransition{Duration: 140 * time.Millisecond, Position: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
 			if a.preview != nil && a.preview.Changes != nil {
-				// A diff leaves at once: MyGo 0.8.3 paints the copy that
+				// A diff leaves at once: MyGo 0.9.2 still paints the copy that
 				// fades out with a divider that asks its expired element.
 				move.Exit = nil
 			}

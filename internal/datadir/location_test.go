@@ -70,6 +70,7 @@ func fixture(t *testing.T) (string, string, workspace.State) {
 	}
 	write(t, filepath.Join(source, "phone", "key"), "private fixture")
 	write(t, filepath.Join(source, "window-state.json"), "{}")
+	write(t, filepath.Join(source, "recovery", "fixture", "notes.md"), "unsaved draft")
 	return source, target, s
 }
 
@@ -123,6 +124,9 @@ func TestKeepWorktreesAndStableCoreNamespace(t *testing.T) {
 	}
 	if read(t, filepath.Join(dst, "phone", "key")) != "private fixture" {
 		t.Fatal("phone identity lost")
+	}
+	if read(t, filepath.Join(dst, "recovery", "fixture", "notes.md")) != "unsaved draft" {
+		t.Fatal("recovery copy lost")
 	}
 	if _, err := os.Stat(filepath.Join(dst, "worktrees")); !os.IsNotExist(err) {
 		t.Fatal("default copied worktrees")

@@ -281,6 +281,13 @@ func (a *App) openProjectIn(p workspace.Project, o opener) {
 
 // openButton opens the project in the first app chosen, and the arrow in
 // any of them.
+func openerMenuIcon(o opener) *mygo.MenuIcon {
+	if icons[o.Icon] != nil {
+		return menuIcon(o.Icon)
+	}
+	return menuIcon("app")
+}
+
 func (a *App) openButton(c *ui.Context, list []opener) {
 	first := list[0]
 	ui.Row(c.Key("open-in")).Height(28).Radius(6).Children(func() {
@@ -288,12 +295,12 @@ func (a *App) openButton(c *ui.Context, list []opener) {
 		more := iconButton(c, "open-more", "down", T("Open with")).Width(16)
 		more.PopoverMenuButton(func(m *ui.Menu) {
 			for _, o := range list {
-				if m.Item(o.label()).Chosen() {
+				if m.Item(o.label()).Icon(openerMenuIcon(o)).Chosen() {
 					a.openIn(o)
 				}
 			}
 			m.Separator()
-			if m.Item(T("Choose apps…")).Chosen() {
+			if m.Item(T("Choose apps…")).Icon(menuIcon("settings")).Chosen() {
 				a.openSettings()
 			}
 		}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
@@ -353,18 +360,18 @@ func (a *App) openerSetting(c *ui.Context) {
 					}
 					more := iconButton(c, "more", "more", Tf("More for %s", name)).Size(24, 24)
 					more.PopoverMenuButton(func(m *ui.Menu) {
-						if m.Item(T("Choose icon…")).Chosen() {
+						if m.Item(T("Choose icon…")).Icon(menuIcon("image")).Chosen() {
 							a.pickOpenerIcon(o.ID)
 						}
-						if a.state.OpenerIcons[o.ID] != "" && m.Item(T("Default icon")).Chosen() {
+						if a.state.OpenerIcons[o.ID] != "" && m.Item(T("Default icon")).Icon(menuIcon("refresh")).Chosen() {
 							a.setOpenerIcon(o.ID, "")
 						}
 						if o.Tool {
 							m.Separator()
-							if m.Item(T("Edit…")).Chosen() {
+							if m.Item(T("Edit…")).Icon(menuIcon("edit")).Chosen() {
 								a.editTool(o.ID)
 							}
-							if m.Item(T("Remove")).Chosen() {
+							if m.Item(T("Remove")).Icon(menuIcon("trash")).Chosen() {
 								a.removeTool(o.ID)
 							}
 						}
