@@ -72,7 +72,9 @@ func runTimed(ctx context.Context, timeout time.Duration, root string, env []str
 }
 
 func ReadStatus(ctx context.Context, root string) (Status, error) {
-	text, err := Run(ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=normal")
+	// Every entry is opened and counted as a file. The default "normal"
+	// collapses untracked directories to a single, unopenable "dir/" entry.
+	text, err := Run(ctx, root, "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all")
 	if err != nil {
 		return Status{}, err
 	}

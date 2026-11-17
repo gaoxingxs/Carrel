@@ -1,5 +1,16 @@
 # 验收记录
 
+## 工作区交互改进合入 MyGo 0.9.2（2026-11-17）
+
+将 `feat/some` 的 `22d7335` 合入已升级 MyGo 0.9.2 的 main。没有文本冲突；保留 main 的原生构建标签、后台 Diff 比较、系统退出恢复及终端退出期限。核对 0.9.2 源码后确认 Diff 分隔线仍持有帧内元素，保留弹窗退出时逐帧重建的兼容处理。
+
+- `go test -tags=mygo_nowebview ./... -count=1` 全部通过，设置 `MYGO_GHOSTTY_VT` 启用原生终端测试；包含同名目录/文件、变更计数、折叠动画、重命名选区、图谱曲线及长分支标签回归。
+- `go vet -tags=mygo_nowebview ./...`、`git diff --check`、Windows 原生正式构建及 macOS arm64 交叉编译通过。
+- 独立数据目录下 Windows 窗口及 ConPTY 自检通过，`visible=true`、`ptyRoundTrip=true`、`webview=false`，进程退出码 0。测试窗口已关闭，用户原有 Carrel 保持运行。
+- 1000 会话静止界面基准约 0.306 ms/次、5,508 B/次、141 次分配；单次本机采样，不代表不同机器或复杂终端画面的性能。
+
+日志和自检截图在 `artifacts/merge-ui-0.9.2/`。没有运行 Agent 任务或外部 herdr-core 集成测试。
+
 ## MyGo 0.9.2 升级（2026-11-17）
 
 Windows amd64、Intel i7-1165G7、Go 1.27.3。依赖升级至 MyGo 0.9.2；Windows 构建使用 `mygo_nowebview`，正式产物还包含 MyGo 的 `mygo_nodownload,mygo_noinspector` 标签，`CGO_ENABLED=0`。

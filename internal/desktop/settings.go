@@ -233,10 +233,10 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm) {
 			for i, l := range i18n.Languages {
 				names[i] = l.Name
 			}
-			ui.Segmented(c.Key("language"), &f.lang, names...).Label(T("Language")).OnChange(func() { a.setLanguage(i18n.Languages[f.lang].Code) })
+			segmented(c.Key("language"), &f.lang, names...).Label(T("Language")).OnChange(func() { a.setLanguage(i18n.Languages[f.lang].Code) })
 		})
 		settingRow(c, T("Theme"), func() {
-			ui.Segmented(c.Key("theme"), &f.theme, T("System"), T("Dark"), T("Light")).Label(T("Theme")).OnChange(func() {
+			segmented(c.Key("theme"), &f.theme, T("System"), T("Dark"), T("Light")).Label(T("Theme")).OnChange(func() {
 				a.state.Theme = themeValues[f.theme]
 				a.save()
 			})
@@ -259,7 +259,7 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm) {
 			ui.Text(c, "%").FontSize(12).TextColor(muted)
 		})
 		settingRow(c, T("Open files"), func() {
-			ui.Segmented(c.Key("file-open"), &f.fileOpen, T("In tabs"), T("Over the window")).Label(T("Open files")).OnChange(func() {
+			segmented(c.Key("file-open"), &f.fileOpen, T("In tabs"), T("Over the window")).Label(T("Open files")).OnChange(func() {
 				a.state.FilePopup = f.fileOpen == 1
 				a.save()
 			})

@@ -55,9 +55,8 @@ func (a *App) filesView(c *ui.Context) {
 		})
 		return
 	}
-	a.fileList.Key = func(i int) any { n := a.fileRows[i]; return treeKey(n.Root, n.Path) }
-	list := ui.List(c.Key("files"), &a.fileList, len(a.fileRows), func(i int) {
-		a.fileRow(c, *p, a.fileRows[i])
+	list := foldingList(c, "files", &a.fileList, a.fileRows, func(n treeNode) any { return treeKey(n.Root, n.Path) }, func(treeNode) float32 { return 24 }, func(n treeNode) {
+		a.fileRow(c, *p, n)
 	}).Grow(1).Padding(0, barRoom, 4, 0)
 	// What a key does to the file or folder chosen, while the tree has
 	// the focus.
@@ -136,48 +135,48 @@ func (a *App) fileMenu(c *ui.Context, m *ui.Menu, p workspace.Project, n treeNod
 	full := filepath.Join(n.Root, n.Path)
 	files := fileManager()
 	if n.Dir {
-		if m.Item(T("New file…")).Chosen() {
+		if m.Item(T("New file…")).Icon(menuIcon("file-plus")).Chosen() {
 			a.newEntry(n.Root, n.Path, false)
 		}
-		if m.Item(T("New folder…")).Chosen() {
+		if m.Item(T("New folder…")).Icon(menuIcon("folder-plus")).Chosen() {
 			a.newEntry(n.Root, n.Path, true)
 		}
 		m.Separator()
-		if m.Item(T("Open terminal here")).Chosen() {
+		if m.Item(T("Open terminal here")).Icon(menuIcon("terminal")).Chosen() {
 			a.terminalIn(full)
 		}
-		if m.Item(openLabel(files)).Chosen() {
+		if m.Item(openLabel(files)).Icon(menuIcon("folder")).Chosen() {
 			a.openWithSystem(full)
 		}
 	} else {
-		if m.Item(T("Open")).Chosen() {
+		if m.Item(T("Open")).Icon(menuIcon("arrow")).Chosen() {
 			a.openFile(n.Root, n.Path)
 		}
-		if m.Item(T("Open with the system's app")).Chosen() {
+		if m.Item(T("Open with the system's app")).Icon(menuIcon("app")).Chosen() {
 			a.openWithSystem(full)
 		}
-		if m.Item(Tf("Show in %s", files.label())).Chosen() {
+		if m.Item(Tf("Show in %s", files.label())).Icon(menuIcon("folder")).Chosen() {
 			mygo.Shell.ShowItemInFolder(full)
 		}
 	}
 	m.Separator()
-	if m.Item(T("Copy path")).Chosen() {
+	if m.Item(T("Copy path")).Icon(menuIcon("copy")).Chosen() {
 		c.WriteClipboard(full)
 	}
-	if n.Path != "" && m.Item(T("Copy relative path")).Chosen() {
+	if n.Path != "" && m.Item(T("Copy relative path")).Icon(menuIcon("copy")).Chosen() {
 		c.WriteClipboard(filepath.ToSlash(n.Path))
 	}
 	m.Separator()
 	if n.Path == "" {
-		if m.Item(T("Edit project folders…")).Chosen() {
+		if m.Item(T("Edit project folders…")).Icon(menuIcon("settings")).Chosen() {
 			a.editProject(p.ID)
 		}
 		return
 	}
-	if m.Item(T("Rename…")).Shortcut(0, ui.KeyF2).Chosen() {
+	if m.Item(T("Rename…")).Icon(menuIcon("edit")).Shortcut(0, ui.KeyF2).Chosen() {
 		a.renameEntry(n)
 	}
-	if m.Item(T("Delete")).Shortcut(0, ui.KeyDelete).Danger().Chosen() {
+	if m.Item(T("Delete")).Icon(menuIcon("trash")).Shortcut(0, ui.KeyDelete).Danger().Chosen() {
 		a.trashEntry(n)
 	}
 }

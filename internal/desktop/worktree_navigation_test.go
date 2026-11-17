@@ -57,6 +57,7 @@ func TestWorktreeListGroupsSessionsAndSeparatesSelectionFromFolding(t *testing.T
 	}
 	req := a.gitRequest
 	click(t, tt, "收起工作树 feat/worktrees")
+	tt.Advance(time.Second)
 	if a.currentProject().Root != w.Path || a.gitRequest != req {
 		t.Fatal("fold switched checkout")
 	}
@@ -78,6 +79,7 @@ func TestWorktreeListGroupsSessionsAndSeparatesSelectionFromFolding(t *testing.T
 	}
 	a.search = "调整"
 	tt.Frame()
+	tt.Advance(time.Second)
 	if _, ok := tt.Find("切换到工作树 main"); ok {
 		t.Fatal("search kept unrelated checkout")
 	}

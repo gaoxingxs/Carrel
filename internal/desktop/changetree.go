@@ -97,17 +97,34 @@ func (a *App) changeRowsOf(cache *changeRows, scope string, changes []gitrepo.Ch
 // changeTreeView lists changes as a tree; row draws a file's row.
 func (a *App) changeTreeView(c *ui.Context, key, scope string, cache *changeRows, state *ui.ListState, changes []gitrepo.Change, row func(ch gitrepo.Change, indent float32)) {
 	rows := a.changeRowsOf(cache, scope, changes)
-	state.Key = func(i int) any {
-		if rows[i].Dir {
-			return "d:" + rows[i].Path
+	keyOf := func(n changeNode) any {
+		if n.Dir {
+			return "d:" + n.Path
 		}
-		return "f:" + rows[i].Path
+		return "f:" + n.Path
 	}
-	ui.List(c.Key(key), state, len(rows), func(i int) {
-		n := rows[i]
+	// Keep a file's value with the animated row: an old index can refer to
+	// another file (or past the end) while a refreshed row is disappearing.
+	type entry struct {
+		changeNode
+		change gitrepo.Change
+	}
+	entries := make([]entry, len(rows))
+	for i, n := range rows {
+		entries[i].changeNode = n
+		if !n.Dir {
+			entries[i].change = changes[n.Index]
+		}
+	}
+	foldingList(c, key, state, entries, func(e entry) any { return keyOf(e.changeNode) }, func(e entry) float32 {
+		if e.Dir {
+			return 24
+		}
+		return 26
+	}, func(n entry) {
 		indent := 6 + float32(n.Depth)*14
 		if !n.Dir {
-			row(changes[n.Index], indent)
+			row(n.change, indent)
 			return
 		}
 		fold := scope + "\x00" + n.Path
