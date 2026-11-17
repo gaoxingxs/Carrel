@@ -50,7 +50,11 @@ func (a *App) setWorktreeProject() {
 }
 
 func (a *App) openWorktrees() {
-	p := a.state.Project(a.state.ActiveProject)
+	a.openProjectWorktrees(a.state.ActiveProject)
+}
+
+func (a *App) openProjectWorktrees(project string) {
+	p := a.state.Project(project)
 	if p == nil || a.worktrees.Busy {
 		return
 	}
@@ -329,7 +333,7 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 		a.worktrees.Error = T("Stop this worktree's terminals and save its edits first")
 		return
 	}
-	a.worktrees.Busy, a.worktrees.Error = true, ""
+	a.worktrees.Busy, a.worktrees.Loading, a.worktrees.Error = true, false, ""
 	a.worktrees.Request++
 	go func() {
 		// Only paths allocated by Carrel may be removed here. A replaced

@@ -71,6 +71,7 @@ func runChat(store, path string, questionnaire bool) {
 	fmt.Print("\x1b[?2004hCARREL_CHAT_READY\r\n")
 	defer fmt.Print("\x1b[?2004l")
 	var input []byte
+	var pastedAt time.Time
 	b := make([]byte, 4096)
 	for len(input) < 128<<10 {
 		n, err := os.Stdin.Read(b)
@@ -78,8 +79,20 @@ func runChat(store, path string, questionnaire bool) {
 			return
 		}
 		input = append(input, b[:n]...)
-		if strings.HasSuffix(string(input), "\x1b[201~\r") {
-			break
+		if end := strings.Index(string(input), "\x1b[201~"); end >= 0 {
+			if pastedAt.IsZero() {
+				pastedAt = time.Now()
+				// Emulate the observable editor echo and paste cooldown. An
+				// immediate Enter must not pass this round-trip test.
+				text := strings.TrimPrefix(string(input[:end]), "\x1b[200~")
+				fmt.Print("\r\n› " + strings.ReplaceAll(text, "\n", "\r\n") + "\r\n")
+			}
+			if strings.HasSuffix(string(input), "\x1b[201~\r") {
+				if time.Since(pastedAt) >= 200*time.Millisecond {
+					break
+				}
+				input = input[:len(input)-1]
+			}
 		}
 	}
 	_ = os.WriteFile(filepath.Join(store, "chat-received.txt"), input, 0600)
@@ -94,7 +107,7 @@ func runChat(store, path string, questionnaire bool) {
 	}
 	f.Close()
 	fmt.Print("CARREL_CHAT_REPLY\r\n")
-	fmt.Print("\x1b[2J\x1b[HWhich implementation should I use?\r\n\r\n› 1. Keep the existing CLI\r\n  2. Build a new transport\r\n\r\nEnter to select · Esc to cancel\x07")
+	fmt.Print("\x1b[2J\x1b[HWhich implementation should I use?\r\n\r\n› 1. Keep the existing CLI\r\n  2. Build a new transport\r\n\r\nEnter to select · Esc to cancel")
 	var answer []byte
 	for len(answer) < 128 {
 		n, err := os.Stdin.Read(b)

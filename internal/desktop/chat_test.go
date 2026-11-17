@@ -419,6 +419,7 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore bool) {
 	v := a.chatFor(id)
 	v.terminal = false
 	tt.Frame()
+	alerts := recordAlerts(a)
 	if useCore {
 		a.live[id].Lost = true
 		if a.sendChat(id, v, "must not send while disconnected") {
@@ -434,6 +435,17 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore bool) {
 	b, err := os.ReadFile(filepath.Join(store, "chat-received.txt"))
 	if err != nil || string(b) != "\x1b[200~中文提问\nsecond line\x1b[201~\r" {
 		t.Fatalf("ConPTY input %q: %v", b, err)
+	}
+	if !questionnaire {
+		// This fixture emits neither OSC status nor a bell. Background
+		// detection must work without a visible conversation reader.
+		a.overview, a.focused = true, false
+		waitUI(t, tt, func() bool { return len(*alerts) > 0 })
+		if a.live[id].Status.Kind != "question" || len(*alerts) != 1 {
+			t.Fatalf("silent question alerts: %v", *alerts)
+		}
+		a.overview, a.focused = false, true
+		tt.Frame()
 	}
 	waitUI(t, tt, func() bool { return v.question != nil })
 	click(t, tt, "Build a new transport")

@@ -9,6 +9,7 @@ import (
 
 	"carrel/internal/agentproc"
 	"carrel/internal/agents"
+	"carrel/internal/remote"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 )
@@ -20,6 +21,8 @@ type processTarget struct {
 	PID     int
 	Names   []string
 	Created time.Time
+	Term    *terminal.Terminal
+	Gen     int
 }
 
 func (a *App) startDiscovery() {
@@ -271,7 +274,7 @@ func (a *App) syncProcessTargets() {
 	targets := []processTarget{}
 	for id, l := range a.live {
 		if l.Running && !l.History && (l.ShellPID != 0 || l.shellNames != nil) {
-			targets = append(targets, processTarget{id, l.ShellPID, l.shellNames, l.Created})
+			targets = append(targets, processTarget{id, l.ShellPID, l.shellNames, l.Created, l.Term, l.gen})
 		}
 	}
 	// Local terminals claim their processes in the order they started.
@@ -300,6 +303,13 @@ func (a *App) monitorProcesses() {
 	last := map[string]agentproc.Agent{}
 	counts := map[string]int{}
 	shells := map[string]shellProcess{}
+	type questionObservation struct {
+		agent   agentproc.Agent
+		gen     int
+		present bool
+		misses  int
+	}
+	questions := map[string]questionObservation{}
 	self := os.Getpid()
 	for {
 		select {
@@ -310,6 +320,7 @@ func (a *App) monitorProcesses() {
 				if !slices.ContainsFunc(targets, func(t processTarget) bool { return t.ID == id }) {
 					delete(last, id)
 					delete(counts, id)
+					delete(questions, id)
 				}
 			}
 			for id := range shells {
@@ -363,6 +374,29 @@ func (a *App) monitorProcesses() {
 				if counts[target.ID] == 2 {
 					a.post(func() { a.processChanged(target.ID, current) })
 				}
+				// Use the existing monitor, including hidden panes. No transcript
+				// reader or additional process poll is needed for an input alert.
+				if counts[target.ID] >= 2 && current.PID > 0 && target.Term != nil {
+					question := remote.ParseQuestion(target.Term.Text())
+					observation := questionObservation{agent: current, gen: target.Gen, present: question != nil}
+					last, exists := questions[target.ID]
+					if observation.present && exists && last.agent == current && last.gen == target.Gen && last.present {
+						continue
+					}
+					if !observation.present {
+						if !exists || last.agent != current || last.gen != target.Gen || last.misses >= 2 {
+							continue
+						}
+						observation.misses = last.misses + 1
+					}
+					questions[target.ID] = observation
+					a.post(func() {
+						l := a.live[target.ID]
+						if l != nil && l.Running && !l.Lost && l.Term == target.Term && l.gen == target.Gen && l.Detected == current {
+							a.observeQuestion(target.ID, l, question != nil)
+						}
+					})
+				}
 			}
 		}
 	}
@@ -375,6 +409,9 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 	}
 	if l.Detected.PID == agent.PID && l.Detected.Name == agent.Name {
 		return
+	}
+	if l.screenQuestion {
+		a.setStatus(id, l, agentStatus{})
 	}
 	// A reattached core terminal keeps the conversation it was bound to.
 	if l.Detected.Name == "" && agent.Name != "" && l.SessionID != "" {

@@ -72,6 +72,9 @@ type liveSession struct {
 	title             string
 	titleBusy, titled bool
 	reported          bool
+	screenQuestion    bool
+	screenResting     agentStatus
+	screenMisses      int
 }
 type projectForm struct {
 	TaskID                       string // return to this task after adding its first project
@@ -117,47 +120,48 @@ type App struct {
 	coreStarting         int
 	coreRetiring         map[string]bool
 
-	state          workspace.State
-	store          *workspace.Store
-	win            *mygo.Window
-	theme          *ui.Theme
-	ctx            context.Context
-	cancel         context.CancelFunc
-	closing        atomic.Bool
-	updates        chan func()
-	saves          chan workspace.State
-	saved          chan struct{}
-	historyJobs    chan historyWrite
-	historyPending map[string][]byte
-	historyVersion map[string]uint64
-	live           map[string]*liveSession
-	terminals      []workspace.Session
-	catalogRecords []agents.Record
-	catalogLoaded  bool
-	discoveryRoots *agents.Roots
-	catalogRefresh chan struct{}
-	core           *hc.Client
-	ending         []*terminal.Terminal // local terminals closed but maybe not yet ended
-	coreVersion    string
-	coreRunning    bool     // connecting, connected or reconnecting
-	legacyKeys     []string // labelLegacy values of the terminals AgentDesk left for this workspace
-	coreErr        string   // why the last connection failed
-	install        coreInstall
-	coreServer     coreServer
-	installerArgv  []string // the installer; nil is the official one
-	agentsFound    map[string]bool
-	pathRefreshed  time.Time
-	focused        bool
-	badge          int
-	alertFn        func(id, title, body string) // nil in tests
-	alertDelay     time.Duration
-	alerting       map[string]bool
-	splitID        string // the terminal beside the one in front
-	splitPercent   float32
-	changeScope    string // "" the working tree, "session" the agent's own changes
-	review         sessionChanges
-	reviewRequest  uint64
-	reviewCancel   context.CancelFunc
+	state           workspace.State
+	store           *workspace.Store
+	win             *mygo.Window
+	theme           *ui.Theme
+	ctx             context.Context
+	cancel          context.CancelFunc
+	closing         atomic.Bool
+	updates         chan func()
+	updateScheduled atomic.Bool
+	saves           chan workspace.State
+	saved           chan struct{}
+	historyJobs     chan historyWrite
+	historyPending  map[string][]byte
+	historyVersion  map[string]uint64
+	live            map[string]*liveSession
+	terminals       []workspace.Session
+	catalogRecords  []agents.Record
+	catalogLoaded   bool
+	discoveryRoots  *agents.Roots
+	catalogRefresh  chan struct{}
+	core            *hc.Client
+	ending          []*terminal.Terminal // local terminals closed but maybe not yet ended
+	coreVersion     string
+	coreRunning     bool     // connecting, connected or reconnecting
+	legacyKeys      []string // labelLegacy values of the terminals AgentDesk left for this workspace
+	coreErr         string   // why the last connection failed
+	install         coreInstall
+	coreServer      coreServer
+	installerArgv   []string // the installer; nil is the official one
+	agentsFound     map[string]bool
+	pathRefreshed   time.Time
+	focused         bool
+	badge           int
+	alertFn         func(id, title, body string) // nil in tests
+	alertDelay      time.Duration
+	alerting        map[string]bool
+	splitID         string // the terminal beside the one in front
+	splitPercent    float32
+	changeScope     string // "" the working tree, "session" the agent's own changes
+	review          sessionChanges
+	reviewRequest   uint64
+	reviewCancel    context.CancelFunc
 	// changeFolds are the folders folded in the change trees, by scope and
 	// path; foldsChanged counts their changes, for the trees kept.
 	changeFolds             map[string]bool
@@ -538,8 +542,18 @@ func (a *App) post(fn func()) {
 	}
 	select {
 	case a.updates <- fn:
-		if a.win != nil {
-			a.win.Invalidate()
+		// Painting pauses while a native window is minimized or occluded.
+		// Drain on the main event loop too, so alerts, phone input and worker
+		// acknowledgements keep flowing. Coalesce dispatches, never block a
+		// worker on the UI thread during shutdown.
+		if a.win != nil && a.updateScheduled.CompareAndSwap(false, true) {
+			go mygo.RunOnMain(func() {
+				a.updateScheduled.Store(false)
+				if !a.closing.Load() {
+					a.drain()
+					a.win.Invalidate()
+				}
+			})
 		}
 	case <-a.ctx.Done():
 	}

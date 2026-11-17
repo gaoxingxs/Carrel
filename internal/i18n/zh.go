@@ -2,6 +2,13 @@ package i18n
 
 // zh is Simplified Chinese.
 var zh = map[string]string{
+	"Added":           "新增",
+	"Remove worktree": "移除工作树",
+	"View tool input": "查看工具输入",
+	"Changes in %s":   "%s 的变更",
+	"The terminal input changed. Review it before sending again.":                          "终端输入已变化，请检查后再发送。",
+	"The previous message is already pasted. Submit it or clear it in the terminal first.": "上一条消息已粘贴，请先提交，或在终端中清空。",
+	"Message pasted but not submitted. Retry to submit it, or review the terminal.":        "消息已粘贴但未提交。可重试提交，或检查终端。",
 	"Sources":             "来源",
 	"Usage sources":       "用量来源",
 	"%s of tokens priced": "%s 的 Token 已计价",

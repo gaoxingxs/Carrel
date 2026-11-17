@@ -112,7 +112,20 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 		t.Fatal("dirty editor not protected")
 	}
 	d.modified = false
-	click(t, tt, "Remove worktree feat/ui")
+	// Reach removal directly from the checkout row, including its native
+	// context menu, without knowing about the project Worktrees dialog.
+	a.worktrees.Open = false
+	tt.Frame()
+	if _, ok := tt.Find("Remove worktree feat/ui"); !ok {
+		t.Fatal("missing sidebar removal")
+	}
+	if err := tt.RightClick("Switch to worktree feat/ui"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Remove worktree"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	click(t, tt, "Confirm")
 	waitUI(t, tt, func() bool { return !a.worktrees.Busy && !a.worktrees.Loading })
 	if a.worktrees.Error != "" {

@@ -20,9 +20,11 @@ import (
 )
 
 type chatBody struct {
-	text string
-	err  bool
-	used uint64
+	text  string
+	err   bool
+	used  uint64
+	diffs []chatFileDiff
+	size  int
 }
 type chatRead struct {
 	ref        agents.ChatRef
@@ -60,8 +62,10 @@ type chatView struct {
 	questionReading              bool
 	questionAfter, questionUntil time.Time
 	questionSent, questionErr    string
+	questionSentAt               time.Time
 	questionNavigationState      string
 	questionDrafts               map[string]*chatQuestionDraft
+	paste                        *chatPaste
 }
 
 func (a *App) chatSource(id string) *workspace.Session {
@@ -194,6 +198,10 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 		if err != nil {
 			text = T("This message changed. Reopen the conversation.")
 		}
+		var diffs []chatFileDiff
+		if err == nil && m.Kind == "tool" {
+			diffs = chatDiffs(m.Tool, text)
+		}
 		return deliver(func() {
 			if v.generation != req.generation {
 				return
@@ -206,7 +214,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 				return
 			}
 			if v.active {
-				v.cache(req.ref.ID, text, err != nil)
+				v.cache(req.ref.ID, text, err != nil, diffs...)
 			}
 		})
 	}
@@ -314,7 +322,7 @@ func (v *chatView) append(refs []agents.ChatRef) {
 		if i, ok := v.ids[r.ID]; ok {
 			v.refs[i] = r
 			if b, ok := v.bodies[r.ID]; ok {
-				v.cacheBytes -= len(b.text)
+				v.cacheBytes -= b.size
 				delete(v.bodies, r.ID)
 			}
 			continue
@@ -331,13 +339,17 @@ func (v *chatView) append(refs []agents.ChatRef) {
 	}
 }
 
-func (v *chatView) cache(id, text string, failed bool) {
+func (v *chatView) cache(id, text string, failed bool, diffs ...chatFileDiff) {
 	if old, ok := v.bodies[id]; ok {
-		v.cacheBytes -= len(old.text)
+		v.cacheBytes -= old.size
 	}
 	v.clock++
-	v.bodies[id] = chatBody{text, failed, v.clock}
-	v.cacheBytes += len(text)
+	size := len(text)
+	for _, f := range diffs {
+		size += f.bytes * 4
+	}
+	v.bodies[id] = chatBody{text: text, err: failed, used: v.clock, diffs: diffs, size: size}
+	v.cacheBytes += size
 	for (v.cacheBytes > 8<<20 || len(v.bodies) > 80) && len(v.bodies) > 1 {
 		oldest := ""
 		used := ^uint64(0)
@@ -349,7 +361,7 @@ func (v *chatView) cache(id, text string, failed bool) {
 		if oldest == "" {
 			break
 		}
-		v.cacheBytes -= len(v.bodies[oldest].text)
+		v.cacheBytes -= v.bodies[oldest].size
 		delete(v.bodies, oldest)
 	}
 }
@@ -373,7 +385,7 @@ func (v *chatView) body(r agents.ChatRef) (string, bool) {
 
 func (a *App) canChatSend(id string, v *chatView) bool {
 	l := a.live[id]
-	return a.chatProcessAvailable(id, v) && l.Status.State != "blocked" && l.Status.State != stateAttention && v.question == nil && !v.sending
+	return v.active && !v.terminal && a.chatProcessAvailable(id, v) && l.Status.State != "blocked" && l.Status.State != stateAttention && v.question == nil && !v.sending
 }
 
 // Recheck the detected process off the UI thread immediately before input.
@@ -391,37 +403,7 @@ func (a *App) sendChat(id string, v *chatView, text string) bool {
 		v.inputErr = T("The message contains terminal control characters")
 		return false
 	}
-	l := a.live[id]
-	detected, gen, term, root := l.Detected, l.gen, l.Term, l.ShellPID
-	v.sending = true
-	v.inputErr = ""
-	go func() {
-		valid := a.checkChatProcess(detected, root)
-		// A menu not yet reflected by process/status tracking still needs the
-		// terminal. Parsing is on this worker, never in the paint loop.
-		if valid && (remote.ParseQuestion(term.Text()) != nil || remote.ParsePrompt(term.Text()) != nil) {
-			valid = false
-		}
-		a.post(func() {
-			v.sending = false
-			if !valid || a.chats[id] != v || a.live[id] != l || l.gen != gen || l.Detected != detected || !a.canChatSend(id, v) {
-				v.inputErr = T("Open the terminal to continue this interaction")
-				v.questionUntil = time.Now().Add(3 * time.Second)
-				return
-			}
-			// These supported interactive CLIs accept bracketed text. Send it
-			// directly so Kitty clipboard negotiation cannot leave Enter ahead
-			// of an asynchronous paste. One queue item prevents interleaving.
-			wireText := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-			term.Send([]byte("\x1b[200~" + wireText + "\x1b[201~\r"))
-			l.lastInput = time.Now()
-			if strings.TrimRight(v.draft, " \t\r\n") == text {
-				v.draft = ""
-			}
-			v.list.ScrollToEnd()
-		})
-	}()
-	return true
+	return a.startChatPaste(id, v, text)
 }
 
 func (a *App) chatProcessAvailable(id string, v *chatView) bool {
