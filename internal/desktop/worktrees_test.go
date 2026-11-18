@@ -135,15 +135,22 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 			t.Fatalf("hover lacks %q", label)
 		}
 	}
+	// A commit only the branch has: deleting it is warned of, not refused.
+	if _, err := gitrepo.Run(a.ctx, path, "commit", "--allow-empty", "-qm", "unmerged"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tt.RightClick("Switch to worktree feat/ui"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.ChooseMenuItem("Remove worktree"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	waitUI(t, tt, func() bool { return a.confirmOpen })
 	if !strings.Contains(a.confirmText, "feat/ui") {
 		t.Fatalf("confirmation does not name the branch: %q", a.confirmText)
+	}
+	if !strings.Contains(a.confirmWarning, "1 commit not merged into main") {
+		t.Fatalf("unmerged branch not warned of: %q", a.confirmWarning)
 	}
 	// Build output, ignored, is named and deleted only on a second yes.
 	if err := os.WriteFile(filepath.Join(p.Root, ".git", "info", "exclude"), []byte("dist/\n"), 0600); err != nil {
@@ -155,10 +162,11 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(path, "dist", "app.exe"), []byte("build\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	click(t, tt, "Confirm")
+	tt.Advance(time.Second)
+	click(t, tt, "Delete anyway")
 	waitUI(t, tt, func() bool { return !a.worktrees.Busy && a.confirmOpen })
-	if !strings.Contains(a.confirmText, "dist/") {
-		t.Fatalf("ignored files not named: %q", a.confirmText)
+	if !strings.Contains(a.confirmText, "dist/") || a.confirmWarning != "" {
+		t.Fatalf("ignored files not named: %q %q", a.confirmText, a.confirmWarning)
 	}
 	if _, err := os.Stat(filepath.Join(path, "dist", "app.exe")); err != nil {
 		t.Fatalf("ignored files deleted before the second yes: %v", err)

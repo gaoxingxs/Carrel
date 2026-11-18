@@ -28,7 +28,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, focus b
 			label    string
 			terminal bool
 		}{{"Chat", false}, {"Terminal", true}} {
-			b := button(c, "mode-"+mode.label, T(mode.label)).Height(26).PaddingX(12).FontSize(12)
+			b := button(c, "mode-"+mode.label, T(mode.label)).Height(heightSmall).PaddingX(12).FontSize(textBody)
 			if mode.terminal == v.terminal {
 				b.Background(fillSelected).TextColor(fg)
 			} else {
@@ -46,7 +46,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, focus b
 		if !v.terminal && len(v.users) > 0 {
 			at := v.currentUser()
 			iconButton(c, "chat-prev", "up", T("Previous message")).Size(26, 26).Disabled(at <= 0).OnClick(func() { v.jumpUser(at - 1) })
-			button(c, "chat-anchors", fmt.Sprintf("%d / %d", at+1, len(v.users))).Label(T("User messages")).Height(26).FontSize(11).Tooltip(T("User messages") + " · " + shortcut("F")).OnClick(v.showAnchors)
+			button(c, "chat-anchors", fmt.Sprintf("%d / %d", at+1, len(v.users))).Label(T("User messages")).Height(heightSmall).FontSize(textSmall).Tooltip(T("User messages") + " · " + shortcut("F")).OnClick(v.showAnchors)
 			iconButton(c, "chat-next", "down", T("Next message")).Size(26, 26).Disabled(at >= len(v.users)-1).OnClick(func() { v.jumpUser(at + 1) })
 		}
 	})
@@ -55,7 +55,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, focus b
 	}
 	if v.question == nil && (l.Status.State == "blocked" || l.Status.State == stateAttention) {
 		paneNotice(c, "terminal", l.Status.describe(), yellow, func() {
-			button(c, "chat-answer-terminal", T("Open terminal")).Height(24).OnClick(func() { v.terminal = true })
+			button(c, "chat-answer-terminal", T("Open terminal")).Height(heightSmall).OnClick(func() { v.terminal = true })
 		})
 	}
 	if v.err != "" {
@@ -71,7 +71,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, focus b
 				} else if !l.Running {
 					label = T("No conversation recorded")
 				}
-				ui.Text(c, label).FontSize(14).TextColor(muted)
+				ui.Text(c, label).FontSize(textTitle).TextColor(muted)
 				if l.Running && !a.canChatSend(id, v) {
 					button(c, "chat-empty-terminal", T("Open terminal")).OnClick(func() { v.terminal = true })
 				}
@@ -84,7 +84,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, focus b
 		ui.List(c.Key("chat-messages"), &v.list, len(v.refs), func(i int) { a.chatRow(c, v, i) }).Grow(1).FillWidth().MinHeight(0).Padding(16, 20, 24, 20)
 		if len(v.refs) > 0 && !v.list.AtEnd() {
 			ui.Row(c.Key("chat-latest")).Absolute().Right(22).Bottom(12).Children(func() {
-				button(c, "chat-jump-latest", T("Jump to latest")).Height(30).PaddingX(12).Radius(15).Background(bgSide).Border(1, border).OnClick(func() { v.highlight = ""; v.list.ScrollToEnd() })
+				button(c, "chat-jump-latest", T("Jump to latest")).Height(heightControl).PaddingX(12).Radius(heightControl/2).Background(bgSide).Border(1, border).OnClick(func() { v.highlight = ""; v.list.ScrollToEnd() })
 			})
 		}
 	})
@@ -107,27 +107,27 @@ func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
 				return
 			}
 			if r.Kind == "large" {
-				ui.Text(c, T("This record is too large to display. Use the terminal.")).FontSize(12).TextColor(muted)
+				ui.Text(c, T("This record is too large to display. Use the terminal.")).FontSize(textBody).TextColor(muted)
 				return
 			}
 			if r.Kind == "attachment" {
-				ui.Text(c, T("Attachment · view in terminal")).FontSize(12).TextColor(muted)
+				ui.Text(c, T("Attachment · view in terminal")).FontSize(textBody).TextColor(muted)
 				return
 			}
 			text, ready := v.body(r)
 			if r.Kind == "user" {
-				bubble := ui.Column(c.Key("user")).FillWidth().Padding(14, 18).Gap(8).Radius(12).Background(accent.Alpha(.08)).Border(1, accent.Alpha(.11))
+				bubble := ui.Column(c.Key("user")).FillWidth().Padding(14, 18).Gap(8).Radius(radiusSurface).Background(primary.step(3)).Border(1, primary.step(5))
 				if v.highlight == r.ID {
-					bubble.Border(1, accent.Alpha(.6)).Background(accent.Alpha(.12))
+					bubble.Border(1, primary.step(8)).Background(primary.step(4))
 				}
 				bubble.Children(func() {
 					a.chatText(c, v, text, ready, false)
 					a.chatMessageActions(c, r, text, ready)
 				})
 			} else {
-				ui.Row(c).Height(22).Gap(7).Children(func() {
+				ui.Row(c).Height(22).Gap(8).Children(func() {
 					agentIcon(c, v.agent, 17)
-					ui.Text(c, v.agent).FontSize(11).TextColor(muted)
+					ui.Text(c, v.agent).FontSize(textSmall).TextColor(muted)
 					ui.Box(c).Grow(1)
 					a.chatMessageActions(c, r, text, ready)
 				})
@@ -140,7 +140,7 @@ func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
 func (a *App) chatMessageActions(c *ui.Context, r agents.ChatRef, text string, ready bool) {
 	ui.Row(c.Key("message-actions")).Height(20).Gap(8).Children(func() {
 		if r.At > 0 {
-			ui.Text(c, time.UnixMilli(r.At).Format("15:04")).FontSize(10).TextColor(faint)
+			ui.Text(c, time.UnixMilli(r.At).Format("15:04")).FontSize(textMicro).TextColor(faint)
 		}
 		ui.Box(c).Grow(1)
 		iconButton(c, "copy-message", "copy", T("Copy message")).Size(20, 20).Disabled(!ready).OnClick(func() { c.WriteClipboard(text) })
@@ -161,17 +161,17 @@ func chatExcerpt(text string) (string, bool) {
 
 func (a *App) chatText(c *ui.Context, v *chatView, text string, ready, md bool) {
 	if text == "" && !ready {
-		ui.Text(c, T("Loading…")).FontSize(12).TextColor(faint)
+		ui.Text(c, T("Loading…")).FontSize(textBody).TextColor(faint)
 		return
 	}
 	shown, long := chatExcerpt(text)
 	if md {
 		markdown.View(c.Key("text"), shown, &v.md).FillWidth()
 	} else {
-		ui.Text(c.Key("text"), shown).FontSize(14).TextColor(fg).Selectable().FillWidth()
+		ui.Text(c.Key("text"), shown).FontSize(textTitle).TextColor(fg).Selectable().FillWidth()
 	}
 	if long {
-		button(c, "full-message", T("Read full message")).Height(26).FontSize(11).OnClick(func() { a.openChatDetail(v, text) })
+		button(c, "full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatDetail(v, text) })
 	}
 }
 
@@ -181,15 +181,15 @@ func (a *App) chatTool(c *ui.Context, v *chatView, r agents.ChatRef) {
 		name = T("Tool output")
 	}
 	result, hasResult := v.results[r.CallID]
-	ui.Column(c.Key("tool")).FillWidth().Radius(8).Border(1, edge).Background(bgSide.Alpha(.6)).Children(func() {
+	ui.Column(c.Key("tool")).FillWidth().Radius(radiusSurface).Border(1, edge).Background(bgSide.Alpha(.6)).Children(func() {
 		ui.ButtonBase(c.Key("tool-toggle")).Label(Tf("Tool %s", name)).FillWidth().Height(36).Padding(0, 12).Gap(8).Children(func() {
 			ic := "chevron"
 			if v.open[r.ID] {
 				ic = "down"
 			}
 			icon(c, ic).Size(12, 12).TextColor(faint)
-			ui.Text(c, name).Font(a.monoFont()).FontSize(11).TextColor(muted).Shrink(0)
-			ui.Text(c, r.Preview).FontSize(11).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
+			ui.Text(c, name).Font(a.monoFont()).FontSize(textSmall).TextColor(muted).Shrink(0)
+			ui.Text(c, r.Preview).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
 			if hasResult {
 				col := green
 				if result.Error {
@@ -236,15 +236,15 @@ func (a *App) chatAnchors(c *ui.Context, v *chatView) {
 		v.filterAnchors()
 		ui.List(c.Key("chat-anchor-list"), &v.anchors, len(v.filtered), func(i int) {
 			n := v.filtered[i]
-			b := ui.ButtonBase(c.Key(n)).Label(chatAnchorLabel(v, n)).Height(50).FillWidth().Padding(0, 12).Gap(12).Radius(6)
+			b := ui.ButtonBase(c.Key(n)).Label(chatAnchorLabel(v, n)).Height(50).FillWidth().Padding(0, 12).Gap(12).Radius(radiusControl)
 			if n == v.currentUser() {
 				b.Background(fillSelected)
 			} else if b.Hovered() {
 				b.Background(fillHover)
 			}
 			b.Children(func() {
-				ui.Text(c, fmt.Sprint(n+1)).FontSize(11).TextColor(faint).Width(28)
-				ui.Text(c, v.refs[v.users[n]].Preview).FontSize(12).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+				ui.Text(c, fmt.Sprint(n+1)).FontSize(textSmall).TextColor(faint).Width(28)
+				ui.Text(c, v.refs[v.users[n]].Preview).FontSize(textBody).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 			}).
 				OnClick(func() { v.jumpUser(n); v.outline = false })
 		}).Height(float32(max(1, min(8, len(v.filtered))))*50 + 12).Padding(6).Children(func() {
@@ -274,7 +274,7 @@ func (a *App) chatDetail(c *ui.Context, v *chatView) {
 		dialogLook(c, backdrop, panel)
 		panel.Width(900).MaxWidthPercent(92).Height(650).MaxHeightPercent(88).Clip()
 		ui.Row(c).Height(38).Padding(0, 12).Children(func() {
-			ui.Text(c, T("Full message")).FontSize(12).Grow(1)
+			ui.Text(c, T("Full message")).FontSize(textBody).Grow(1)
 			iconButton(c, "close-full-message", "close", T("Close")).OnClick(func() { v.detailOpen = false })
 		})
 		if v.detail != nil {

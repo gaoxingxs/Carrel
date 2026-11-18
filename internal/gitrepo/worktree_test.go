@@ -144,6 +144,32 @@ func TestWorktreeLifecycleAndProtection(t *testing.T) {
 	}
 }
 
+func TestUnmergedCommits(t *testing.T) {
+	root, run := worktreeRepo(t)
+	ctx := context.Background()
+	path := filepath.Join(filepath.Dir(root), "unmerged")
+	if _, err := AddWorktree(ctx, root, path, "topic", "HEAD", false); err != nil {
+		t.Fatal(err)
+	}
+	head := run("rev-parse", "--abbrev-ref", "HEAD")
+	if n, into, err := UnmergedCommits(ctx, root, "topic"); err != nil || n != 0 || into != head {
+		t.Fatalf("merged branch: %d %q %v", n, into, err)
+	}
+	for range 2 {
+		if _, err := Run(ctx, path, "commit", "--allow-empty", "-qm", "wip"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, _, err := UnmergedCommits(ctx, root, "topic"); err != nil || n != 2 {
+		t.Fatalf("unmerged branch: %d %v", n, err)
+	}
+	for _, branch := range []string{"", "--all", "missing"} {
+		if _, _, err := UnmergedCommits(ctx, root, branch); err == nil {
+			t.Fatalf("accepted %q", branch)
+		}
+	}
+}
+
 func TestWorktreeRejectsHiddenIndexEdits(t *testing.T) {
 	root, _ := worktreeRepo(t)
 	ctx := context.Background()

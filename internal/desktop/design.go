@@ -237,3 +237,18 @@ func pageHeader(c *ui.Context, key, title string, fn func()) {
 		fn()
 	})
 }
+
+// dangerButton is the action of a confirmation that loses something,
+// filled with red (danger steps 9 and 10).
+func dangerButton(c *ui.Context, key, text string) ui.Element {
+	e := ui.ButtonBase(c.Key(key)).Label(text).Height(heightControl).PaddingX(14).Center().Radius(radiusControl).
+		Background(danger.step(9)).TextColor(onAccent)
+	if e.Pressed() {
+		e.Background(danger.step(10).Mix(danger.step(11), .3))
+	} else if e.Hovered() {
+		e.Background(danger.step(10))
+	}
+	return e.Transition(fade).Children(func() {
+		ui.Text(c, text).FontSize(textBody).FontWeight(500).SingleLine()
+	})
+}

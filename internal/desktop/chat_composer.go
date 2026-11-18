@@ -100,11 +100,11 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 	ui.Row(c.Key("chat-composer-wrap")).FillWidth().Justify(ui.Center).Padding(8, 20, 10, 20).Shrink(0).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(820).MinWidth(0).Gap(6).Children(func() {
 			if v.inputErr != "" {
-				ui.Text(c, v.inputErr).FontSize(11).TextColor(yellow).FillWidth()
+				ui.Text(c, v.inputErr).FontSize(textSmall).TextColor(yellow).FillWidth()
 			}
-			ui.Column(c.Key("chat-composer")).FillWidth().Padding(10).Gap(8).Radius(14).Background(bgSide).Border(1, border).Children(func() {
+			ui.Column(c.Key("chat-composer")).FillWidth().Padding(10).Gap(8).Radius(radiusSurface).Background(bgSide).Border(1, border).Children(func() {
 				input := ui.TextArea(c.Key("chat-input"), &v.draft).Label(T("Message")).Placeholder(Tf("Message %s…", v.agent)).FillWidth().MinWidth(0).
-					Lines(2, 6).MinHeight(60).FontSize(13).ReadOnly(v.sending).Background(ui.Transparent).Border(0, ui.Transparent).
+					Lines(2, 6).MinHeight(60).FontSize(textLabel).ReadOnly(v.sending).Background(ui.Transparent).Border(0, ui.Transparent).
 					OnPaste(func(text string) bool {
 						if text != "" {
 							return false
@@ -125,7 +125,7 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 				for _, path := range v.attachments {
 					ui.Row(c.Key(path)).FillWidth().Height(28).Gap(6).Children(func() {
 						icon(c, "file").Size(14, 14).TextColor(muted)
-						ui.Text(c, filepath.Base(path)).FontSize(11).TextColor(muted).SingleLine().Grow(1).MinWidth(0).Tooltip(path)
+						ui.Text(c, filepath.Base(path)).FontSize(textSmall).TextColor(muted).SingleLine().Grow(1).MinWidth(0).Tooltip(path)
 						iconButton(c, "remove-attachment", "close", Tf("Remove attachment %s", filepath.Base(path))).Size(22, 22).Disabled(v.sending).OnClick(func() { v.attachments = slices.DeleteFunc(v.attachments, func(p string) bool { return p == path }) })
 					})
 				}
@@ -142,10 +142,10 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 					label := model + " · " + Tf("Thinking: %s", effort)
 					ui.Row(c.Key("chat-model")).Grow(1).MinWidth(0).Height(25).Gap(6).Children(func() {
 						agentIcon(c, v.agent, 15)
-						ui.Text(c, label).FontSize(11).TextColor(muted).SingleLine().MinWidth(0).Grow(1).Tooltip(strings.TrimSpace(label + " · " + v.status.Provider))
+						ui.Text(c, label).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Grow(1).Tooltip(strings.TrimSpace(label + " · " + v.status.Provider))
 					})
 					usage, tip := v.contextLabel()
-					ui.Text(c, usage).Label(T("Context usage")).FontSize(11).TextColor(muted).Tooltip(tip).Shrink(0)
+					ui.Text(c, usage).Label(T("Context usage")).FontSize(textSmall).TextColor(muted).Tooltip(tip).Shrink(0)
 					can := a.canChatSend(id, v)
 					iconButton(c, "chat-send", "arrow", T("Send message")).Size(30, 30).Radius(15).Background(accent).TextColor(onAccent).
 						Disabled(!can || strings.TrimSpace(v.draft) == "" && len(v.attachments) == 0).Tooltip(T("Enter to send · Shift+Enter for a new line")).OnClick(func() { a.sendChat(id, v, v.draft) })
@@ -155,12 +155,12 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 				})
 			})
 			name, branch, path := a.chatLocation(id, v)
-			ui.Row(c.Key("chat-location")).FillWidth().Height(20).Gap(7).PaddingX(4).Children(func() {
+			ui.Row(c.Key("chat-location")).FillWidth().Height(20).Gap(8).PaddingX(4).Children(func() {
 				icon(c, "folder").Size(12, 12).TextColor(faint)
-				ui.Text(c, name).FontSize(11).TextColor(muted).SingleLine().MinWidth(0).Shrink(1).Tooltip(path)
+				ui.Text(c, name).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1).Tooltip(path)
 				if branch != "" {
 					icon(c, "branch").Size(12, 12).TextColor(faint)
-					ui.Text(c, branch).FontSize(11).TextColor(muted).SingleLine().MinWidth(0).Shrink(1).Tooltip(branch)
+					ui.Text(c, branch).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1).Tooltip(branch)
 				}
 			})
 		})

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -239,6 +240,25 @@ func RemoveWorktree(ctx context.Context, root, path, expectedCommon string, dele
 		return "", err
 	}
 	return trees[index].Branch, nil
+}
+
+// UnmergedCommits counts the commits of a local branch that the HEAD of the
+// checkout at root does not have, and names that HEAD: 0 means deleting the
+// branch loses nothing it holds. It is a warning, not a guard.
+func UnmergedCommits(ctx context.Context, root, branch string) (n int, into string, err error) {
+	if branch == "" || strings.HasPrefix(branch, "-") {
+		return 0, "", errors.New(i18n.T("Enter a valid branch name"))
+	}
+	into = "HEAD"
+	if out, err := Run(ctx, root, "rev-parse", "--abbrev-ref", "HEAD"); err == nil && strings.TrimSpace(out) != "" {
+		into = strings.TrimSpace(out)
+	}
+	out, err := Run(ctx, root, "rev-list", "--count", "HEAD..refs/heads/"+branch, "--")
+	if err != nil {
+		return 0, into, err
+	}
+	n, err = strconv.Atoi(strings.TrimSpace(out))
+	return n, into, err
 }
 
 // DeleteBranch deletes a local branch, merged or not; Git still refuses one

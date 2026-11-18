@@ -59,7 +59,7 @@ func usePalette(isDark bool) {
 		sc = darkScales
 	}
 	dark = isDark
-	gray, primary = sc.gray, sc.primary
+	gray, primary, danger = sc.gray, sc.primary, sc.red
 	g := gray.step
 	// Light, the cards lie a shade off white on a sage ground; dark, a step
 	// above the darkest.
@@ -202,6 +202,7 @@ var icons = map[string]*ui.SVG{
 	"code":     svg(`<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>`),
 	"grid":     svg(`<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/>`),
 	"tree":     svg(`<path d="M21 12h-8M21 6H8M21 18h-8M3 6v4c0 1.1.9 2 2 2h3M3 10v6c0 1.1.9 2 2 2h3"/>`),
+	"alert":    svg(`<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>`),
 }
 
 func icon(c *ui.Context, name string) ui.Element {

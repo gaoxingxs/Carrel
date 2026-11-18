@@ -334,11 +334,29 @@ func (a *App) askRemoveWorktree(project, path string) {
 		return
 	}
 	copy := *w
-	text := T("Remove this worktree folder? Its conversation history stays.")
-	if w.Branch != "" {
-		text = Tf("Remove this worktree folder and delete branch %s? Its conversation history stays.", w.Branch)
+	remove := func() { a.removeWorktree(copy, nil) }
+	if w.Branch == "" {
+		a.ask(T("Remove this worktree folder? Its conversation history stays."), remove)
+		return
 	}
-	a.ask(text, func() { a.removeWorktree(copy, nil) })
+	// The branch goes with it, merged or not; first find, off the UI
+	// thread, what deleting it would lose, and say so.
+	text := Tf("Remove this worktree folder and delete branch %s? Its conversation history stays.", w.Branch)
+	go func() {
+		n, into, err := gitrepo.UnmergedCommits(a.ctx, copy.Source, copy.Branch)
+		a.post(func() {
+			switch {
+			case err != nil:
+				a.askWarning(text, Tf("Couldn't check whether %s is merged: %s", copy.Branch, err.Error()), T("Delete anyway"), remove)
+			case n == 1:
+				a.askWarning(text, Tf("%s has 1 commit not merged into %s. Git names the commit after deleting, to recover it.", copy.Branch, into), T("Delete anyway"), remove)
+			case n > 1:
+				a.askWarning(text, Tf("%s has %d commits not merged into %s. Git names the commit after deleting, to recover it.", copy.Branch, n, into), T("Delete anyway"), remove)
+			default:
+				a.ask(text, remove)
+			}
+		})
+	}()
 }
 
 // removeWorktree removes the worktree's folder, then its branch. Ignored
