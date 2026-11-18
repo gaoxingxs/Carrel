@@ -76,6 +76,8 @@ type Report struct {
 	Sessions                      int
 	Days                          []Day
 	Models, Agents, Conversations []Group
+	// Hours is the tokens of each hour of the week, local: Sunday first.
+	Hours [7][24]int64
 }
 
 func (g *Group) add(e Event) {
@@ -85,6 +87,24 @@ func (g *Group) add(e Event) {
 		g.Cost += e.Cost
 		g.PricedTokens += e.Tokens.Total()
 	}
+}
+
+// match: the event counts under the filter.
+func (f Filter) match(e Event) bool {
+	return e.Tokens.Total() != 0 && (f.Since.IsZero() || !e.Time.Before(f.Since)) && (f.Until.IsZero() || e.Time.Before(f.Until)) &&
+		(f.Agent == "" || e.Agent == f.Agent) && (f.Model == "" || e.Model == f.Model) && (f.MatchProject == nil || f.MatchProject(e.Cwd))
+}
+
+// Total sums the events under the filter, as Aggregate's Total without
+// its groups: to compare one period with the one before it.
+func Total(events []Event, f Filter) Group {
+	var g Group
+	for _, e := range events {
+		if f.match(e) {
+			g.add(e)
+		}
+	}
+	return g
 }
 
 // Aggregate is run off the UI thread. Zero-token entries are excluded: many
@@ -106,7 +126,7 @@ func Aggregate(events []Event, f Filter) Report {
 		g.add(e)
 	}
 	for _, e := range events {
-		if e.Tokens.Total() == 0 || (!f.Since.IsZero() && e.Time.Before(f.Since)) || (!f.Until.IsZero() && !e.Time.Before(f.Until)) || (f.Agent != "" && e.Agent != f.Agent) || (f.Model != "" && e.Model != f.Model) || (f.MatchProject != nil && !f.MatchProject(e.Cwd)) {
+		if !f.match(e) {
 			continue
 		}
 		r.Total.add(e)
@@ -122,6 +142,7 @@ func Aggregate(events []Event, f Filter) Report {
 		}
 		d.Tokens = d.Tokens.Add(e.Tokens)
 		d.Requests++
+		r.Hours[at.Weekday()][at.Hour()] += e.Tokens.Total()
 	}
 	groups := func(m map[string]*Group) []Group {
 		v := make([]Group, 0, len(m))

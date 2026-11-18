@@ -9,31 +9,6 @@ import (
 
 // Scope the moving marker to this control: settings can contain several.
 type segmentMark uint64
-type filterMark struct{}
-
-func segmented(c *ui.Context, selected *int, labels ...string) ui.Element {
-	parts := ui.SegmentedBase(c, selected, len(labels))
-	track := parts.Track.Padding(3).Gap(2).Radius(8).Background(bgRaised).Border(1, border)
-	track.Children(func() {
-		for i, label := range labels {
-			e := parts.Segment(i).Height(28).Padding(0, 10).Center().Radius(5).TextColor(muted)
-			if i == *selected {
-				e.TextColor(fg)
-			} else if e.Hovered() {
-				e.Background(hover)
-			}
-			e.Transition(fade).Children(func() {
-				if i == *selected {
-					ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(5).
-						Background(bgCenter).Border(1, edge).IgnoreInput(true).ZIndex(-1).
-						Transition(ui.ElementTransition{Animation: &slide, Match: segmentMark(track.ID())})
-				}
-				ui.Text(c, label).SingleLine().FontSize(12)
-			})
-		}
-	})
-	return track
-}
 
 const foldDuration = 180 * time.Millisecond
 

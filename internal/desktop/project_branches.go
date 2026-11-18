@@ -74,9 +74,9 @@ func (a *App) projectBranch(c *ui.Context, p workspace.Project) {
 	if name == "" {
 		return
 	}
-	ui.Row(c.Key("project-branch")).Label(Tf("Branch %s", name)).MaxWidth(90).Shrink(1).MinWidth(0).Padding(2, 5).Gap(3).
-		Radius(4).Background(accent.Alpha(.08)).Tooltip(name).Children(func() {
-		icon(c, "branch").Size(10, 10).TextColor(accent)
-		ui.Text(c, name).FontSize(10).TextColor(muted).SingleLine().Shrink(1).MinWidth(0)
+	ui.Row(c.Key("project-branch")).Label(Tf("Branch %s", name)).MaxWidth(90).Shrink(1).MinWidth(0).Padding(2, 5).Gap(4).
+		Radius(radiusSmall).Background(primary.step(3)).Tooltip(name).Children(func() {
+		icon(c, "branch").Size(10, 10).TextColor(accentInk)
+		ui.Text(c, name).FontSize(textMicro).TextColor(muted).SingleLine().Shrink(1).MinWidth(0)
 	})
 }

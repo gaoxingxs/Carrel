@@ -128,9 +128,9 @@ func (a *App) changeTreeView(c *ui.Context, key, scope string, cache *changeRows
 			return
 		}
 		fold := scope + "\x00" + n.Path
-		e := ui.ButtonBase(c.Key("dir")).Label(Tf("Folder %s", n.Path)).Height(24).Margin(0, 2).Padding(0, 8, 0, indent).Gap(6).Radius(5).Background(hover.Alpha(0))
+		e := ui.ButtonBase(c.Key("dir")).Label(Tf("Folder %s", n.Path)).Height(24).Margin(0, 2).Padding(0, 8, 0, indent).Gap(6).Radius(radiusControl).Background(fillHover.Alpha(0))
 		if e.Hovered() {
-			e.Background(hover)
+			e.Background(fillHover)
 		}
 		e.Transition(fade).Children(func() {
 			chev := icon(c, "chevron").Size(11, 11).TextColor(faint)
@@ -140,8 +140,8 @@ func (a *App) changeTreeView(c *ui.Context, key, scope string, cache *changeRows
 			}
 			chev.Rotate(chev.AnimateTo("turn", turn, ui.Snappy))
 			folderGlyph(c, n.Name, !a.changeFolds[fold], 15)
-			ui.Text(c, n.Name).SingleLine().Grow(1).MinWidth(0).FontSize(12).TextColor(muted)
-			ui.Textf(c, "%d", n.Files).FontSize(10).TextColor(faint).Shrink(0)
+			ui.Text(c, n.Name).SingleLine().Grow(1).MinWidth(0).FontSize(textBody).TextColor(muted)
+			ui.Textf(c, "%d", n.Files).FontSize(textMicro).TextColor(faint).Shrink(0)
 		}).Tooltip(n.Path).OnClick(func() {
 			a.changeFolds[fold] = !a.changeFolds[fold]
 			a.foldsChanged++

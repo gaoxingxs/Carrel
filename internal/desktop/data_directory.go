@@ -112,9 +112,9 @@ func (a *App) dataDirectorySetting(c *ui.Context) {
 		if f.Pending != nil {
 			path = f.Pending.Target
 		}
-		ui.Text(c, path).FontSize(11).TextColor(faint).SingleLine().Grow(1).MinWidth(0).Tooltip(path).Selectable()
+		ui.Text(c, path).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0).Tooltip(path).Selectable()
 		if f.Pending != nil {
-			ui.Text(c, T("After restart")).FontSize(10).TextColor(muted)
+			ui.Text(c, T("After restart")).FontSize(textMicro).TextColor(muted)
 			button(c, "cancel-data-change", T("Cancel")).Label(T("Cancel data directory change")).Disabled(f.Busy).OnClick(a.cancelDataChange)
 		} else {
 			button(c, "choose-data", T("Choose…")).Label(T("Choose data directory")).Disabled(f.Busy || a.worktrees.Busy).OnClick(a.pickDataDirectory)
@@ -202,22 +202,22 @@ func (a *App) dataDirectoryDialog(c *ui.Context) {
 	busyOpen := f.Busy && f.Open
 	modal(c, "data-directory-dialog", &f.Open, 610, func() {
 		dialogTitle(c, T("Change data directory"))
-		ui.Text(c, f.Target).FontSize(12).SingleLine().Tooltip(f.Target).Selectable()
+		ui.Text(c, f.Target).FontSize(textBody).SingleLine().Tooltip(f.Target).Selectable()
 		ui.Column(c).Gap(12).Children(func() {
 			ui.Radio(c.Key("keep-worktrees"), &f.Mode, datadir.KeepWorktrees, T("Migrate settings and history; keep worktrees in place")).Disabled(f.Busy)
 			ui.Radio(c.Key("move-worktrees"), &f.Mode, datadir.MoveWorktrees, T("Also migrate Carrel worktrees")).Disabled(f.Busy)
 			ui.Radio(c.Key("independent-data"), &f.Mode, datadir.Independent, T("Use an independent data space")).Disabled(f.Busy)
 		})
-		ui.Text(c, T("Takes effect after restart. Original data stays as a backup.")).FontSize(11).TextColor(muted)
+		ui.Text(c, T("Takes effect after restart. Original data stays as a backup.")).FontSize(textSmall).TextColor(muted)
 		if f.Mode == datadir.MoveWorktrees {
-			ui.Text(c, T("Stop programs using these worktrees first. External worktrees stay in place.")).FontSize(11).TextColor(muted)
+			ui.Text(c, T("Stop programs using these worktrees first. External worktrees stay in place.")).FontSize(textSmall).TextColor(muted)
 		}
 		if f.Error != "" {
-			ui.Text(c, f.Error).FontSize(12).TextColor(red).Selectable()
+			ui.Text(c, f.Error).FontSize(textBody).TextColor(red).Selectable()
 		}
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			button(c, "cancel-data", T("Cancel")).Disabled(f.Busy).OnClick(func() { f.Open = false })
-			ui.PrimaryButton(c.Key("apply-data"), T("Use after restart")).Height(32).Disabled(f.Busy).OnClick(a.scheduleDataChange)
+			primaryButton(c, "apply-data", T("Use after restart")).Disabled(f.Busy).OnClick(a.scheduleDataChange)
 		})
 	})
 	if busyOpen {

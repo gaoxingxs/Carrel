@@ -100,7 +100,7 @@ func card(e ui.Element, ground ui.Color) ui.Element {
 
 // The corners of the cards, and how far their content keeps from the edge
 // to stay inside them.
-const cardRadius, cardInset = 9, 3
+const cardRadius, cardInset = radiusSurface, 3
 
 // titleBar: the project's tabs on the left, the window's toggles on the
 // right; the room between drags the window.
@@ -121,11 +121,11 @@ func (a *App) titleBar(c *ui.Context) {
 		ui.Box(c).Grow(1).MinWidth(24)
 		if n := a.attentionCount(); n > 0 {
 			label := Tf("%d need you", n)
-			e := ui.ButtonBase(c.Key("attention")).Label(label).Tooltip(T("Next")+" · "+shortcut("J")).Height(24).Padding(0, 9, 0, 3).Gap(3).Radius(12).Margin(0, 6, 0, 0).Background(yellow.Alpha(.14))
+			e := ui.ButtonBase(c.Key("attention")).Label(label).Tooltip(T("Next")+" · "+shortcut("J")).Height(24).Padding(0, 9, 0, 3).Gap(4).Radius(12).Margin(0, 6, 0, 0).Background(yellow.Alpha(.14))
 			appear(c, e, ui.Pose{Scale: .85, Fade: 1})
 			e.Children(func() {
 				activityMark(c, markPulsing, yellow, 7)
-				ui.Text(c, label).FontSize(11).TextColor(yellow).ContentTransition(ui.ContentTransition{Numeric: true})
+				ui.Text(c, label).FontSize(textSmall).TextColor(yellow).ContentTransition(ui.ContentTransition{Numeric: true})
 			}).OnClick(a.nextAttention)
 		}
 		if list := a.chosenOpeners(); len(list) > 0 && a.state.Project(a.state.ActiveProject) != nil {
@@ -193,13 +193,13 @@ func (a *App) sidebar(c *ui.Context) {
 				}
 				return projectHeight
 			case it.row.Checkout != nil:
-				return 28
+				return heightRow
 			case it.row.Session != nil:
-				return 30
+				return heightRow
 			case it.row.Of != nil:
-				return 26
+				return heightSmall
 			default:
-				return 28
+				return heightRow
 			}
 		}, func(it item) {
 			r := it.row
@@ -212,11 +212,11 @@ func (a *App) sidebar(c *ui.Context) {
 			} else if r.Of != nil {
 				a.moreRow(c, r)
 			} else {
-				ui.Text(c, T("No sessions")).FontSize(11).TextColor(faint).Padding(6, 0, 6, float32(sessionIndent+8+r.Depth*sessionIndent))
+				ui.Text(c, T("No sessions")).FontSize(textSmall).TextColor(faint).Padding(6, 0, 6, float32(sessionIndent+8+r.Depth*sessionIndent))
 			}
 		}).Grow(1).Padding(0, 4, 6, 4).Gap(1).Children(func() {
 			if len(rows) == 0 && a.search != "" {
-				ui.Text(c, T("No matching projects or sessions")).FontSize(12).TextColor(muted).Padding(14, 8)
+				ui.Text(c, T("No matching projects or sessions")).FontSize(textBody).TextColor(muted).Padding(14, 8)
 			}
 		})
 		a.sidebarFoot(c)
@@ -226,11 +226,11 @@ func (a *App) sidebar(c *ui.Context) {
 // navButton is one of the sidebar's places: a mark and its name, lit while
 // it is open.
 func navButton(c *ui.Context, key, label string, active bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Label(label).Height(30).Shrink(0).Justify(ui.Start).Padding(0, 9).Gap(9).Radius(7).TextColor(muted).Border(1, border.Alpha(0))
+	b := ui.ButtonBase(c.Key(key)).Label(label).Height(heightRow).Shrink(0).Justify(ui.Start).Padding(0, 9).Gap(8).Radius(radiusControl).TextColor(muted).Border(1, border.Alpha(0))
 	if active {
-		b.Background(accent.Alpha(.12)).TextColor(accent)
+		b.Background(fillActive).TextColor(accentInk)
 	} else if b.Hovered() {
-		b.Background(hover).TextColor(fg)
+		b.Background(fillHover).TextColor(fg)
 	}
 	return b.Transition(fade)
 }
@@ -242,11 +242,11 @@ func (a *App) searchEntry(c *ui.Context) {
 	if !a.searchOpen && a.search == "" {
 		navButton(c, "filter-button", label, false).Children(func() {
 			icon(c, "search").Size(15, 15)
-			ui.Text(c, T("Search")).FontSize(13)
+			ui.Text(c, T("Search")).FontSize(textLabel)
 		}).OnClick(func() { a.searchOpen, a.searchFocus = true, true })
 		return
 	}
-	field := ui.Row(c.Key("filter")).Height(30).Shrink(0).Padding(0, 4, 0, 9).Gap(9).Radius(7).Background(bgCenter).Border(1, accent.Alpha(.5))
+	field := ui.Row(c.Key("filter")).Height(heightRow).Shrink(0).Padding(0, 4, 0, 9).Gap(8).Radius(radiusControl).Background(controlFace).Border(1, controlBorder)
 	if field.FocusWithin() {
 		field.Border(1, accent)
 		a.searchFocused = true
@@ -255,7 +255,7 @@ func (a *App) searchEntry(c *ui.Context) {
 	}
 	field.Transition(fade).Children(func() {
 		icon(c, "search").Size(15, 15).TextColor(muted)
-		input := ui.TextInputBase(c.Key("session-filter"), &a.search).Placeholder(T("Search")).Label(label).Grow(1).FontSize(13)
+		input := ui.TextInputBase(c.Key("session-filter"), &a.search).Placeholder(T("Search")).Label(label).Grow(1).FontSize(textLabel)
 		if a.searchFocus {
 			input.Focus()
 			a.searchFocus = false
@@ -269,8 +269,7 @@ func (a *App) searchEntry(c *ui.Context) {
 // sidebarFoot keeps what is visited now and then under a rule at the foot
 // of the sidebar.
 func (a *App) sidebarFoot(c *ui.Context) {
-	ui.Box(c.Key("foot-rule")).Height(1).Shrink(0).Margin(0, 10).Background(edge)
-	ui.Row(c.Key("sidebar-foot")).Height(40).Shrink(0).Padding(0, 6).Gap(2).Children(func() {
+	paneBar(c, "sidebar-foot").Children(func() {
 		iconButton(c, "settings", "settings", T("Settings")+" · "+cmdShortcut(",")).OnClick(a.openSettings)
 		a.usageButton(c)
 	})
@@ -279,12 +278,12 @@ func (a *App) sidebarFoot(c *ui.Context) {
 // projectsHeading names the list of projects, with what acts on all of
 // them: unfolding or folding every one, and adding another.
 func (a *App) projectsHeading(c *ui.Context) {
-	row := ui.Row(c.Key("projects-heading")).Height(30).Shrink(0).Padding(0, 6, 0, 14).Gap(2)
+	row := ui.Row(c.Key("projects-heading")).Height(heightRow).Shrink(0).Padding(0, 6, 0, 14).Gap(2)
 	row.Children(func() {
-		ui.Text(c, T("Projects")).FontSize(12).FontWeight(600).TextColor(muted).SingleLine()
+		ui.Text(c, T("Projects")).FontSize(textBody).FontWeight(600).TextColor(muted).SingleLine()
 		if n := len(a.state.Projects); n > 0 {
 			ui.Box(c).Height(16).Padding(0, 5).Radius(8).Background(fg.Alpha(.06)).Center().Margin(0, 0, 0, 4).Children(func() {
-				ui.Textf(c, "%d", n).FontSize(10).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
+				ui.Textf(c, "%d", n).FontSize(textMicro).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
 			})
 		}
 		ui.Box(c).Grow(1)
@@ -481,12 +480,12 @@ func (a *App) moreRow(c *ui.Context, r sidebarRow) {
 	indent := float32(r.Depth * sessionIndent)
 	ui.Row(c.Key("more-row-"+id)).Padding(0, 0, 0, sessionIndent+indent).Children(func() {
 		ui.Box(c.Key("guide")).Absolute().Left(guideX + indent).Top(-1).Bottom(13).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
-		e := ui.ButtonBase(c.Key("more-"+id)).Label(label).Height(26).Padding(0, 8).Radius(6).TextColor(faint).Background(hover.Alpha(0))
+		e := ui.ButtonBase(c.Key("more-"+id)).Label(label).Height(heightSmall).Padding(0, 8).Radius(radiusControl).TextColor(faint).Background(fillHover.Alpha(0))
 		if e.Hovered() {
-			e.Background(hover).TextColor(muted)
+			e.Background(fillHover).TextColor(muted)
 		}
 		e.Transition(fade).Children(func() {
-			ui.Text(c, label).FontSize(11).ContentTransition(ui.ContentTransition{Numeric: true})
+			ui.Text(c, label).FontSize(textSmall).ContentTransition(ui.ContentTransition{Numeric: true})
 		}).OnClick(func() { a.showAll[id] = !r.Less })
 	})
 }
@@ -495,8 +494,17 @@ func (a *App) moreRow(c *ui.Context, r sidebarRow) {
 // list.
 type projectDrag string
 
+// frontSession is the session the sidebar marks as in front, or nil.
+func (a *App) frontSession() *workspace.Session {
+	id := a.state.ActiveSession
+	if l := a.live[id]; l != nil && l.SessionID != "" {
+		id = l.SessionID
+	}
+	return a.state.Session(id)
+}
+
 // A project's header, and the room above it from the one before.
-const projectHeight, projectSpacing = 28, 2
+const projectHeight, projectSpacing = heightRow, 2
 
 func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, spaced bool) {
 	top := float32(0)
@@ -504,7 +512,7 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 		top = projectSpacing
 	}
 	// The row is lit as a whole: the button that adds a terminal lies in it.
-	row := ui.Row(c.Key(p.ID)).Height(projectHeight).Margin(top, 0, 0, 0).Padding(0, 2, 0, 0).Radius(6).Background(hover.Alpha(0))
+	row := ui.Row(c.Key(p.ID)).Height(projectHeight).Margin(top, 0, 0, 0).Padding(0, 2, 0, 0).Radius(radiusControl).Background(fillHover.Alpha(0))
 	if from, ok := ui.Drop[projectDrag](row); ok {
 		// The rows built point into the projects: they move as the next
 		// build starts.
@@ -520,11 +528,15 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 		}
 	}
 	active := p.ID == a.state.ActiveProject
-	if active && (!a.open[p.ID] || len(a.checkoutGroups[p.ID]) == 0) {
-		row.Background(accent.Alpha(.06))
+	// One selection in the sidebar: the project only when the session in
+	// front is not listed under it.
+	front := a.frontSession()
+	listed := len(a.checkoutGroups[p.ID]) > 0 || front != nil && front.ProjectID == p.ID
+	if active && (!a.open[p.ID] || !listed) {
+		row.Background(fillSelected)
 	}
 	if row.Hovered() {
-		row.Background(hover)
+		row.Background(fillHover)
 	}
 	row.Transition(fade).Children(func() {
 		e := ui.ButtonBase(c.Key("project")).Label(Tf("Project %s", p.Name)).Height(projectHeight).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).TextColor(muted)
@@ -542,7 +554,7 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 			if !a.open[p.ID] {
 				fold, turn = Tf("Expand %s", p.Name), 0
 			}
-			chevron := ui.ButtonBase(c.Key("fold")).Label(fold).Size(18, 18).Margin(0, -3, 0, -3).Center().Radius(4).TextColor(faint).Background(hover.Alpha(0))
+			chevron := ui.ButtonBase(c.Key("fold")).Label(fold).Size(18, 18).Margin(0, -3, 0, -3).Center().Radius(radiusSmall).TextColor(faint).Background(fillHover.Alpha(0))
 			if chevron.Hovered() {
 				chevron.TextColor(fg)
 			}
@@ -550,7 +562,7 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 				ic := icon(c, "chevron").Size(12, 12)
 				ic.Rotate(ic.AnimateTo("turn", turn, ui.Snappy))
 			}).OnClick(func() { a.toggleOpen(p.ID) })
-			ui.Text(c, p.Name).SingleLine().Shrink(1).MinWidth(32).FontSize(12).FontWeight(600).Tooltip(p.Name)
+			ui.Text(c, p.Name).SingleLine().Shrink(1).MinWidth(32).FontSize(textBody).FontWeight(600).Tooltip(p.Name)
 			a.projectBranch(c, p)
 			ui.Box(c).Grow(1)
 			if !a.open[p.ID] {
@@ -590,7 +602,7 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 		} else {
 			ui.Box(c.Key("new-in-project-space")).Size(24, 24).Center().Children(func() {
 				if !a.open[p.ID] && count > 0 {
-					ui.Textf(c, "%d", count).FontSize(10).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
+					ui.Textf(c, "%d", count).FontSize(textMicro).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
 				}
 			})
 		}
@@ -658,7 +670,7 @@ func (a *App) projectActivity(c *ui.Context, projectID string) {
 		ui.Row(c.Key(key)).Role(ui.RoleStatus).Label(label).Height(20).Shrink(0).Tooltip(label).Children(func() {
 			appear(c, activityMark(c, markStill, col, 6), ui.Pose{Scale: .4, Fade: 1})
 			if count > 1 {
-				ui.Textf(c, "%d", count).FontSize(10).TextColor(col).ContentTransition(ui.ContentTransition{Numeric: true})
+				ui.Textf(c, "%d", count).FontSize(textMicro).TextColor(col).ContentTransition(ui.ContentTransition{Numeric: true})
 			}
 		})
 	}
@@ -667,14 +679,14 @@ func (a *App) projectActivity(c *ui.Context, projectID string) {
 		label := Tf("%d waiting", waiting)
 		ui.Row(c.Key("waiting")).Role(ui.RoleStatus).Label(label).Height(20).Padding(0, 7, 0, 1).Gap(1).Radius(10).Background(yellow.Alpha(.16)).Shrink(0).Tooltip(label).Children(func() {
 			activityMark(c, markPulsing, yellow, 6)
-			ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(yellow).SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
+			ui.Text(c, label).FontSize(textMicro).FontWeight(600).TextColor(yellow).SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
 		})
 	case working > 0:
 		label := Tf("%d working", working)
 		ui.Row(c.Key("working")).Role(ui.RoleStatus).Label(label).Height(20).Gap(1).Shrink(0).Tooltip(label).Children(func() {
 			activityMark(c, markTurning, accent, 7)
 			if working > 1 {
-				ui.Textf(c, "%d", working).FontSize(10).TextColor(accent).ContentTransition(ui.ContentTransition{Numeric: true})
+				ui.Textf(c, "%d", working).FontSize(textMicro).TextColor(accentInk).ContentTransition(ui.ContentTransition{Numeric: true})
 			}
 		})
 	}
@@ -726,7 +738,7 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth, depth int) {
 const guideX = 11.5
 
 func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
-	e := ui.ButtonBase(c.Key(s.ID)).Label(Tf("Session %s", s.Name)).Height(30).Grow(1).MinWidth(0).Padding(0, 4, 0, 6).Radius(6).Gap(8).Background(hover.Alpha(0))
+	e := ui.ButtonBase(c.Key(s.ID)).Label(Tf("Session %s", s.Name)).Height(heightRow).Grow(1).MinWidth(0).Padding(0, 4, 0, 6).Radius(radiusControl).Gap(8).Background(fillHover.Alpha(0))
 	_, l := a.sessionTerminal(s.ID)
 	running := l != nil && l.Running
 	waits := running && l.Status.waits()
@@ -737,13 +749,13 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 		// A conversation waiting on the person stands out from the list.
 		e.Background(yellow.Alpha(.11))
 	case a.sessionSelected(s.ID):
-		e.Background(selected)
+		e.Background(fillSelected)
 	case e.Hovered():
-		e.Background(hover)
+		e.Background(fillHover)
 	}
 	e.Transition(fade).Children(func() {
 		agentIcon(c, s.Agent, 20)
-		ui.Text(c, s.Name).SingleLine().FontSize(12).Grow(1).MinWidth(0)
+		ui.Text(c, s.Name).SingleLine().FontSize(textBody).Grow(1).MinWidth(0)
 		// The agent's state when it works or needs the person, else when
 		// it last worked.
 		if running {
@@ -754,13 +766,13 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 					if waits {
 						weight = 600
 					}
-					ui.Text(c, shortStatus(l.Status)).FontSize(10).FontWeight(weight).TextColor(col).SingleLine().Shrink(0)
+					ui.Text(c, shortStatus(l.Status)).FontSize(textMicro).FontWeight(weight).TextColor(col).SingleLine().Shrink(0)
 				}
 				statusDot(c, l.Status, 7)
 				return
 			}
 		}
-		ui.Text(c, humanTime(s.Updated)).FontSize(10).TextColor(faint).SingleLine().Shrink(0).Margin(0, 4, 0, 0)
+		ui.Text(c, humanTime(s.Updated)).FontSize(textMicro).TextColor(faint).SingleLine().Shrink(0).Margin(0, 4, 0, 0)
 		if running {
 			ui.Box(c).Size(5, 5).Radius(3).Background(green.Alpha(.8)).Shrink(0).Margin(0, 4, 0, 0).Tooltip(T("Running"))
 		}
@@ -842,14 +854,14 @@ func (a *App) stage(c *ui.Context, s *workspace.Session) {
 		}
 		return
 	}
-	ui.Column(c).Grow(1).Center().Gap(14).Children(func() {
+	ui.Column(c).Grow(1).Center().Gap(12).Children(func() {
 		agentIcon(c, s.Agent, 44)
 		text := T("This session is not running")
 		if s.ExternalID != "" {
 			text = T("An agent conversation on this computer")
 		}
 		ui.Text(c, text).TextColor(muted).Margin(4, 0, 0, 0)
-		ui.PrimaryButton(c, resumeLabel(*s)).Height(34).PaddingX(18).OnClick(func() { a.restartSession(s.ID) })
+		primaryButton(c, "resume", resumeLabel(*s)).PaddingX(18).OnClick(func() { a.restartSession(s.ID) })
 	})
 }
 
@@ -858,16 +870,16 @@ func (a *App) welcome(c *ui.Context) {
 	appear(c, col, ui.Pose{Y: 10, Fade: 1})
 	col.Children(func() {
 		ui.Image(c, carrelMark).Size(60, 60).Shrink(0)
-		ui.Text(c, T("Every agent in its place.")).FontSize(22).FontWeight(700).Margin(8, 0, 10, 0)
+		ui.Text(c, T("Every agent in its place.")).FontSize(textDisplay).FontWeight(700).Margin(8, 0, 10, 0)
 		a.setupCard(c)
 		if a.state.Project(a.state.ActiveProject) != nil {
-			ui.PrimaryButton(c, T("Open terminal")).Height(36).PaddingX(22).Margin(6, 0, 0, 0).OnClick(a.createTerminal)
+			primaryButton(c, "open-terminal", T("Open terminal")).PaddingX(22).Margin(6, 0, 0, 0).OnClick(a.createTerminal)
 		}
-		ui.Row(c).Gap(22).Margin(18, 0, 0, 0).Children(func() {
+		ui.Row(c).Gap(24).Margin(18, 0, 0, 0).Children(func() {
 			hint := func(keys, text string) {
-				ui.Row(c).Gap(7).Children(func() {
+				ui.Row(c).Gap(8).Children(func() {
 					kbd(c, keys)
-					ui.Text(c, text).FontSize(11).TextColor(faint)
+					ui.Text(c, text).FontSize(textSmall).TextColor(faint)
 				})
 			}
 			hint(shortcut("T"), T("New terminal"))
@@ -883,14 +895,14 @@ func (a *App) previewView(c *ui.Context) {
 		a.documentView(c, p)
 		return
 	}
-	ui.Row(c).Height(36).Shrink(0).Padding(0, 8, 0, 16).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
+	ui.Row(c).Height(heightBar).Shrink(0).Padding(0, 8, 0, 16).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
 		fileGlyph(c, p.Title, 14)
-		ui.Text(c, p.Title).FontSize(12).SingleLine().Grow(1)
+		ui.Text(c, p.Title).FontSize(textBody).SingleLine().Grow(1)
 		iconButton(c, "preview-close", "close", T("Back to terminal")).OnClick(a.closePreview)
 	})
 	ui.List(c.Key("preview-"+p.Title), nil, len(p.Lines), func(i int) {
 		ui.Row(c).Height(21).Padding(0, 16).Children(func() {
-			ui.Text(c, p.Lines[i]).SingleLine().Font(a.monoFont()).FontSize(12)
+			ui.Text(c, p.Lines[i]).SingleLine().Font(a.monoFont()).FontSize(textBody)
 		})
 	}).Grow(1).RowWidth(1400).Padding(8, 0)
 }

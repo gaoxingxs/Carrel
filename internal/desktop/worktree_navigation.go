@@ -175,7 +175,7 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 		name = T("Main checkout")
 	}
 	selected := a.state.ActiveProject == g.Key.project && a.selectedWorktree() == g.Key.cwd
-	ui.Row(c.Key(g.MoreKey)).Height(28).Padding(0, 0, 0, sessionIndent).Gap(2).Children(func() {
+	ui.Row(c.Key(g.MoreKey)).Height(heightRow).Padding(0, 0, 0, sessionIndent).Gap(2).Children(func() {
 		ui.Box(c).Absolute().Left(guideX).Top(-1).Bottom(0).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
 		turn := float32(90)
 		label := Tf("Collapse worktree %s", name)
@@ -183,7 +183,7 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 			turn = 0
 			label = Tf("Expand worktree %s", name)
 		}
-		ui.ButtonBase(c.Key("fold")).Label(label).Size(18, 24).Center().TextColor(faint).Children(func() {
+		ui.ButtonBase(c.Key("fold")).Label(label).Size(18, heightDense).Center().TextColor(faint).Children(func() {
 			chevron := icon(c, "chevron").Size(11, 11)
 			chevron.Rotate(chevron.AnimateTo("turn", turn, ui.Snappy))
 		}).OnClick(func() {
@@ -205,25 +205,28 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 			}
 		}
 		// The row is lit as a whole: its buttons lie in it.
-		item := ui.Row(c.Key("item")).Height(27).Grow(1).MinWidth(0).Padding(0, 2, 0, 0).Radius(6).Background(hover.Alpha(0))
-		if selected {
-			item.Background(accent.Alpha(.09))
+		item := ui.Row(c.Key("item")).Height(heightRow).Grow(1).MinWidth(0).Padding(0, 2, 0, 0).Radius(radiusControl).Background(fillHover.Alpha(0))
+		// One selection in the sidebar: the checkout only when the session
+		// in front is not listed under it.
+		front := a.frontSession()
+		if selected && (a.checkoutCollapsed[g.Key] || front == nil || front.ProjectID != g.Key.project || a.checkoutFor(*front) != g.Key.cwd) {
+			item.Background(fillSelected)
 		} else if item.Hovered() {
-			item.Background(hover)
+			item.Background(fillHover)
 		}
 		item.Transition(fade).Children(func() {
-			e := ui.ButtonBase(c.Key("checkout")).Label(Tf("Switch to worktree %s", name)).Tooltip(g.Path).Height(27).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).TextColor(muted).Disabled(unusable)
+			e := ui.ButtonBase(c.Key("checkout")).Label(Tf("Switch to worktree %s", name)).Tooltip(g.Path).Height(heightRow).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).TextColor(muted).Disabled(unusable)
 			if selected || item.Hovered() {
 				e.TextColor(fg)
 			}
 			e.Children(func() {
 				icon(c, "branch").Size(13, 13)
-				ui.Text(c, name).SingleLine().FontSize(11).Shrink(1).MinWidth(0)
+				ui.Text(c, name).SingleLine().FontSize(textSmall).Shrink(1).MinWidth(0)
 				if g.Key.cwd == "" {
-					ui.Text(c, T("Main")).FontSize(9).TextColor(faint)
+					ui.Text(c, T("Main")).FontSize(textMicro).TextColor(faint)
 				}
 				if g.Missing {
-					ui.Text(c, T("Missing")).FontSize(9).TextColor(yellow)
+					ui.Text(c, T("Missing")).FontSize(textMicro).TextColor(yellow)
 				}
 				ui.Box(c).Grow(1)
 			}).OnClick(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) })
@@ -249,7 +252,7 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 				}
 			case a.checkoutCollapsed[g.Key] && count > 0:
 				ui.Box(c.Key("count")).Size(22, 22).Center().Children(func() {
-					ui.Textf(c, "%d", count).FontSize(10).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
+					ui.Textf(c, "%d", count).FontSize(textMicro).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
 				})
 			}
 		})

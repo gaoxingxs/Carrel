@@ -239,7 +239,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 	settingRow(c, T("Phone access"), func() {
 		ui.Switch(c.Key("phone"), &f.phone).Label(T("Follow your agents from a phone")).OnChange(func() { a.setPhone(f.phone) })
 		if p.err != "" {
-			ui.Text(c, p.err).FontSize(12).TextColor(red).Grow(1).MinWidth(0).SingleLine().Tooltip(p.err)
+			ui.Text(c, p.err).FontSize(textBody).TextColor(red).Grow(1).MinWidth(0).SingleLine().Tooltip(p.err)
 		}
 	})
 	if !f.phone || !a.phoneRunning() {
@@ -264,7 +264,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 				f.phoneTunnel, f.phoneAddress = f.phoneAddress, tunnel
 			}
 		}
-		ui.Select(c.Key("phone-address"), &f.phoneAddress, choices).Label(T("Address")).Width(240).OnChange(func() {
+		dropdown(c, "phone-address", &f.phoneAddress, choices).Label(T("Address")).Width(240).OnChange(func() {
 			if f.phoneAddress == tunnel {
 				setAddress(f.phoneTunnel)
 				return
@@ -276,7 +276,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 		}
 	})
 	ui.Row(c.Key("phone-pair")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, T("Pair")).Width(settingLabel).FontSize(12).TextColor(muted).Margin(7, 0, 0, 0)
+		ui.Text(c, T("Pair")).Width(settingLabel).FontSize(textBody).TextColor(muted).Margin(7, 0, 0, 0)
 		if !p.pairing {
 			button(c, "phone-show-qr", T("Pair a phone")).OnClick(func() { p.pairing = true })
 			return
@@ -292,7 +292,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 			p.refreshFor = code
 			time.AfterFunc(time.Until(until)+time.Second, func() { a.post(func() {}) })
 		}
-		ui.Box(c.Key("qr")).Size(176, 176).Padding(6).Radius(8).Background(ui.Hex("#ffffff")).Shrink(0).Children(func() {
+		ui.Box(c.Key("qr")).Size(176, 176).Padding(6).Radius(radiusSurface).Background(ui.Hex("#ffffff")).Shrink(0).Children(func() {
 			if p.qr != nil {
 				ui.Image(c, p.qr).Size(164, 164)
 			}
@@ -303,8 +303,8 @@ func (a *App) phoneSettings(c *ui.Context) {
 			segmented(c.Key("pair-role"), &f.pairRole, roles...).Label(T("Pair as")).OnChange(func() {
 				p.srv.SetPairRole(roleOf(f.pairRole))
 			})
-			ui.Text(c, code[:3]+" "+code[3:]).Font(a.monoFont()).FontSize(22).FontWeight(600).Selectable()
-			ui.Text(c, Tf("Expires in %s", humanDuration(max(time.Minute, time.Until(until))))).FontSize(11).TextColor(faint)
+			ui.Text(c, code[:3]+" "+code[3:]).Font(a.monoFont()).FontSize(textDisplay).FontWeight(600).Selectable()
+			ui.Text(c, Tf("Expires in %s", humanDuration(max(time.Minute, time.Until(until))))).FontSize(textSmall).TextColor(faint)
 			ui.Row(c).Gap(8).Children(func() {
 				button(c, "phone-copy", T("Copy link")).OnClick(func() { c.WriteClipboard(link) })
 				button(c, "phone-hide-qr", T("Hide")).OnClick(func() { p.pairing = false })
@@ -317,7 +317,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 	}
 	on := p.srv.Connected()
 	ui.Row(c.Key("phone-devices")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, T("Devices")).Width(settingLabel).FontSize(12).TextColor(muted).Margin(7, 0, 0, 0)
+		ui.Text(c, T("Devices")).Width(settingLabel).FontSize(textBody).TextColor(muted).Margin(7, 0, 0, 0)
 		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 			for _, d := range devices {
 				ui.Row(c.Key("device-" + d.ID)).Height(30).Gap(8).Children(func() {
@@ -326,7 +326,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 						dot = green
 					}
 					ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
-					ui.Text(c, cmp.Or(d.Label, d.ID)).FontSize(12).SingleLine().MinWidth(0)
+					ui.Text(c, cmp.Or(d.Label, d.ID)).FontSize(textBody).SingleLine().MinWidth(0)
 					seen := T("Connected")
 					if on[d.ID] == 0 {
 						seen = Tf("%s ago", humanDuration(max(time.Minute, time.Since(d.Seen))))
@@ -334,7 +334,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 					if d.Push != nil {
 						seen += " · " + T("Alerts")
 					}
-					status := ui.Text(c, seen).FontSize(11).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
+					status := ui.Text(c, seen).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
 					if e := p.srv.PushError(d.ID); e != "" {
 						status.TextColor(red).Tooltip(e)
 					}

@@ -113,11 +113,12 @@ func (a *App) overviewShown() bool {
 // with how many agents run, in yellow while some wait on the person.
 func (a *App) overviewTab(c *ui.Context) {
 	front := a.overviewShown()
-	tab := tabLook(c, "overview-tab", front, false)
+	// No close button at its end: as wide a margin each side.
+	tab := tabLook(c, "overview-tab", front, false).Padding(0, 10)
 	tab.Children(func() {
 		tabMarks(c, front, false)
 		label := T("Agents")
-		e := ui.ButtonBase(c.Key("select")).Label(label).Tooltip(label + " · " + shortcut("A")).Height(28).Gap(7).TextColor(muted)
+		e := ui.ButtonBase(c.Key("select")).Label(label).Tooltip(label + " · " + shortcut("A")).Height(28).Gap(8).TextColor(muted)
 		if front {
 			e.TextColor(fg)
 		} else if tab.Hovered() {
@@ -126,14 +127,14 @@ func (a *App) overviewTab(c *ui.Context) {
 		running, waiting := a.agentCounts()
 		e.Transition(fade).Children(func() {
 			icon(c, "grid").Size(14, 14)
-			ui.Text(c, label).FontSize(12).SingleLine()
+			ui.Text(c, label).FontSize(textBody).SingleLine()
 			if running > 0 {
 				col, ground := faint, fg.Alpha(.07)
 				if waiting > 0 {
 					col, ground = yellow, yellow.Alpha(.16)
 				}
 				ui.Box(c.Key("count")).Height(16).MinWidth(16).Padding(0, 5).Radius(8).Background(ground).Center().Children(func() {
-					ui.Textf(c, "%d", running).FontSize(10).FontWeight(600).TextColor(col).ContentTransition(ui.ContentTransition{Numeric: true})
+					ui.Textf(c, "%d", running).FontSize(textMicro).FontWeight(600).TextColor(col).ContentTransition(ui.ContentTransition{Numeric: true})
 				})
 			}
 		}).OnClick(a.showOverview)
@@ -163,12 +164,8 @@ func (a *App) overviewView(c *ui.Context) {
 	for _, card := range cards {
 		counts[card.group]++
 	}
-	ui.Row(c.Key("overview-head")).Height(56).Shrink(0).Padding(0, 14, 0, 22).Gap(6).Children(func() {
-		ui.Text(c, T("Agents")).FontSize(16).FontWeight(700).Margin(0, 10, 0, 0)
-		a.filterPill(c, -1, T("All"), len(cards), muted)
-		for g, name := range groupNames {
-			a.filterPill(c, g, T(name), counts[g], groupColor(g))
-		}
+	pageHeader(c, "overview-head", T("Agents"), func() {
+		a.agentFilterControl(c, len(cards), counts)
 		ui.Spacer(c)
 		if a.state.Project(a.state.ActiveProject) != nil {
 			e := button(c, "overview-start", T("Start agent…"))
@@ -178,16 +175,16 @@ func (a *App) overviewView(c *ui.Context) {
 	if len(cards) == 0 {
 		ui.Column(c.Key("overview-empty")).Grow(1).FillWidth().Center().Gap(12).Padding(20).Children(func() {
 			emptyIcon(c, "spark", muted)
-			ui.Text(c, T("No agents running")).FontSize(13).TextColor(muted)
+			ui.Text(c, T("No agents running")).FontSize(textLabel).TextColor(muted)
 			if a.state.Project(a.state.ActiveProject) != nil {
-				ui.PrimaryButton(c.Key("overview-first"), T("Start agent…")).Height(32).PaddingX(16).Margin(4, 0, 0, 0).OnClick(a.newSessionForm)
+				primaryButton(c, "overview-first", T("Start agent…")).PaddingX(16).Margin(4, 0, 0, 0).OnClick(a.newSessionForm)
 			}
 		})
 		return
 	}
 	filter := a.agentFilter - 1 // 0 in the state is all
 	ui.Scroll(c.Key("overview-body")).Grow(1).FillWidth().MinHeight(0).Padding(0, 22, 22, 22).Children(func() {
-		body := ui.Column(c.Key("overview-groups")).FillWidth().Gap(22)
+		body := ui.Column(c.Key("overview-groups")).FillWidth().Gap(24)
 		cols := gridColumns(body.Bounds().W, 280, 14, 4)
 		body.Children(func() {
 			shown := 0
@@ -204,11 +201,11 @@ func (a *App) overviewView(c *ui.Context) {
 					if filter < 0 {
 						ui.Row(c).Gap(8).Children(func() {
 							ui.Box(c).Size(6, 6).Radius(3).Background(groupColor(g))
-							ui.Text(c, T(groupNames[g])).FontSize(11).FontWeight(600).TextColor(muted)
-							ui.Textf(c, "%d", len(group)).FontSize(11).TextColor(faint)
+							ui.Text(c, T(groupNames[g])).FontSize(textSmall).FontWeight(600).TextColor(muted)
+							ui.Textf(c, "%d", len(group)).FontSize(textSmall).TextColor(faint)
 						})
 					}
-					ui.Grid(c.Key("cards")).Columns(cols).Gap(14).FillWidth().Children(func() {
+					ui.Grid(c.Key("cards")).Columns(cols).Gap(12).FillWidth().Children(func() {
 						for _, card := range group {
 							a.agentCardView(c, card)
 						}
@@ -216,7 +213,7 @@ func (a *App) overviewView(c *ui.Context) {
 				})
 			}
 			if shown == 0 {
-				ui.Text(c, T("No agents here")).FontSize(12).TextColor(faint).Padding(30, 0)
+				ui.Text(c, T("No agents here")).FontSize(textBody).TextColor(faint).Padding(30, 0)
 			}
 		})
 	})
@@ -249,31 +246,25 @@ func groupColor(g int) ui.Color {
 	return faint
 }
 
-// filterPill narrows the board to a group (-1 all), with how many agents
-// it holds.
-func (a *App) filterPill(c *ui.Context, g int, label string, n int, col ui.Color) {
-	on := a.agentFilter == g+1
-	e := ui.ButtonBase(c.Key("filter-"+label)).Label(label).Height(26).Padding(0, 10).Gap(6).Radius(13).Background(fg.Alpha(0)).Border(1, border.Alpha(0)).TextColor(muted)
-	switch {
-	case on:
-		e.TextColor(fg)
-	case e.Hovered():
-		e.Background(fg.Alpha(.05)).TextColor(fg)
+// agentFilterControl narrows the board to a group, or shows all, each
+// with how many agents it holds: the same segments as every other choice
+// of a view, as the usage page's period.
+func (a *App) agentFilterControl(c *ui.Context, all int, counts [3]int) {
+	labels := []string{T("All")}
+	for _, name := range groupNames {
+		labels = append(labels, T(name))
 	}
-	e.Transition(fade).Children(func() {
-		if on {
-			ui.Box(c.Key("filter-mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(13).
-				Background(bgRaised).Border(1, edge).IgnoreInput(true).ZIndex(-1).
-				Transition(ui.ElementTransition{Animation: &slide, Match: filterMark{}})
+	segments(c.Key("agent-filter"), &a.agentFilter, len(labels), func(i int, on bool) {
+		n := all
+		if i > 0 {
+			n = counts[i-1]
+			ui.Box(c).Size(6, 6).Radius(3).Background(groupColor(i - 1))
 		}
-		if g >= 0 {
-			ui.Box(c).Size(6, 6).Radius(3).Background(col)
-		}
-		ui.Text(c, label).FontSize(12).SingleLine()
+		ui.Text(c, labels[i]).FontSize(textBody).SingleLine()
 		if n > 0 || on {
-			ui.Textf(c, "%d", n).FontSize(11).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
+			segmentCount(c, n, on)
 		}
-	}).OnClick(func() { a.agentFilter = g + 1 })
+	}, labels...).Label(T("Show agents"))
 }
 
 // agentCardView is an agent's card: its mark, its conversation and
@@ -281,7 +272,7 @@ func (a *App) filterPill(c *ui.Context, g int, label string, n int, col ui.Color
 // forward.
 func (a *App) agentCardView(c *ui.Context, card agentCard) {
 	waits := card.Status.waits()
-	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).MinHeight(100).Padding(14, 14, 12, 14).Gap(10).Radius(10).
+	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).MinHeight(100).Padding(14, 14, 12, 14).Gap(10).Radius(radiusSurface).
 		Background(bgSide).Border(1, edge).Column().AlignItems(ui.Stretch)
 	switch {
 	case waits && e.Hovered():
@@ -296,9 +287,9 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 	e.Children(func() {
 		ui.Row(c).Gap(10).Children(func() {
 			agentIcon(c, card.Agent, 30)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, card.Name).FontSize(13).FontWeight(600).SingleLine().Tooltip(card.Name)
-				ui.Text(c, card.Agent).FontSize(11).TextColor(faint).SingleLine()
+			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				ui.Text(c, card.Name).FontSize(textLabel).FontWeight(600).SingleLine().Tooltip(card.Name)
+				ui.Text(c, card.Agent).FontSize(textSmall).TextColor(faint).SingleLine()
 			})
 			statusDot(c, card.Status, 8)
 		})
@@ -317,8 +308,8 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 			if card.Project != "" {
 				line = card.Project + " · " + line
 			}
-			ui.Text(c, line).FontSize(12).TextColor(col).SingleLine().Grow(1).MinWidth(0).Tooltip(line)
-			ui.Text(c, humanTime(card.Since)).FontSize(10).TextColor(faint).SingleLine().Shrink(0)
+			ui.Text(c, line).FontSize(textBody).TextColor(col).SingleLine().Grow(1).MinWidth(0).Tooltip(line)
+			ui.Text(c, humanTime(card.Since)).FontSize(textMicro).TextColor(faint).SingleLine().Shrink(0)
 		})
 	})
 	e.OnClick(func() { a.reveal(card.ID) })

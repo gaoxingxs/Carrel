@@ -390,24 +390,24 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 	header.Children(func() {
 		if popup {
 			fileGlyph(c, d.Path, 14)
-			ui.Text(c, p.Title).FontSize(12).FontWeight(600).SingleLine().Shrink(0)
+			ui.Text(c, p.Title).FontSize(textBody).FontWeight(600).SingleLine().Shrink(0)
 		}
 		shown := a.shortPath(d.Path)
 		if d.revPath != "" {
 			shown = d.revPath
 		}
-		ui.Text(c, shown).Font(a.monoFont()).FontSize(11).TextColor(faint).SingleLine().Shrink(1).MinWidth(0).Tooltip(d.Path)
+		ui.Text(c, shown).Font(a.monoFont()).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(1).MinWidth(0).Tooltip(d.Path)
 		if d.dirty() {
 			ui.Box(c).Size(7, 7).Radius(4).Background(muted).Shrink(0).Tooltip(T("Unsaved"))
 		}
 		if d.stale {
-			ui.Text(c, T("Changed on disk")).FontSize(11).TextColor(yellow).Shrink(0)
+			ui.Text(c, T("Changed on disk")).FontSize(textSmall).TextColor(yellow).Shrink(0)
 		}
 		ui.Box(c).Grow(1)
 		if p.Changes != nil {
 			if added, deleted := p.Changes.Stats(); added+deleted > 0 {
-				ui.Textf(c, "+%d", added).FontSize(11).TextColor(green).Font(a.monoFont())
-				ui.Textf(c, "-%d", deleted).FontSize(11).TextColor(red).Font(a.monoFont())
+				ui.Textf(c, "+%d", added).FontSize(textSmall).TextColor(green).Font(a.monoFont())
+				ui.Textf(c, "-%d", deleted).FontSize(textSmall).TextColor(red).Font(a.monoFont())
 			}
 			iconButton(c, "diff-layout", "split", T("Side by side or inline")).Size(26, 26).OnClick(func() {
 				if p.Changes.Layout == editor.DiffSplit {
@@ -429,11 +429,11 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 			})
 		}
 		if d.rev != "" {
-			ui.Text(c, d.rev).Font(a.monoFont()).FontSize(11).TextColor(accent).Tooltip(T("The commit's version, read-only"))
+			ui.Text(c, d.rev).Font(a.monoFont()).FontSize(textSmall).TextColor(accentInk).Tooltip(T("The commit's version, read-only"))
 		} else if d.state.ReadOnly {
-			ui.Text(c, T("Deleted")).FontSize(11).TextColor(faint)
+			ui.Text(c, T("Deleted")).FontSize(textSmall).TextColor(faint)
 		} else if d.dirty() && (!a.state.AutoSave || d.stale) {
-			button(c, "save", T("Save")).Height(24).Tooltip(cmdShortcut("S")).OnClick(func() { a.saveDocument(d, false) })
+			button(c, "save", T("Save")).Height(heightSmall).Tooltip(cmdShortcut("S")).OnClick(func() { a.saveDocument(d, false) })
 		}
 		if popup {
 			iconButton(c, "popup-close", "close", Tf("Close %s", p.Title)).Size(26, 26).OnClick(a.closePopup)

@@ -33,7 +33,7 @@ func (a *App) tabs(c *ui.Context) {
 		tab := tabLook(c, t.ID, front, t.ID == beside)
 		tab.Children(func() {
 			tabMarks(c, front, t.ID == beside)
-			e := ui.ButtonBase(c.Key("select")).Label(Tf("Terminal tab %s", name)).Height(28).Gap(7).TextColor(muted)
+			e := ui.ButtonBase(c.Key("select")).Label(Tf("Terminal tab %s", name)).Height(28).Gap(8).TextColor(muted)
 			if front {
 				e.TextColor(fg)
 			} else if t.ID == beside || tab.Hovered() {
@@ -60,7 +60,7 @@ func (a *App) tabs(c *ui.Context) {
 				} else {
 					icon(c, "terminal").Size(14, 14)
 				}
-				ui.Text(c, name).FontSize(12).SingleLine().MaxWidth(170)
+				ui.Text(c, name).FontSize(textBody).SingleLine().MaxWidth(170)
 			}).OnClick(func() { a.selectTab(t.ID) })
 			// The close button takes the place of the status dot under the pointer.
 			ui.Box(c.Key("end")).Size(20, 20).Center().Shrink(0).Children(func() {
@@ -86,7 +86,7 @@ func (a *App) tabs(c *ui.Context) {
 		tab := tabLook(c, p, front, false)
 		tab.Children(func() {
 			tabMarks(c, front, false)
-			e := ui.ButtonBase(c.Key("select")).Label(Tf("File tab %s", p.Title)).Height(28).Gap(7).TextColor(muted)
+			e := ui.ButtonBase(c.Key("select")).Label(Tf("File tab %s", p.Title)).Height(28).Gap(8).TextColor(muted)
 			if front {
 				e.TextColor(fg)
 			} else if tab.Hovered() {
@@ -94,7 +94,7 @@ func (a *App) tabs(c *ui.Context) {
 			}
 			e.Transition(fade).Children(func() {
 				fileGlyph(c, p.Doc.Path, 14)
-				ui.Text(c, p.Title).FontSize(12).SingleLine().MaxWidth(200)
+				ui.Text(c, p.Title).FontSize(textBody).SingleLine().MaxWidth(200)
 			}).Tooltip(p.Doc.Path).OnClick(func() { a.hideUsage(); a.tasks.Open = false; a.preview = p })
 			ui.Box(c.Key("end")).Size(20, 20).Center().Shrink(0).Children(func() {
 				if front || tab.Hovered() || !p.Doc.dirty() {
@@ -109,9 +109,9 @@ func (a *App) tabs(c *ui.Context) {
 
 // tabLook is a tab's row, which grows in and collapses out.
 func tabLook(c *ui.Context, key any, front, beside bool) ui.Element {
-	tab := ui.Row(c.Key(key)).Height(28).Padding(0, 4, 0, 10).Gap(4).Radius(7).Background(fg.Alpha(0))
+	tab := ui.Row(c.Key(key)).Height(28).Padding(0, 4, 0, 10).Gap(4).Radius(radiusControl).Background(fg.Alpha(0))
 	if !front && tab.Hovered() {
-		tab.Background(fg.Alpha(.05))
+		tab.Background(fillHover)
 	}
 	return tab.Transition(tabMotion)
 }
@@ -120,7 +120,7 @@ func tabLook(c *ui.Context, key any, front, beside bool) ui.Element {
 // the one beside it is underlined.
 func tabMarks(c *ui.Context, front, beside bool) {
 	if front {
-		ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(7).Background(bgCenter).Border(1, edge).
+		ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(radiusControl).Background(bgCenter).Border(1, edge).
 			IgnoreInput(true).ZIndex(-1).Transition(ui.ElementTransition{Animation: &slide, Match: tabMark{}})
 	} else if beside {
 		ui.Box(c.Key("beside-mark")).Absolute().Left(10).Right(10).Bottom(1).Height(2).Radius(1).Background(faint).IgnoreInput(true)

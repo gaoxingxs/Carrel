@@ -207,7 +207,7 @@ const settingLabel = 112
 
 func settingRow(c *ui.Context, label string, fn func()) {
 	ui.Row(c).Height(40).Gap(12).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-		ui.Text(c, label).Width(settingLabel).FontSize(12).TextColor(muted)
+		ui.Text(c, label).Width(settingLabel).FontSize(textBody).TextColor(muted)
 		fn()
 	})
 }
@@ -221,13 +221,13 @@ func (a *App) settingsDialog(c *ui.Context) {
 			a.settingRows(c, f)
 		})
 		ui.Row(c).Justify(ui.End).Margin(6, 0, 0, 0).Shrink(0).Children(func() {
-			ui.PrimaryButton(c.Key("settings-done"), T("Done")).Height(32).OnClick(func() { a.settingsOpen = false })
+			primaryButton(c, "settings-done", T("Done")).OnClick(func() { a.settingsOpen = false })
 		})
 	})
 }
 
 func (a *App) settingRows(c *ui.Context, f *settingsForm) {
-	ui.Column(c).Gap(14).Children(func() {
+	ui.Column(c).Gap(12).Children(func() {
 		settingRow(c, T("Language"), func() {
 			names := make([]string, len(i18n.Languages))
 			for i, l := range i18n.Languages {
@@ -256,7 +256,7 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm) {
 				}
 				a.applyFont(a.state.FontSize)
 			})
-			ui.Text(c, "%").FontSize(12).TextColor(muted)
+			ui.Text(c, "%").FontSize(textBody).TextColor(muted)
 		})
 		settingRow(c, T("Open files"), func() {
 			segmented(c.Key("file-open"), &f.fileOpen, T("In tabs"), T("Over the window")).Label(T("Open files")).OnChange(func() {
@@ -265,11 +265,11 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm) {
 			})
 		})
 		settingRow(c, T("Editor"), func() {
-			ui.Checkbox(c.Key("auto-save"), &f.autoSave, T("Auto save")).FontSize(12).OnChange(func() {
+			ui.Checkbox(c.Key("auto-save"), &f.autoSave, T("Auto save")).FontSize(textBody).OnChange(func() {
 				a.state.AutoSave = f.autoSave
 				a.save()
 			})
-			ui.Checkbox(c.Key("word-wrap"), &f.wordWrap, T("Word wrap")).FontSize(12).OnChange(func() {
+			ui.Checkbox(c.Key("word-wrap"), &f.wordWrap, T("Word wrap")).FontSize(textBody).OnChange(func() {
 				a.state.WordWrap = f.wordWrap
 				a.save()
 			})
@@ -280,7 +280,7 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm) {
 			for i, s := range f.shells {
 				names[i] = s.Name
 			}
-			ui.Select(c.Key("shell"), &f.shell, names).Label("Shell").Width(240).OnChange(func() {
+			dropdown(c, "shell", &f.shell, names).Label("Shell").Width(240).OnChange(func() {
 				if i := slices.IndexFunc(f.shells, func(s shellChoice) bool { return s.Name == f.shell }); i >= 0 {
 					a.state.Shell = f.shells[i].Argv
 					a.save()
@@ -320,7 +320,7 @@ func (a *App) setLanguage(code string) {
 // is the agent's program alone, which the field shows.
 func (a *App) agentCommandSettings(c *ui.Context, f *settingsForm) {
 	ui.Column(c.Key("agent-commands")).Gap(2).BorderWidth(0, 0, 1, 0).BorderColor(border).Padding(0, 0, 10, 0).Children(func() {
-		ui.Text(c, T("Agent commands")).FontSize(12).TextColor(muted).Margin(0, 0, 6, 0)
+		ui.Text(c, T("Agent commands")).FontSize(textBody).TextColor(muted).Margin(0, 0, 6, 0)
 		for _, name := range defaultAgents {
 			line := f.commands[name]
 			if line == nil {
@@ -328,12 +328,12 @@ func (a *App) agentCommandSettings(c *ui.Context, f *settingsForm) {
 			}
 			d, _ := findAgentDef(name)
 			ui.Row(c.Key("agent-command-" + name)).Height(36).Gap(12).Children(func() {
-				ui.Text(c, name).Width(settingLabel).FontSize(12).TextColor(muted).SingleLine().Shrink(0)
-				ui.TextInput(c.Key("command"), line).Label(Tf("%s command", name)).Placeholder(d.Program).Font(a.monoFont()).FontSize(12).Height(30).Grow(1).OnChange(func() {
+				ui.Text(c, name).Width(settingLabel).FontSize(textBody).TextColor(muted).SingleLine().Shrink(0)
+				ui.TextInput(c.Key("command"), line).Label(Tf("%s command", name)).Placeholder(d.Program).Font(a.monoFont()).FontSize(textBody).Height(heightControl).Grow(1).OnChange(func() {
 					a.setAgentCommand(name, *line)
 				})
 				if found, known := a.agentsFound[name]; known && !found {
-					ui.Text(c, T("Not installed")).FontSize(11).TextColor(yellow).Shrink(0)
+					ui.Text(c, T("Not installed")).FontSize(textSmall).TextColor(yellow).Shrink(0)
 				}
 			})
 		}

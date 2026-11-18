@@ -124,6 +124,7 @@ func usageDemo(a *App, n int) {
 	for j, g := range u.report.Conversations {
 		u.rows = append(u.rows, usageRow{Group: g, Title: []string{"Improve terminal reconnect", "Design local usage analytics", "Review native UI rendering", "Optimize session discovery"}[j%4], Project: "Carrel"})
 	}
+	u.projects = []usage.Group{{Key: "Carrel", Tokens: u.report.Total.Tokens.Sub(usage.Tokens{CacheRead: 4e6})}, {Key: "codeg", Tokens: usage.Tokens{CacheRead: 3e6}}, {Key: "hydro-sentry", Tokens: usage.Tokens{CacheRead: 1e6}}}
 }
 
 func TestUsageNativeScreens(t *testing.T) {

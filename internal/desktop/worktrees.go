@@ -410,10 +410,10 @@ func (a *App) worktreeDialog(c *ui.Context) {
 	modal(c, "worktree-dialog", &f.Open, 620, func() {
 		dialogTitle(c, T("Worktrees"))
 		if f.Loading {
-			ui.Text(c, T("Reading worktrees…")).FontSize(12).TextColor(muted)
+			ui.Text(c, T("Reading worktrees…")).FontSize(textBody).TextColor(muted)
 		}
 		ui.Scroll(c.Key("worktree-list")).MaxHeight(230).Children(func() {
-			ui.Column(c).Gap(3).Children(func() {
+			ui.Column(c).Gap(4).Children(func() {
 				for _, w := range f.Trees {
 					if w.Bare {
 						continue
@@ -432,10 +432,10 @@ func (a *App) worktreeDialog(c *ui.Context) {
 						}
 						b.OnClick(func() { a.chooseWorktree(f.ProjectID, w.Path); f.Open = false })
 						if w.Locked {
-							ui.Text(c, T("Locked")).FontSize(11).TextColor(muted)
+							ui.Text(c, T("Locked")).FontSize(textSmall).TextColor(muted)
 						}
 						if w.Prunable {
-							ui.Text(c, T("Missing")).FontSize(11).TextColor(yellow)
+							ui.Text(c, T("Missing")).FontSize(textSmall).TextColor(yellow)
 						}
 						if record := a.state.Worktree(f.ProjectID, w.Path); record != nil && record.Managed {
 							iconButton(c, "remove", "close", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked || w.Prunable).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
@@ -446,18 +446,18 @@ func (a *App) worktreeDialog(c *ui.Context) {
 		})
 		segmented(c.Key("worktree-mode"), &f.Mode, T("New branch"), T("Existing branch")).Disabled(f.Busy)
 		field(c, T("Branch"), func() {
-			ui.TextInput(c.Key("worktree-branch"), &f.Branch).Label(T("Worktree branch")).Height(34).Disabled(f.Busy)
+			ui.TextInput(c.Key("worktree-branch"), &f.Branch).Label(T("Worktree branch")).Height(heightControl).Disabled(f.Busy)
 		})
 		if f.Mode == 0 {
 			field(c, T("Start from"), func() {
-				ui.TextInput(c.Key("worktree-base"), &f.Base).Label(T("Start from")).Height(34).Disabled(f.Busy)
+				ui.TextInput(c.Key("worktree-base"), &f.Base).Label(T("Start from")).Height(heightControl).Disabled(f.Busy)
 			})
 		}
 		if p := a.state.Project(f.ProjectID); p != nil && len(p.Extra) > 0 {
-			ui.Text(c, T("Extra folders outside this repository stay shared.")).FontSize(11).TextColor(muted)
+			ui.Text(c, T("Extra folders outside this repository stay shared.")).FontSize(textSmall).TextColor(muted)
 		}
 		if f.Error != "" {
-			ui.Text(c, f.Error).FontSize(12).TextColor(red).Selectable()
+			ui.Text(c, f.Error).FontSize(textBody).TextColor(red).Selectable()
 		}
 		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
 			button(c, "refresh-worktrees", T("Refresh")).Disabled(f.Loading || f.Busy).OnClick(a.readWorktrees)
@@ -466,7 +466,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 			if f.Busy {
 				name = T("Working…")
 			}
-			ui.PrimaryButton(c.Key("create-worktree"), name).Height(32).Disabled(a.worktreeLaunchBlocked() || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.createWorktree)
+			primaryButton(c, "create-worktree", name).Disabled(a.worktreeLaunchBlocked() || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.createWorktree)
 		})
 	})
 	if keep {

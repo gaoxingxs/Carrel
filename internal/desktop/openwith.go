@@ -290,7 +290,7 @@ func openerMenuIcon(o opener) *mygo.MenuIcon {
 
 func (a *App) openButton(c *ui.Context, list []opener) {
 	first := list[0]
-	ui.Row(c.Key("open-in")).Height(28).Radius(6).Children(func() {
+	ui.Row(c.Key("open-in")).Height(28).Radius(radiusControl).Children(func() {
 		iconButtonWith(c, "open-first", openLabel(first), func() { a.openerIcon(c, first, 16) }).Width(26).OnClick(func() { a.openIn(first) })
 		more := iconButton(c, "open-more", "down", T("Open with")).Width(16)
 		more.PopoverMenuButton(func(m *ui.Menu) {
@@ -333,16 +333,16 @@ func (a *App) openerSetting(c *ui.Context) {
 		a.save()
 	}
 	ui.Row(c).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, T("Open with")).Width(settingLabel).FontSize(12).TextColor(muted).Margin(5, 0, 0, 0)
+		ui.Text(c, T("Open with")).Width(settingLabel).FontSize(textBody).TextColor(muted).Margin(5, 0, 0, 0)
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
 			for i, o := range rows {
 				shown := i < on
 				name := o.label()
 				ui.Row(c.Key("opener-" + o.ID)).Height(30).Gap(8).Children(func() {
 					iconButtonWith(c, "icon", Tf("Choose an icon for %s", name), func() { a.openerIcon(c, o, 15) }).Size(24, 24).Margin(0, -4, 0, -4).OnClick(func() { a.pickOpenerIcon(o.ID) })
-					ui.Text(c, name).FontSize(12).Grow(1).SingleLine()
+					ui.Text(c, name).FontSize(textBody).Grow(1).SingleLine()
 					if o.Argv == nil {
-						ui.Text(c, T("Not installed")).FontSize(11).TextColor(faint)
+						ui.Text(c, T("Not installed")).FontSize(textSmall).TextColor(faint)
 					}
 					if shown && on > 1 {
 						// The ends keep the room of the arrow they lack, so the
@@ -387,7 +387,7 @@ func (a *App) openerSetting(c *ui.Context) {
 					})
 				})
 			}
-			button(c, "add-tool", T("Add app…")).Height(26).Margin(4, 0, 0, 0).AlignSelf(ui.Start).OnClick(func() { a.editTool("") })
+			button(c, "add-tool", T("Add app…")).Height(heightSmall).Margin(4, 0, 0, 0).AlignSelf(ui.Start).OnClick(func() { a.editTool("") })
 		})
 	})
 }
@@ -491,24 +491,24 @@ func (a *App) toolDialog(c *ui.Context) {
 		}
 		dialogTitle(c, title)
 		field(c, T("Name"), func() {
-			ui.TextInput(c.Key("tool-name"), &f.Name).Label(T("Name")).Height(34).AutoFocus()
+			ui.TextInput(c.Key("tool-name"), &f.Name).Label(T("Name")).Height(heightControl).AutoFocus()
 		})
 		field(c, T("Program"), func() {
 			ui.Row(c).Gap(8).Children(func() {
-				ui.TextInput(c.Key("tool-command"), &f.Command).Label(T("Program")).Placeholder("winc").Height(34).Grow(1)
+				ui.TextInput(c.Key("tool-command"), &f.Command).Label(T("Program")).Placeholder("winc").Height(heightControl).Grow(1)
 				button(c, "choose-program", T("Choose…")).OnClick(a.pickToolProgram)
 			})
 		})
 		field(c, T("Arguments"), func() {
-			ui.TextInput(c.Key("tool-args"), &f.Args).Label(T("Arguments")).Height(34).Font(a.monoFont()).FontSize(12)
+			ui.TextInput(c.Key("tool-args"), &f.Args).Label(T("Arguments")).Height(heightControl).Font(a.monoFont()).FontSize(textBody)
 		})
-		ui.Checkbox(c.Key("tool-one"), &f.One, T("Main folder only")).FontSize(12)
+		ui.Checkbox(c.Key("tool-one"), &f.One, T("Main folder only")).FontSize(textBody)
 		if f.Error != "" {
-			ui.Text(c, f.Error).TextColor(red).FontSize(12)
+			ui.Text(c, f.Error).TextColor(red).FontSize(textBody)
 		}
 		ui.Row(c).Gap(10).Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
 			button(c, "tool-cancel", T("Cancel")).OnClick(func() { f.Open = false })
-			ui.PrimaryButton(c.Key("tool-save"), T("Save")).Height(32).OnClick(a.saveTool)
+			primaryButton(c, "tool-save", T("Save")).OnClick(a.saveTool)
 		})
 	})
 }
