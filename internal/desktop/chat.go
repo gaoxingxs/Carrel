@@ -41,6 +41,10 @@ type chatView struct {
 	list, anchors                ui.ListState
 	md                           markdown.Options
 	draft, err, inputErr         string
+	status                       agents.ChatStatus
+	attachments                  []string
+	pasting                      int
+	inputPending                 bool
 	loading, sending, active     bool
 	outline                      bool
 	query, filteredQuery         string
@@ -92,15 +96,18 @@ func (a *App) chatFor(id string) *chatView {
 	if v != nil && v.agent == s.Agent && v.path == s.SourcePath && v.session == s.ID {
 		return v
 	}
-	draft, terminal := "", s.SourcePath == ""
-	if v != nil {
-		if v.cancel != nil {
-			v.cancel()
-		}
-		draft, terminal = v.draft, v.terminal
-	}
-	v = &chatView{agent: s.Agent, path: s.SourcePath, cwd: s.Cwd, session: s.ID, draft: draft, terminal: terminal, loading: s.SourcePath != "", filteredCount: -1,
+	prev := v
+	v = &chatView{agent: s.Agent, path: s.SourcePath, cwd: s.Cwd, session: s.ID, terminal: s.SourcePath == "", loading: s.SourcePath != "", filteredCount: -1,
 		ids: map[string]int{}, results: map[string]agents.ChatRef{}, calls: map[string]bool{}, open: map[string]bool{}, bodies: map[string]chatBody{}, pending: map[string]bool{}, reads: make(chan chatRead, 64), activity: make(chan bool, 1)}
+	if prev != nil {
+		if prev.cancel != nil {
+			prev.cancel()
+		}
+		// A transcript can attach or change mid-send (first message, /clear).
+		// Input state continues here; workers resolve the current view by id.
+		v.draft, v.terminal, v.attachments = prev.draft, prev.terminal, prev.attachments
+		v.inputErr, v.pasting, v.sending, v.inputPending, v.paste = prev.inputErr, prev.pasting, prev.sending, prev.inputPending, prev.paste
+	}
 	if v.cwd == "" {
 		if p := a.state.Project(s.ProjectID); p != nil {
 			v.cwd = p.Root
@@ -156,7 +163,7 @@ func (a *App) syncChatViews() {
 		if active {
 			a.syncChatQuestion(id, v)
 		}
-		if !shown && a.live[id] == nil || !shown && v.draft == "" && len(a.chats) > 4 && time.Since(v.lastUsed) > time.Minute {
+		if !shown && !v.sending && v.pasting == 0 && len(v.attachments) == 0 && (a.live[id] == nil || v.draft == "" && len(a.chats) > 4 && time.Since(v.lastUsed) > time.Minute) {
 			if v.cancel != nil {
 				v.cancel()
 			}
@@ -172,6 +179,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 	tick.Stop()
 	active, generation, lastError := false, uint64(0), ""
 	first := true
+	var lastStatus agents.ChatStatus
 	// One batch in flight bounds memory and main-thread work while opening
 	// large histories. A hidden window cannot accumulate unbounded closures.
 	deliver := func(fn func()) bool {
@@ -231,7 +239,8 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 			if reset {
 				generation++
 			}
-			if len(refs) > 0 || reset || msg != lastError || first {
+			status := reader.Status
+			if len(refs) > 0 || reset || msg != lastError || first || status != lastStatus {
 				g := generation
 				if !deliver(func() {
 					v.err = msg
@@ -239,12 +248,14 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 						v.reset(g)
 					}
 					v.append(refs)
+					v.status = status
 					v.loading = false
 				}) {
 					return false
 				}
 			}
 			lastError = msg
+			lastStatus = status
 			first = false
 			if !more {
 				return true
@@ -385,13 +396,24 @@ func (v *chatView) body(r agents.ChatRef) (string, bool) {
 
 func (a *App) canChatSend(id string, v *chatView) bool {
 	l := a.live[id]
-	return v.active && !v.terminal && a.chatProcessAvailable(id, v) && l.Status.State != "blocked" && l.Status.State != stateAttention && v.question == nil && !v.sending
+	return v.active && !v.terminal && a.chatProcessAvailable(id, v) && l.Status.State != "blocked" && l.Status.State != stateAttention && v.question == nil && !v.sending && v.pasting == 0 && !v.inputPending
 }
 
 // Recheck the detected process off the UI thread immediately before input.
 // Sending is serialized and never resumes or launches an agent implicitly.
 func (a *App) sendChat(id string, v *chatView, text string) bool {
 	text = strings.TrimRight(text, " \t\r\n")
+	draft := text
+	attachments := slices.Clone(v.attachments)
+	for _, path := range attachments {
+		if text != "" {
+			text += "\n"
+		}
+		// Use explicit file references, including image-only submissions.
+		// A bare image path can be rewritten into a native image placeholder
+		// by Codex, which no longer has the same text in its durable receipt.
+		text += "Attached file: " + quoteArg(path)
+	}
 	if text == "" || !a.canChatSend(id, v) {
 		return false
 	}
@@ -403,7 +425,7 @@ func (a *App) sendChat(id string, v *chatView, text string) bool {
 		v.inputErr = T("The message contains terminal control characters")
 		return false
 	}
-	return a.startChatPaste(id, v, text)
+	return a.startChatPaste(id, v, text, draft, attachments)
 }
 
 func (a *App) chatProcessAvailable(id string, v *chatView) bool {

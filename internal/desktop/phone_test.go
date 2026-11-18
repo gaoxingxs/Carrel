@@ -261,10 +261,11 @@ func awaitPhone(t *testing.T, tt *ui.Tester, msgs <-chan map[string]any, typ str
 
 // echoConn is a terminal's program that shows what is typed.
 type echoConn struct {
-	mu    sync.Mutex
-	typed strings.Builder
-	out   chan []byte
-	done  chan struct{}
+	onWrite func([]byte)
+	mu      sync.Mutex
+	typed   strings.Builder
+	out     chan []byte
+	done    chan struct{}
 }
 
 func (c *echoConn) Read(p []byte) (int, error) {
@@ -280,6 +281,9 @@ func (c *echoConn) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	c.typed.Write(p)
 	c.mu.Unlock()
+	if c.onWrite != nil {
+		c.onWrite(p)
+	}
 	select {
 	case c.out <- bytes.ReplaceAll(p, []byte("\r"), []byte("\r\n")):
 	case <-c.done:

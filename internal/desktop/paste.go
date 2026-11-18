@@ -52,8 +52,16 @@ func savePaste(dir string, png []byte, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, fmt.Sprintf("paste-%s-%03d.png", now.Format("20060102-150405"), now.Nanosecond()/1e6))
-	return path, os.WriteFile(path, png, 0600)
+	f, err := os.CreateTemp(dir, fmt.Sprintf("paste-%s-*.png", now.Format("20060102-150405")))
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(png)
+	closeErr := f.Close()
+	if err == nil {
+		err = closeErr
+	}
+	return f.Name(), err
 }
 
 // sweepPastes removes images pasted over a week before now.

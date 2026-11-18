@@ -26,6 +26,7 @@ type ChatRef struct {
 // ChatIndex is owned by one reader goroutine, never by the UI thread.
 type ChatIndex struct {
 	Agent, Path string
+	Status      ChatStatus
 	Offset      int64
 	info        os.FileInfo
 	boundary    [32]byte
@@ -61,6 +62,7 @@ func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool,
 	}
 	if reset {
 		s.Offset, s.headLen = 0, 0
+		s.Status = ChatStatus{}
 	}
 	s.info = info
 	if _, err = f.Seek(s.Offset, io.SeekStart); err != nil {
@@ -104,7 +106,7 @@ func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool,
 		if oversized {
 			refs = append(refs, ChatRef{ID: fmt.Sprintf("large:%d", s.Offset), Kind: "large", Offset: s.Offset, Length: n})
 		} else {
-			for i, m := range ChatLine(s.Agent, bytes.TrimSpace(line)) {
+			for i, m := range chatLine(s.Agent, bytes.TrimSpace(line), &s.Status) {
 				id := m.ID
 				if id == "" {
 					id = fmt.Sprintf("%d:%d", s.Offset, i)

@@ -49,16 +49,38 @@ func chatBlocks(raw json.RawMessage) []chatBlock {
 // ChatLine decodes a durable record, not terminal output. Unknown metadata
 // stays out of the conversation; unsupported providers keep their terminal.
 func ChatLine(agent string, line []byte) []ChatMessage {
+	return chatLine(agent, line, nil)
+}
+
+// chatLine also updates status from the same decode when status is non-nil.
+// Subagent, meta and skipped records do not describe the main session.
+func chatLine(agent string, line []byte, status *ChatStatus) []ChatMessage {
 	var r struct {
 		Type, ID, UUID, ParentID, ParentUUID, Role, Name    string
 		CallID                                              string `json:"call_id"`
 		Timestamp                                           json.RawMessage
 		IsSidechain, IsMeta                                 bool
 		Message, Payload, Content, Arguments, Input, Output json.RawMessage
-		ProviderData                                        struct{ SkipRun bool }
+		ModelID, Provider, ThinkingLevel                    json.RawMessage
+		ProviderData                                        struct {
+			SkipRun         bool
+			Model, RawUsage json.RawMessage
+		}
 	}
 	if json.Unmarshal(line, &r) != nil || r.IsSidechain || r.IsMeta || r.ProviderData.SkipRun {
 		return nil
+	}
+	if status != nil {
+		switch agent {
+		case "Pi":
+			status.piChange(r.Type, r.ModelID, r.Provider, r.ThinkingLevel)
+		case "Codex":
+			if r.Type != "response_item" {
+				status.codex(r.Type, r.Payload)
+			}
+		case "CodeBuddy Code":
+			status.codeBuddy(r.ProviderData.Model, r.ProviderData.RawUsage, r.Message)
+		}
 	}
 	id := r.UUID
 	if id == "" {
@@ -81,6 +103,7 @@ func ChatLine(agent string, line []byte) []ChatMessage {
 		var m struct {
 			Role, ToolCallID, ToolName string
 			Content                    json.RawMessage
+			Model, Provider, Usage     json.RawMessage
 			IsError                    bool
 		}
 		if json.Unmarshal(r.Message, &m) != nil {
@@ -89,6 +112,9 @@ func ChatLine(agent string, line []byte) []ChatMessage {
 		role := m.Role
 		if role == "" {
 			role = r.Type
+		}
+		if status != nil && role == "assistant" {
+			status.assistant(agent, m.Model, m.Provider, m.Usage)
 		}
 		if role == "toolResult" {
 			base.Kind, base.CallID, base.Tool = "result", m.ToolCallID, m.ToolName

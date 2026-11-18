@@ -256,6 +256,8 @@ type App struct {
 	settingsOpen         bool
 	confirmOpen          bool
 	confirmText          string
+	confirmOption        string
+	confirmChecked       bool
 	confirmAction        func()
 	message              string
 	toast                bool // message is yet to show
@@ -1024,6 +1026,7 @@ func (a *App) removeProject(id string) {
 }
 func (a *App) ask(text string, fn func()) {
 	a.confirmText = text
+	a.confirmOption, a.confirmChecked = "", false
 	a.confirmAction = fn
 	a.confirmOpen = true
 }
