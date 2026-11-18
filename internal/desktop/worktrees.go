@@ -338,11 +338,13 @@ func (a *App) askRemoveWorktree(project, path string) {
 	if w.Branch != "" {
 		text = Tf("Remove this worktree folder and delete branch %s? Its conversation history stays.", w.Branch)
 	}
-	a.ask(text, func() { a.removeWorktree(copy) })
+	a.ask(text, func() { a.removeWorktree(copy, nil) })
 }
 
-// removeWorktree removes the worktree's folder, then its branch.
-func (a *App) removeWorktree(w workspace.Worktree) {
+// removeWorktree removes the worktree's folder, then its branch. Ignored
+// files are deleted with it only when deleteIgnored names exactly those
+// there: otherwise the person is shown them and asked again.
+func (a *App) removeWorktree(w workspace.Worktree, deleteIgnored []string) {
 	if a.worktreeLaunchBlocked() || a.worktreeInUse(w.Path) {
 		a.worktreeFailed(T("Stop this worktree's terminals and save its edits first"))
 		return
@@ -356,13 +358,21 @@ func (a *App) removeWorktree(w workspace.Worktree) {
 		var branchErr error
 		err := checkManagedWorktree(w)
 		if err == nil {
-			branch, err = gitrepo.RemoveWorktree(a.ctx, w.Source, w.Path, w.Common)
+			branch, err = gitrepo.RemoveWorktree(a.ctx, w.Source, w.Path, w.Common, deleteIgnored)
 		}
 		if err == nil && branch != "" {
 			note, branchErr = gitrepo.DeleteBranch(a.ctx, w.Source, branch)
 		}
 		a.post(func() {
 			a.worktrees.Busy = false
+			// Only ignored files left, as build output: name them, and
+			// remove the worktree with them if the person agrees.
+			var dirty *gitrepo.DirtyWorktreeError
+			if errors.As(err, &dirty) && len(dirty.Changed) == 0 {
+				ignored := dirty.Ignored
+				a.ask(Tf("These ignored files will be deleted with the worktree: %s. Remove it anyway?", gitrepo.PathList(ignored)), func() { a.removeWorktree(w, ignored) })
+				return
+			}
 			if err != nil {
 				a.worktreeFailed(err.Error())
 				return

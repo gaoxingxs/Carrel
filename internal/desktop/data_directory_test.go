@@ -156,7 +156,7 @@ func TestWorktreeStorageLegacyRemovalAndPathGuard(t *testing.T) {
 	if checkManagedWorktree(wrong) == nil {
 		t.Fatal("accepted outside allocation")
 	}
-	a.removeWorktree(w)
+	a.removeWorktree(w, nil)
 	waitUI(t, tt, func() bool { return !a.worktrees.Busy && !a.worktrees.Loading })
 	if a.worktrees.Error != "" {
 		t.Fatal(a.worktrees.Error)

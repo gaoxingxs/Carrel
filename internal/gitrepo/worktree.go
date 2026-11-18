@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -122,11 +123,58 @@ func AddWorktree(ctx context.Context, root, path, branch, base string, existing 
 	return commit, err
 }
 
+// DirtyWorktreeError names what keeps a worktree from being removed.
+// Changed are modified, staged, untracked or conflicted paths, which always
+// keep it; Ignored are ignored paths, which only a removal confirmed for
+// exactly them deletes.
+type DirtyWorktreeError struct{ Changed, Ignored []string }
+
+func (e *DirtyWorktreeError) Error() string {
+	if len(e.Changed) > 0 {
+		return i18n.Tf("Commit, stash or move these files before removing this worktree: %s", PathList(e.Changed))
+	}
+	return i18n.Tf("Ignored files would be deleted with this worktree: %s", PathList(e.Ignored))
+}
+
+// PathList shows the first few paths, and how many more there are.
+func PathList(paths []string) string {
+	const most = 5
+	if len(paths) <= most {
+		return strings.Join(paths, ", ")
+	}
+	return i18n.Tf("%s and %d more", strings.Join(paths[:most], ", "), len(paths)-most)
+}
+
+// worktreeDirt reads porcelain v1 -z status: "!!" entries are ignored, all
+// others changed; a rename or copy carries its source as a second entry.
+func worktreeDirt(status string) (changed, ignored []string) {
+	entries := strings.Split(status, "\x00")
+	for i := 0; i < len(entries); i++ {
+		e := entries[i]
+		if len(e) < 4 {
+			continue
+		}
+		code, name := e[:2], e[3:]
+		if code == "!!" {
+			ignored = append(ignored, name)
+			continue
+		}
+		changed = append(changed, name)
+		if code[0] == 'R' || code[0] == 'C' {
+			i++
+		}
+	}
+	slices.Sort(ignored)
+	return changed, ignored
+}
+
 // RemoveWorktree is deliberately conservative: Git rechecks cleanliness,
-// and we additionally refuse ignored files that Git would otherwise delete.
-// expectedCommon binds the operation to the repository inspected by the UI.
-// It returns the branch the worktree had checked out.
-func RemoveWorktree(ctx context.Context, root, path, expectedCommon string) (string, error) {
+// and we additionally refuse ignored files that Git would otherwise delete,
+// unless deleteIgnored names exactly the ignored paths there now: the ones
+// the person was shown. expectedCommon binds the operation to the
+// repository inspected by the UI. It returns the branch the worktree had
+// checked out.
+func RemoveWorktree(ctx context.Context, root, path, expectedCommon string, deleteIgnored []string) (string, error) {
 	_, common, err := GitDirs(ctx, root)
 	if err != nil {
 		return "", err
@@ -182,8 +230,10 @@ func RemoveWorktree(ctx context.Context, root, path, expectedCommon string) (str
 	if err != nil {
 		return "", err
 	}
-	if status != "" {
-		return "", errors.New(i18n.T("Keep or move changed, untracked and ignored files before removing this worktree"))
+	changed, ignored := worktreeDirt(status)
+	confirmed := slices.Sorted(slices.Values(deleteIgnored))
+	if len(changed) > 0 || len(ignored) > 0 && !slices.Equal(ignored, confirmed) {
+		return "", &DirtyWorktreeError{Changed: changed, Ignored: ignored}
 	}
 	if _, err = runTimed(ctx, time.Minute, root, nil, "worktree", "remove", "--", path); err != nil {
 		return "", err

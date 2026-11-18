@@ -2,8 +2,10 @@ package gitrepo
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -66,51 +68,59 @@ func TestWorktreeLifecycleAndProtection(t *testing.T) {
 			t.Fatalf("accepted %q", branch)
 		}
 	}
-	if _, err := RemoveWorktree(ctx, root, root, common); err == nil {
+	if _, err := RemoveWorktree(ctx, root, root, common, nil); err == nil {
 		t.Fatal("removed primary checkout")
 	}
-	if _, err := RemoveWorktree(ctx, root, path, "wrong repo"); err == nil {
+	if _, err := RemoveWorktree(ctx, root, path, "wrong repo", nil); err == nil {
 		t.Fatal("ignored repository identity")
 	}
 	run("worktree", "lock", path)
-	if _, err := RemoveWorktree(ctx, root, path, common); err == nil {
+	if _, err := RemoveWorktree(ctx, root, path, common, nil); err == nil {
 		t.Fatal("removed locked checkout")
 	}
 	run("worktree", "unlock", path)
 	if _, err := Run(ctx, path, "switch", "--detach"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RemoveWorktree(ctx, root, path, common); err == nil {
+	if _, err := RemoveWorktree(ctx, root, path, common, nil); err == nil {
 		t.Fatal("removed detached HEAD")
 	}
 	if _, err := Run(ctx, path, "switch", "feat/中文"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"a.txt", "untracked.txt", "cache/output"} {
+	for _, name := range []string{"a.txt", "untracked.txt"} {
 		full := filepath.Join(path, name)
-		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
-			t.Fatal(err)
-		}
 		if err := os.WriteFile(full, []byte("keep\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := RemoveWorktree(ctx, root, path, common); err == nil {
-			t.Fatalf("deleted %s", name)
+		// Changed files stop it even with the ignored ones confirmed.
+		var dirty *DirtyWorktreeError
+		if _, err := RemoveWorktree(ctx, root, path, common, []string{"cache/"}); !errors.As(err, &dirty) || !slices.Equal(dirty.Changed, []string{name}) {
+			t.Fatalf("deleted %s: %v", name, err)
 		}
 		if name == "a.txt" {
 			if _, err := Run(ctx, path, "restore", "a.txt"); err != nil {
 				t.Fatal(err)
 			}
-		} else {
-			if err := os.Remove(full); err != nil {
-				t.Fatal(err)
-			}
+		} else if err := os.Remove(full); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if err := os.Remove(filepath.Join(path, "cache")); err != nil {
+	output := filepath.Join(path, "cache", "output")
+	if err := os.MkdirAll(filepath.Dir(output), 0700); err != nil {
 		t.Fatal(err)
 	}
-	branch, err := RemoveWorktree(ctx, root, path, common)
+	if err := os.WriteFile(output, []byte("keep\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Ignored files go only with a removal confirmed for exactly them.
+	for _, confirmed := range [][]string{nil, {"other/"}, {"cache/", "other/"}} {
+		var dirty *DirtyWorktreeError
+		if _, err := RemoveWorktree(ctx, root, path, common, confirmed); !errors.As(err, &dirty) || len(dirty.Changed) > 0 || !slices.Equal(dirty.Ignored, []string{"cache/"}) {
+			t.Fatalf("ignored files with %q: %v", confirmed, err)
+		}
+	}
+	branch, err := RemoveWorktree(ctx, root, path, common, []string{"cache/"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +156,7 @@ func TestWorktreeRejectsHiddenIndexEdits(t *testing.T) {
 		if _, err := Run(ctx, path, "update-index", "--"+flag, "a.txt"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := RemoveWorktree(ctx, root, path, common); err == nil {
+		if _, err := RemoveWorktree(ctx, root, path, common, nil); err == nil {
 			t.Fatalf("removed with %s", flag)
 		}
 		if _, err := Run(ctx, path, "update-index", "--no-"+flag, "a.txt"); err != nil {
