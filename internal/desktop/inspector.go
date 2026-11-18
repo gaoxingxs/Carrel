@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
@@ -57,6 +58,9 @@ func (a *App) inspector(c *ui.Context) {
 					a.state.ChangesTree = !a.state.ChangesTree
 					a.save()
 				})
+			}
+			if a.panel == panelGraph && a.commit == nil && p != nil {
+				a.graphActions(c)
 			}
 			iconButton(c, "refresh", "refresh", T("Refresh")+" · "+shortcut("R")).Size(heightSmall, heightSmall).OnClick(a.refresh)
 		})
@@ -189,62 +193,69 @@ func (a *App) graphView(c *ui.Context) {
 	if a.graphStale && !a.loading {
 		a.loadGit()
 	}
+	// A commit opens sliding in from the right; the graph comes back from
+	// the left.
+	slideIn := func(key string, x float32, fn func()) {
+		ui.Column(c.Key(key)).Grow(1).MinHeight(0).FillWidth().
+			Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Enter: &ui.Motion{X: x}}).Children(fn)
+	}
 	if a.commit != nil {
-		a.commitPanel(c, a.commit)
+		slideIn("commit-view", 24, func() { a.commitPanel(c, a.commit) })
 		return
 	}
-	if a.loading && len(a.graph) == 0 {
+	if len(a.graph) > 0 && a.gitError == "" {
+		slideIn("graph-view", -24, func() { a.graphList(c) })
+		return
+	}
+	switch {
+	case a.loading:
 		a.emptyPanel(c, "refresh", T("Reading commits…"))
-		return
-	}
-	if a.gitError != "" {
+	case a.gitError != "":
 		title, detail := gitProblem(a.gitError)
 		a.problemPanel(c, "branch", title, detail, nil)
-		return
-	}
-	if len(a.graph) == 0 {
+	default:
 		a.emptyPanel(c, "branch", T("No commits yet"))
-		return
-	}
-	// Keep every lane at the same x across rows, including incoming lanes
-	// which disappear at a root. A wide graph can scroll horizontally.
-	lanes := 2
-	for _, row := range a.graph {
-		lanes = max(lanes, row.Width)
-	}
-	width := float32(lanes)*18 + 12
-	list := ui.List(c.Key("graph"), nil, len(a.graph), func(i int) {
-		row := a.graph[i]
-		e := ui.ButtonBase(c.Key(row.Commit.Hash)).Label(Tf("Commit %s", row.Commit.Subject)).Height(68).Padding(0, barRoom, 0, 4).Gap(6).Background(fillHover.Alpha(0))
-		if e.Hovered() {
-			e.Background(fillHover)
-		}
-		e.Transition(fade).Children(func() {
-			ui.Box(c).Width(width).Height(68).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { a.drawGraph(p, r, row, i) })
-			ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-				ui.Text(c, row.Commit.Subject).FontSize(textBody).SingleLine().Tooltip(row.Commit.Subject)
-				ui.Row(c).Gap(6).Children(func() {
-					ui.Text(c, row.Commit.Short).Font(a.monoFont()).FontSize(textMicro).TextColor(accentInk)
-					ui.Text(c, row.Commit.Author).SingleLine().Grow(1).FontSize(textMicro).TextColor(muted)
-				})
-				if row.Commit.Refs != "" {
-					ui.Row(c).Gap(4).MinWidth(0).Children(func() {
-						icon(c, "branch").Size(11, 11).TextColor(green)
-						ui.Text(c, row.Commit.Refs).FontSize(textMicro).TextColor(green).SingleLine().MinWidth(0).Shrink(1).
-							Padding(1, 5).Radius(radiusSmall).Background(green.Alpha(.1)).Tooltip(row.Commit.Refs)
-					})
-				}
-			})
-		}).Tooltip(row.Commit.Hash + "\n" + row.Commit.Time.Format("2006-01-02 15:04")).OnClick(func() { a.openCommit(row.Commit) })
-	}).Grow(1)
-	if lanes > 5 {
-		list.RowWidth(width + 220)
 	}
 }
 
-func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index int) {
+// refChip is a name pointing at a commit, tinted by kind: the branch
+// checked out in the primary, other branches green, tags yellow, remotes'
+// outlined.
+func refChip(c *ui.Context, key int, r gitrepo.Ref) {
+	col, glyph := green, "branch"
+	switch r.Kind {
+	case gitrepo.RefHead:
+		col = accentInk
+	case gitrepo.RefTag:
+		col, glyph = yellow, "tag"
+	case gitrepo.RefRemote:
+		col, glyph = muted, "cloud"
+	case gitrepo.RefOther:
+		col, glyph = muted, ""
+	}
+	chip := ui.Row(c.Key(key)).Height(18).Padding(0, 6, 0, 5).Gap(4).Radius(radiusSmall).Shrink(0).TextColor(col).Tooltip(r.Name)
+	if r.Kind == gitrepo.RefRemote || r.Kind == gitrepo.RefOther {
+		chip.Border(1, edge)
+	} else {
+		chip.Background(col.Alpha(.12))
+	}
+	chip.Children(func() {
+		if glyph != "" {
+			icon(c, glyph).Size(10, 10)
+		}
+		t := ui.Text(c, r.Name).FontSize(textMicro).SingleLine()
+		if r.Kind == gitrepo.RefHead {
+			t.FontWeight(600)
+		}
+	})
+}
+
+func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index int, swell float32) {
 	x := func(l int) float32 { return r.X + 9 + float32(l)*18 }
-	mid := r.Y + r.H/2
+	// The node sits level with the subject and hash, whether or not a
+	// line of names follows them.
+	mid := r.Y + min(r.H/2, 25)
+	span := r.Y + r.H - mid
 	if index > 0 {
 		for _, e := range a.graph[index-1].Edges {
 			col := graphColor(e.Color)
@@ -258,17 +269,27 @@ func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index in
 		if e.From == e.To {
 			path.LineTo(x(e.To), r.Y+r.H)
 		} else {
-			path.CubeTo(x(e.From), mid+r.H*.3, x(e.To), mid+r.H*.2, x(e.To), r.Y+r.H)
+			path.CubeTo(x(e.From), mid+span*.6, x(e.To), mid+span*.4, x(e.To), r.Y+r.H)
 		}
 		p.StrokePath(path, 2, col)
 	}
-	radius := float32(4.5)
-	if len(row.Commit.Parents) > 1 {
-		radius = 6
+	// A commit is a dot, a merge a ring; each sits in a gap of the ground
+	// that parts it from its lines.
+	col := graphColor(row.Color)
+	cx := x(row.Lane)
+	radius := float32(4) + swell*1.5
+	merge := len(row.Commit.Parents) > 1
+	if merge {
+		radius += 1.5
 	}
-	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, radius+1.5), bgSide)
-	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, radius), graphColor(row.Color))
-	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, radius-2.5), bgSide)
+	if swell > 0 {
+		p.FillPath((&ui.Path{}).Circle(cx, mid, radius+4*swell), col.Alpha(.18*swell))
+	}
+	p.FillPath((&ui.Path{}).Circle(cx, mid, radius+2), bgSide)
+	p.FillPath((&ui.Path{}).Circle(cx, mid, radius), col)
+	if merge {
+		p.FillPath((&ui.Path{}).Circle(cx, mid, radius-2.2), bgSide)
+	}
 }
 
 // indexButtons stage a change, or take it out of the index.
@@ -301,6 +322,7 @@ func (a *App) repoSelect(c *ui.Context, p workspace.Project) {
 			a.reviewRequest++
 			a.review = sessionChanges{}
 			a.git, a.graph, a.commit, a.gitError = gitrepo.Status{}, nil, nil, ""
+			a.graphUI.scope, a.graphUI.query = "", ""
 			a.loadGit()
 		}
 	})

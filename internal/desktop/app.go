@@ -220,10 +220,13 @@ type App struct {
 	graph       []gitrepo.GraphRow
 	// gitRoots are the repositories the Git panels can show; gitChoice the
 	// one chosen, as the list names it.
-	gitRoots       []string
-	gitChoice      string
-	gitError       string
-	graphStale     bool // the history was not read with the last status
+	gitRoots   []string
+	gitChoice  string
+	gitError   string
+	graphStale bool // the history was not read with the last status
+	// graphUI is the history panel's own state: the branch shown, its
+	// search, a sync running, a hash copied.
+	graphUI        graphUI
 	loading        bool
 	request        uint64
 	gitRequest     uint64
@@ -763,6 +766,7 @@ func (a *App) loadGit() {
 	// repository: it is read only while the graph shows, and otherwise
 	// marked stale, as the watcher refreshes every 2 s under an agent.
 	withGraph := a.graphShown()
+	scope := a.graphUI.scope
 	go func() {
 		// A folder in no repository shows those right under it.
 		var repos []string
@@ -776,12 +780,18 @@ func (a *App) loadGit() {
 		status, err := gitrepo.ReadStatus(ctx, root)
 		top := ""
 		var graph []gitrepo.GraphRow
+		var local, remote []string
 		if err == nil {
 			// Known before a change opens, which then starts one Git, not two.
 			top, _ = gitrepo.Toplevel(ctx, root)
 		}
 		if err == nil && withGraph {
-			history, herr := gitrepo.History(ctx, root)
+			// The branches the graph can show, for its picker.
+			local, remote, _ = gitrepo.Branches(ctx, root)
+			if scope != "" && !slices.Contains(append(fullRefs("refs/heads/", local), fullRefs("refs/remotes/", remote)...), scope) {
+				scope = "" // the branch shown is gone: show them all
+			}
+			history, herr := gitrepo.HistoryOf(ctx, root, scope)
 			if herr == nil {
 				graph = gitrepo.Layout(history)
 			} else if !strings.Contains(status.Branch, "No commits yet") && !strings.Contains(status.Branch, "Initial commit") {
@@ -802,6 +812,9 @@ func (a *App) loadGit() {
 			a.graphStale = !withGraph
 			if withGraph {
 				a.graph = graph
+				a.graphUI.local, a.graphUI.remote = local, remote
+				// A branch chosen since asks again, so this is still current.
+				a.graphUI.scope = scope
 			}
 			if err != nil {
 				a.gitError = err.Error()

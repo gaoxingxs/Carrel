@@ -19,8 +19,10 @@ type worktreeForm struct {
 	Open, Loading, Busy                          bool
 	ProjectID, Root, Common, Branch, Base, Error string
 	Mode                                         int
-	Trees                                        []gitrepo.Worktree
-	Request                                      uint64
+	// Local and Remote are the repository's branches, newest first.
+	Local, Remote []string
+	Trees         []gitrepo.Worktree
+	Request       uint64
 }
 
 type checkoutKey struct{ project, cwd string }
@@ -80,6 +82,8 @@ func (a *App) readWorktrees() {
 		if err == nil {
 			err = dirErr
 		}
+		// The branches only fill the pickers: without them, names are typed.
+		local, remote, _ := gitrepo.Branches(a.ctx, root)
 		a.post(func() {
 			if req != a.worktrees.Request || project != a.worktrees.ProjectID {
 				return
@@ -90,6 +94,7 @@ func (a *App) readWorktrees() {
 				return
 			}
 			a.worktrees.Trees, a.worktrees.Common = trees, common
+			a.worktrees.Local, a.worktrees.Remote = local, remote
 			a.rememberWorktrees(project, root, common, trees)
 		})
 	}()
@@ -430,55 +435,71 @@ func (a *App) removeWorktree(w workspace.Worktree, deleteIgnored []string) {
 	}()
 }
 
+// worktreeDialog lists the project's checkouts, the one open marked, then
+// makes another: on a new branch from where it starts, or on a branch no
+// checkout has yet.
 func (a *App) worktreeDialog(c *ui.Context) {
 	f := &a.worktrees
 	// Keep mutations modal even if Escape or a backdrop click requests close;
 	// one started from the sidebar opens nothing.
 	keep := f.Busy && f.Open
-	modal(c, "worktree-dialog", &f.Open, 620, func() {
-		dialogTitle(c, T("Worktrees"))
-		if f.Loading {
-			ui.Text(c, T("Reading worktrees…")).FontSize(textBody).TextColor(muted)
-		}
-		ui.Scroll(c.Key("worktree-list")).MaxHeight(230).Children(func() {
-			ui.Column(c).Gap(4).Children(func() {
-				for _, w := range f.Trees {
-					// Git still registers a worktree whose folder is gone
-					// until it is pruned; it is not one to show.
-					if w.Bare || w.Prunable {
-						continue
-					}
-					name := w.Branch
-					if name == "" {
-						name = T("Detached HEAD")
-					}
-					if workspace.SamePath(w.Path, f.Root) {
-						name = T("Main checkout") + " · " + name
-					}
-					ui.Row(c.Key(w.Path)).Gap(8).Children(func() {
-						b := button(c, "select", name).Grow(1).Tooltip(w.Path).Disabled(f.Busy)
-						if p := a.currentProject(); p != nil && workspace.SamePath(p.Root, w.Path) {
-							b.Border(1, accent)
-						}
-						b.OnClick(func() { a.chooseWorktree(f.ProjectID, w.Path); f.Open = false })
-						if w.Locked {
-							ui.Text(c, T("Locked")).FontSize(textSmall).TextColor(muted)
-						}
-						if record := a.state.Worktree(f.ProjectID, w.Path); record != nil && record.Managed {
-							iconButton(c, "remove", "close", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
-						}
-					})
+	modal(c, "worktree-dialog", &f.Open, 560, func() {
+		ui.Row(c.Key("worktree-head")).Gap(8).Children(func() {
+			dialogTitle(c, T("Worktrees"))
+			ui.Box(c).Grow(1)
+			if f.Loading {
+				ui.Spinner(c).Size(14, 14).Margin(0, 7, 4, 0)
+			} else {
+				iconButton(c, "refresh-worktrees", "refresh", T("Refresh")).Disabled(f.Busy).Margin(0, 0, 4, 0).OnClick(a.readWorktrees)
+			}
+		})
+		a.worktreeList(c)
+		ui.Text(c, T("New worktree")).FontSize(textBody).FontWeight(600).Margin(10, 0, 0, 0)
+		segmented(c.Key("worktree-mode"), &f.Mode, T("New branch"), T("Existing branch")).Label(T("Branch")).AlignSelf(ui.Start).Disabled(f.Busy).OnChange(func() {
+			free := f.freeBranches()
+			switch {
+			case f.Mode == 1 && !slices.Contains(free, f.Branch):
+				f.Branch = ""
+				if len(free) > 0 {
+					f.Branch = free[0]
 				}
-			})
+			case f.Mode == 0 && slices.Contains(f.Local, f.Branch):
+				f.Branch = ""
+			}
 		})
-		segmented(c.Key("worktree-mode"), &f.Mode, T("New branch"), T("Existing branch")).Disabled(f.Busy)
-		field(c, T("Branch"), func() {
-			ui.TextInput(c.Key("worktree-branch"), &f.Branch).Label(T("Worktree branch")).Height(heightControl).Disabled(f.Busy)
-		})
-		if f.Mode == 0 {
-			field(c, T("Start from"), func() {
-				ui.TextInput(c.Key("worktree-base"), &f.Base).Label(T("Start from")).Height(heightControl).Disabled(f.Busy)
+		taken := ""
+		ui.Row(c.Key("worktree-fields")).Gap(12).AlignItems(ui.Start).Children(func() {
+			if f.Mode == 1 {
+				free := f.freeBranches()
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+					field(c, T("Branch"), func() {
+						if len(free) == 0 {
+							ui.Row(c).Height(heightControl).Children(func() {
+								ui.Text(c, T("Every branch is checked out already")).FontSize(textBody).TextColor(faint)
+							})
+							return
+						}
+						dropdown(c, "worktree-existing", &f.Branch, free).Label(T("Worktree branch")).Disabled(f.Busy)
+					})
+				})
+				return
+			}
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				field(c, T("Branch"), func() {
+					ui.TextInput(c.Key("worktree-branch"), &f.Branch).Label(T("Worktree branch")).Placeholder("feat/…").Height(heightControl).Disabled(f.Busy)
+				})
 			})
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				field(c, T("Start from"), func() {
+					ui.Combobox(c.Key("worktree-base"), &f.Base, f.startPoints()).Label(T("Start from")).Disabled(f.Busy)
+				})
+			})
+			if name := strings.TrimSpace(f.Branch); slices.Contains(f.Local, name) {
+				taken = name
+			}
+		})
+		if taken != "" {
+			ui.Text(c, Tf("A branch named %s exists; choose Existing branch to check it out", taken)).FontSize(textSmall).TextColor(yellow)
 		}
 		if p := a.state.Project(f.ProjectID); p != nil && len(p.Extra) > 0 {
 			ui.Text(c, T("Extra folders outside this repository stay shared.")).FontSize(textSmall).TextColor(muted)
@@ -486,19 +507,128 @@ func (a *App) worktreeDialog(c *ui.Context) {
 		if f.Error != "" {
 			ui.Text(c, f.Error).FontSize(textBody).TextColor(red).Selectable()
 		}
-		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-			button(c, "refresh-worktrees", T("Refresh")).Disabled(f.Loading || f.Busy).OnClick(a.readWorktrees)
+		ui.Row(c).Justify(ui.End).Gap(8).Margin(6, 0, 0, 0).Children(func() {
 			button(c, "close-worktrees", T("Close")).Disabled(f.Busy).OnClick(func() { f.Open = false })
 			name := T("Create worktree")
 			if f.Busy {
 				name = T("Working…")
 			}
-			primaryButton(c, "create-worktree", name).Disabled(a.worktreeLaunchBlocked() || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.createWorktree)
+			primaryButton(c, "create-worktree", name).Disabled(a.worktreeLaunchBlocked() || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "" || taken != "").OnClick(a.createWorktree)
 		})
 	})
 	if keep {
 		f.Open = true
 	}
+}
+
+// worktreeList is the project's checkouts on a card, a hairline between
+// each two: a click opens one.
+func (a *App) worktreeList(c *ui.Context) {
+	f := &a.worktrees
+	var trees []gitrepo.Worktree
+	for _, w := range f.Trees {
+		// Git still registers a worktree whose folder is gone until it is
+		// pruned; it is not one to show.
+		if !w.Bare && !w.Prunable {
+			trees = append(trees, w)
+		}
+	}
+	if len(trees) == 0 {
+		return
+	}
+	open := ""
+	if p := a.currentProject(); p != nil {
+		open = p.Root
+	}
+	ui.Scroll(c.Key("worktree-list")).MaxHeight(248).Shrink(0).Radius(radiusSurface).Border(1, edge).Background(bgSide).Children(func() {
+		for i, w := range trees {
+			name := w.Branch
+			if name == "" {
+				name = T("Detached HEAD")
+				if len(w.Head) >= 7 {
+					name += " · " + w.Head[:7]
+				}
+			}
+			main := workspace.SamePath(w.Path, f.Root)
+			current := workspace.SamePath(w.Path, open)
+			label := name
+			if main {
+				label = T("Main checkout") + " · " + name
+			}
+			row := ui.ButtonBase(c.Key(w.Path)).Label(label).Height(52).Padding(0, 8, 0, 12).Gap(10).Background(fillHover.Alpha(0)).Disabled(f.Busy)
+			if i > 0 {
+				row.BorderWidth(1, 0, 0, 0).BorderColor(edge)
+			}
+			if row.Hovered() && !f.Busy {
+				row.Background(fillHover)
+			}
+			row.Transition(fade).Children(func() {
+				tile := ui.Box(c).Size(28, 28).Radius(radiusControl).Center().Shrink(0).Background(fg.Alpha(.05)).TextColor(muted)
+				if current {
+					tile.Background(fillActive).TextColor(accentInk)
+				}
+				tile.Children(func() { icon(c, "branch").Size(14, 14) })
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Row(c).Gap(6).MinWidth(0).Children(func() {
+						t := ui.Text(c, name).FontSize(textBody).SingleLine().Shrink(1).MinWidth(0)
+						if current {
+							t.FontWeight(600)
+						}
+						if main {
+							worktreeBadge(c, T("Main"), muted)
+						}
+						if w.Locked {
+							worktreeBadge(c, T("Locked"), yellow)
+						}
+					})
+					ui.Text(c, homeShort(w.Path)).Font(a.monoFont()).FontSize(textMicro).TextColor(faint).SingleLine().MinWidth(0).Tooltip(w.Path)
+				})
+				if current {
+					icon(c, "check").Size(15, 15).TextColor(accentInk).Shrink(0)
+				}
+				if record := a.state.Worktree(f.ProjectID, w.Path); record != nil && record.Managed {
+					iconButton(c, "remove", "trash", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
+				}
+			}).OnClick(func() { a.chooseWorktree(f.ProjectID, w.Path); f.Open = false })
+		}
+	})
+}
+
+// worktreeBadge is a word on a tint of its color beside a checkout's name.
+func worktreeBadge(c *ui.Context, text string, col ui.Color) {
+	ui.Text(c, text).FontSize(textMicro).TextColor(col).Padding(1, 6).Radius(radiusSmall).Background(col.Alpha(.12)).Shrink(0)
+}
+
+// freeBranches are the local branches no checkout has, which a new
+// worktree can take: Git keeps a branch to one checkout.
+func (f *worktreeForm) freeBranches() []string {
+	var free []string
+	for _, b := range f.Local {
+		if !slices.ContainsFunc(f.Trees, func(w gitrepo.Worktree) bool { return w.Branch == b }) {
+			free = append(free, b)
+		}
+	}
+	return free
+}
+
+// startPoints are where a new branch can start: HEAD, the local branches,
+// the remote ones, and the start already chosen.
+func (f *worktreeForm) startPoints() []string {
+	points := append(append([]string{"HEAD"}, f.Local...), f.Remote...)
+	if f.Base != "" && !slices.Contains(points, f.Base) {
+		points = append([]string{f.Base}, points...)
+	}
+	return points
+}
+
+// homeShort is a path with the home folder as ~.
+func homeShort(path string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if rel, err := filepath.Rel(home, path); err == nil && filepath.IsLocal(rel) {
+			return "~" + string(filepath.Separator) + rel
+		}
+	}
+	return path
 }
 
 // Worktrees are discovered once per project root, not per redraw or

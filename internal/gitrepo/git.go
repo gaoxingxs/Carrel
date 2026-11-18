@@ -104,11 +104,48 @@ func ParseStatus(text string) Status {
 }
 
 func History(ctx context.Context, root string) ([]Commit, error) {
-	text, err := Run(ctx, root, "log", "--all", "--topo-order", "-n", "160", "--format=%H%x00%P%x00%h%x00%s%x00%an%x00%at%x00%D%x00")
+	return HistoryOf(ctx, root, "")
+}
+
+// HistoryOf is the history reaching a full ref, as refs/heads/main, or of
+// every ref when it is "".
+func HistoryOf(ctx context.Context, root, ref string) ([]Commit, error) {
+	args := []string{"log", "--topo-order", "--decorate=full", "-n", "160", "--format=%H%x00%P%x00%h%x00%s%x00%an%x00%at%x00%D%x00"}
+	switch {
+	case ref == "":
+		args = append(args, "--all")
+	case !strings.HasPrefix(ref, "refs/"):
+		return nil, errors.New("not a full ref: " + ref)
+	default:
+		args = append(args, "--end-of-options", ref)
+	}
+	text, err := Run(ctx, root, args...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseHistory(text), nil
+}
+
+// syncEnv keeps Git from asking for credentials on a terminal it has not:
+// a credential helper still may, in its own window.
+var syncEnv = []string{"GIT_TERMINAL_PROMPT=0"}
+
+// Fetch brings every remote's branches up to date, dropping those gone.
+func Fetch(ctx context.Context, root string) error {
+	_, err := runTimed(ctx, 2*time.Minute, root, syncEnv, "fetch", "--all", "--prune")
+	return err
+}
+
+// Pull brings the branch checked out up to its upstream by fast-forward
+// only: it never merges, rebases or leaves conflicts. It reports whether
+// the branch moved.
+func Pull(ctx context.Context, root string) (bool, error) {
+	before, _ := Run(ctx, root, "rev-parse", "HEAD")
+	if _, err := runTimed(ctx, 2*time.Minute, root, syncEnv, "pull", "--ff-only"); err != nil {
+		return false, err
+	}
+	after, err := Run(ctx, root, "rev-parse", "HEAD")
+	return err == nil && strings.TrimSpace(before) != strings.TrimSpace(after), err
 }
 
 func ParseHistory(text string) []Commit {
@@ -172,4 +209,52 @@ func ReadCommit(ctx context.Context, root string, c Commit) (CommitDetail, error
 	d.Message = strings.TrimSpace(d.Message)
 	d.Files = parseNameStatus(files)
 	return d, nil
+}
+
+// RefKind is what a name pointing at a commit is.
+type RefKind int
+
+const (
+	RefBranch RefKind = iota // a local branch
+	RefHead                  // the branch checked out, or a detached HEAD
+	RefRemote                // a remote's branch
+	RefTag
+	RefOther // the stash, notes
+)
+
+// Ref is a name pointing at a commit, short as Git shows it.
+type Ref struct {
+	Name string
+	Kind RefKind
+}
+
+// ParseRefs reads a commit's decoration, full (log --decorate=full) or
+// short: "HEAD -> refs/heads/main, refs/remotes/origin/main, tag:
+// refs/tags/v1". A short name read as a branch may be a remote's; remotes'
+// own HEADs are left out.
+func ParseRefs(decoration string) []Ref {
+	var refs []Ref
+	for _, part := range strings.Split(decoration, ", ") {
+		part = strings.TrimSpace(part)
+		switch {
+		case part == "":
+		case part == "HEAD":
+			refs = append(refs, Ref{"HEAD", RefHead})
+		case strings.HasPrefix(part, "HEAD -> "):
+			refs = append(refs, Ref{strings.TrimPrefix(strings.TrimPrefix(part, "HEAD -> "), "refs/heads/"), RefHead})
+		case strings.HasPrefix(part, "tag: "):
+			refs = append(refs, Ref{strings.TrimPrefix(strings.TrimPrefix(part, "tag: "), "refs/tags/"), RefTag})
+		case strings.HasPrefix(part, "refs/heads/"):
+			refs = append(refs, Ref{strings.TrimPrefix(part, "refs/heads/"), RefBranch})
+		case strings.HasPrefix(part, "refs/remotes/"):
+			if !strings.HasSuffix(part, "/HEAD") {
+				refs = append(refs, Ref{strings.TrimPrefix(part, "refs/remotes/"), RefRemote})
+			}
+		case strings.HasPrefix(part, "refs/"):
+			refs = append(refs, Ref{strings.TrimPrefix(part, "refs/"), RefOther})
+		default:
+			refs = append(refs, Ref{part, RefBranch})
+		}
+	}
+	return refs
 }

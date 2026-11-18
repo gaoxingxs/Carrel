@@ -103,7 +103,7 @@ func (a *App) commitPanel(c *ui.Context, cv *commitView) {
 	cm := cv.Commit
 	ui.Row(c.Key("commit-bar")).Height(30).Shrink(0).Padding(0, 10, 0, 2).Gap(4).Children(func() {
 		iconButton(c, "commit-back", "back", T("Back to the graph")).Size(26, 26).OnClick(func() { a.commit = nil })
-		ui.Text(c, cm.Short).Font(a.monoFont()).FontSize(textSmall).TextColor(accentInk).Selectable().Tooltip(cm.Hash)
+		a.hashButton(c, cm.Hash, cm.Short, c.Now())
 		ui.Spacer(c)
 		ui.Text(c, cm.Time.Format("2006-01-02 15:04")).FontSize(textMicro).TextColor(faint).SingleLine()
 	})
@@ -132,8 +132,12 @@ func (a *App) commitPanel(c *ui.Context, cv *commitView) {
 				ui.Text(c, T("Merge")).FontSize(textMicro).TextColor(faint).Padding(0, 5).Radius(radiusSmall).Border(1, border).Shrink(0)
 			}
 		})
-		if cm.Refs != "" {
-			ui.Text(c, cm.Refs).FontSize(textMicro).TextColor(green).Selectable()
+		if refs := gitrepo.ParseRefs(cm.Refs); len(refs) > 0 {
+			ui.Row(c.Key("refs")).Wrap().Gap(4).Children(func() {
+				for k, r := range refs {
+					refChip(c, k, r)
+				}
+			})
 		}
 	})
 	switch {

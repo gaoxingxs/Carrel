@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -279,5 +280,19 @@ func TestRepositoriesOneLevelDown(t *testing.T) {
 	}
 	if got = Repositories(ctx, filepath.Join(base, "plain")); len(got) != 0 {
 		t.Fatalf("a folder with none = %v", got)
+	}
+}
+
+func TestParseRefsFullAndShort(t *testing.T) {
+	got := ParseRefs("HEAD -> refs/heads/main, refs/remotes/origin/main, refs/remotes/origin/HEAD, tag: refs/tags/v1.0, refs/heads/feat/x, refs/stash")
+	want := []Ref{{"main", RefHead}, {"origin/main", RefRemote}, {"v1.0", RefTag}, {"feat/x", RefBranch}, {"stash", RefOther}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("full: %v", got)
+	}
+	if got := ParseRefs("HEAD -> main, tag: v2"); !slices.Equal(got, []Ref{{"main", RefHead}, {"v2", RefTag}}) {
+		t.Fatalf("short: %v", got)
+	}
+	if ParseRefs("") != nil {
+		t.Fatal("refs read from nothing")
 	}
 }

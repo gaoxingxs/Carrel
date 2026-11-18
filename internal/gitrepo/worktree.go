@@ -271,3 +271,22 @@ func DeleteBranch(ctx context.Context, root, branch string) (string, error) {
 	out, err := runTimed(ctx, time.Minute, root, nil, "-c", "core.hooksPath=", "branch", "-D", "--", branch)
 	return strings.TrimSpace(out), err
 }
+
+// Branches lists a repository's local branches, then its remote ones, each
+// most recently committed first.
+func Branches(ctx context.Context, root string) (local, remote []string, err error) {
+	out, err := Run(ctx, root, "for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, ref := range strings.Split(out, "\n") {
+		ref = strings.TrimSpace(ref)
+		switch {
+		case strings.HasPrefix(ref, "refs/heads/"):
+			local = append(local, strings.TrimPrefix(ref, "refs/heads/"))
+		case strings.HasPrefix(ref, "refs/remotes/") && !strings.HasSuffix(ref, "/HEAD"):
+			remote = append(remote, strings.TrimPrefix(ref, "refs/remotes/"))
+		}
+	}
+	return local, remote, nil
+}
