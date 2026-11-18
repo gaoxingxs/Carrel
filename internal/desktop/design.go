@@ -1,0 +1,239 @@
+package desktop
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The design system: one scale for each of type, corners, heights and
+// spacing, and one fill for each state, shared by every part of the window.
+// A value off these scales is geometry (a dot, a bar, a pill), not style.
+
+// Type scale.
+const (
+	textMicro   = 10 // counts, badges, key caps
+	textSmall   = 11 // metadata and secondary lines
+	textBody    = 12 // rows, fields, buttons
+	textLabel   = 13 // navigation and primary labels
+	textTitle   = 14 // section titles
+	textHeading = 16 // dialog and panel titles
+	textDisplay = 22 // page titles and headline figures
+	textHero    = 38 // the one figure a page is about
+)
+
+// Corner radii. A control inside a padded track takes the track's radius
+// less its padding, so the two curves stay concentric.
+const (
+	radiusSmall   = 4  // badges, chips, key caps
+	radiusControl = 6  // buttons, rows, fields, tabs
+	radiusSurface = 10 // panes, cards, blocks of content
+	radiusDialog  = 12 // dialogs and headline tiles
+)
+
+// Heights.
+const (
+	heightDense   = 24 // rows of a file or change tree
+	heightSmall   = 26 // compact buttons and panel tabs
+	heightRow     = 28 // rows of the sidebar, tabs, segments
+	heightControl = 32 // buttons and fields
+	heightBar     = 36 // a pane's header and footer
+)
+
+// Spacing, for gaps and padding: 2, 4, 6, 8, 10, 12, 16, 20, 24.
+
+// State fills: a tint of the text, so that they read alike on every ground,
+// as Radix's alpha steps 3 to 5. Hover and pressed answer the pointer;
+// selected marks the current item of a list; active, in the primary, marks
+// the place that is open.
+var fillHover, fillPressed, fillSelected, fillActive ui.Color
+
+// Controls: a face (step 1 light, as a field white on its card; step 3
+// dark), edged with step 7, step 8 under the pointer.
+var controlFace, controlBorder, controlBorderHover ui.Color
+
+func useFills(isDark bool) {
+	fillHover, fillPressed, fillSelected = fg.Alpha(.05), fg.Alpha(.09), fg.Alpha(.07)
+	fillActive = accent.Alpha(.13)
+	controlFace = gray.step(1)
+	if isDark {
+		fillHover, fillPressed, fillSelected = fg.Alpha(.05), fg.Alpha(.09), fg.Alpha(.07)
+		fillActive = accent.Alpha(.24)
+		controlFace = gray.step(3)
+	}
+	controlBorder, controlBorderHover = gray.step(7), gray.step(8)
+}
+
+// paneBar is the footer of a pane: a bar of heightBar under a hairline,
+// alike in the sidebar and the inspector.
+func paneBar(c *ui.Context, key string) ui.Element {
+	return ui.Row(c.Key(key)).Height(heightBar).Shrink(0).Padding(0, 6).Gap(4).BorderWidth(1, 0, 0, 0).BorderColor(border)
+}
+
+// Controls. Every button, field, drop-down and set of segments in the
+// window is one of these, so that they share a height, a corner and the
+// states of the scales.
+
+// button is the secondary button: a control face, edged.
+func button(c *ui.Context, key, text string) ui.Element {
+	return ui.Button(c.Key(key), text).Height(heightControl).PaddingX(12).FontSize(textBody).NoShadow()
+}
+
+// primaryButton is the one main action of a place, filled with the primary.
+func primaryButton(c *ui.Context, key, text string) ui.Element {
+	return ui.PrimaryButton(c.Key(key), text).Height(heightControl).PaddingX(14).FontSize(textBody).FontWeight(500).NoShadow()
+}
+
+// dropdown chooses one of options into *selected: a field showing the
+// choice and a chevron, over a list in which the pointer's row is a tint
+// and the choice is checked.
+func dropdown(c *ui.Context, key string, selected *string, options []string) ui.Element {
+	sel := ui.SelectBase(c.Key(key), selected)
+	trigger := sel.Trigger.Height(heightControl).Padding(0, 8, 0, 10).Gap(6).Radius(radiusControl).
+		Background(controlFace).Border(1, controlBorder).TextColor(fg).Justify(ui.SpaceBetween).MinWidth(0)
+	switch {
+	case sel.Open() || trigger.Focused():
+		trigger.Border(1, accent)
+	case trigger.Hovered():
+		trigger.Border(1, controlBorderHover)
+	}
+	trigger.Transition(fade).Children(func() {
+		ui.Text(c, *selected).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
+		icon(c, "down").Size(14, 14).TextColor(muted)
+	})
+	sel.Popup(func(panel ui.Element) {
+		popoverLook(panel).Margin(4, 0, 0, 0)
+		for _, opt := range options {
+			item := sel.Item(opt).Height(heightRow).Padding(0, 8).Gap(8).Radius(radiusControl).TextColor(fg)
+			if item.Highlighted() {
+				item.Background(fillHover)
+			}
+			item.Children(func() {
+				t := ui.Text(c, opt).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
+				if opt == *selected {
+					t.FontWeight(500)
+					icon(c, "check").Size(14, 14).TextColor(accentInk)
+				}
+			})
+		}
+	})
+	return trigger
+}
+
+// popoverLook is a panel that floats over the window: a menu, a list of
+// options.
+func popoverLook(panel ui.Element) ui.Element {
+	ground := gray.step(1)
+	if dark {
+		ground = gray.step(3)
+	}
+	return panel.Padding(4).Gap(1).Radius(radiusSurface).Background(ground).Border(1, edge).
+		Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, shadowAlpha()))
+}
+
+func shadowAlpha() float32 {
+	if dark {
+		return .45
+	}
+	return .12
+}
+
+// segmented chooses one of labels: segments in a recessed track, the
+// choice raised on a thumb that slides to it.
+func segmented(c *ui.Context, selected *int, labels ...string) ui.Element {
+	return segments(c, selected, len(labels), func(i int, on bool) {
+		ui.Text(c, labels[i]).SingleLine().FontSize(textBody)
+	}, labels...)
+}
+
+// segments is segmented with segments that build their own content, as a
+// name and a count; labels name them to assistive technology.
+func segments(c *ui.Context, selected *int, n int, content func(i int, on bool), labels ...string) ui.Element {
+	parts := ui.SegmentedBase(c, selected, n)
+	track := parts.Track.Height(heightControl).Padding(2).Gap(2).Radius(radiusControl+2).Background(gray.step(3)).Border(1, edge).AlignItems(ui.Stretch)
+	if dark {
+		track.Background(gray.step(1))
+	}
+	track.Children(func() {
+		for i := range n {
+			on := i == *selected
+			e := parts.Segment(i).Padding(0, 10).Gap(6).Center().Radius(radiusControl).TextColor(muted)
+			if i < len(labels) {
+				e.Label(labels[i])
+			}
+			if on {
+				e.TextColor(fg)
+			} else if e.Hovered() {
+				e.TextColor(fg)
+			}
+			e.Transition(fade).Children(func() {
+				if on {
+					thumb := ui.Box(c.Key("thumb")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(radiusControl).
+						Background(gray.step(1)).Border(1, edge).IgnoreInput(true).ZIndex(-1).
+						Transition(ui.ElementTransition{Animation: &slide, Match: segmentMark(track.ID())})
+					if dark {
+						thumb.Background(gray.step(4))
+					} else {
+						thumb.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .08))
+					}
+				}
+				content(i, on)
+			})
+		}
+	})
+	return track
+}
+
+// segmentCount is the count beside a segment's name.
+func segmentCount(c *ui.Context, n int, on bool) {
+	col := faint
+	if on {
+		col = muted
+	}
+	ui.Textf(c, "%d", n).FontSize(textSmall).TextColor(col).ContentTransition(ui.ContentTransition{Numeric: true})
+}
+
+// chip is one of a row of scopes: a pill, tinted with the primary while on.
+func chip(c *ui.Context, key, label string, on bool) ui.Element {
+	e := ui.ButtonBase(c.Key(key)).Label(label).Height(heightSmall).Padding(0, 10).Radius(heightSmall/2).
+		TextColor(muted).Background(fillHover.Alpha(0)).Border(1, edge.Alpha(0))
+	switch {
+	case on:
+		e.Background(primary.step(3)).Border(1, primary.step(6)).TextColor(accentInk)
+	case e.Hovered():
+		e.Background(fillHover).TextColor(fg)
+	}
+	return e.Transition(fade).Children(func() {
+		ui.Text(c, label).FontSize(textBody).FontWeight(500).SingleLine()
+	})
+}
+
+// kbd shows a shortcut as key caps, one for each key of "Ctrl+Shift+T":
+// a face edged, a little deeper below.
+func kbd(c *ui.Context, keys string) ui.Element {
+	return ui.Row(c).Gap(3).Shrink(0).Children(func() {
+		for i, key := range strings.Split(keys, "+") {
+			ui.Box(c.Key(i)).Height(18).MinWidth(18).Padding(0, 5).Center().Radius(radiusSmall).Background(gray.step(2)).
+				Border(1, gray.step(6)).BorderWidth(1, 1, 2, 1).Children(func() {
+				ui.Text(c, key).FontSize(textMicro).FontWeight(500).TextColor(muted).SingleLine()
+			})
+		}
+	})
+}
+
+// iconTile is an icon on a tile of the component step, as the rows of a
+// list of commands.
+func iconTile(c *ui.Context, name string, tone ui.Color) ui.Element {
+	return ui.Box(c).Size(26, 26).Center().Radius(radiusControl).Background(gray.step(3)).Shrink(0).Children(func() {
+		icon(c, name).Size(15, 15).TextColor(tone)
+	})
+}
+
+// pageHeader heads a page of the center: its title, then what chooses what
+// the page shows and, at the end, what acts on it; alike on every page.
+func pageHeader(c *ui.Context, key, title string, fn func()) {
+	ui.Row(c.Key(key)).Height(60).Shrink(0).Padding(0, 14, 0, 22).Gap(8).Children(func() {
+		ui.Text(c, title).FontSize(textHeading).FontWeight(700).SingleLine().Margin(0, 8, 0, 0)
+		fn()
+	})
+}

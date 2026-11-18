@@ -73,12 +73,12 @@ func (a *App) filesView(c *ui.Context) {
 func (a *App) fileRow(c *ui.Context, p workspace.Project, n treeNode) {
 	k := treeKey(n.Root, n.Path)
 	chosen := a.fileSel == k
-	e := ui.ButtonBase(c.Key(k)).Label(Tf("File %s", n.Root+"/"+n.Path)).Height(24).Margin(0, 2).Padding(0, 8, 0, 6+float32(n.Depth)*14).Gap(6).Radius(5).Background(hover.Alpha(0))
+	e := ui.ButtonBase(c.Key(k)).Label(Tf("File %s", n.Root+"/"+n.Path)).Height(24).Margin(0, 2).Padding(0, 8, 0, 6+float32(n.Depth)*14).Gap(6).Radius(radiusControl).Background(fillHover.Alpha(0))
 	switch {
 	case chosen:
-		e.Background(selected)
+		e.Background(fillSelected)
 	case e.Hovered():
-		e.Background(hover)
+		e.Background(fillHover)
 	}
 	open := n.Dir && a.expanded[k]
 	e.Transition(fade).Children(func() {
@@ -98,14 +98,14 @@ func (a *App) fileRow(c *ui.Context, p workspace.Project, n treeNode) {
 		if n.Path == "" && n.Root == p.Root && p.Worktree != "" {
 			label = p.Name
 		}
-		name := ui.Text(c, label).SingleLine().Grow(1).FontSize(12)
+		name := ui.Text(c, label).SingleLine().Grow(1).FontSize(textBody)
 		if n.Path == "" {
 			name.FontWeight(600)
 			tag := T("Extra")
 			if n.Root == p.Root {
 				tag = T("Main")
 			}
-			ui.Text(c, tag).FontSize(9).TextColor(faint).Padding(0, 5).Radius(4).Border(1, border)
+			ui.Text(c, tag).FontSize(textMicro).TextColor(faint).Padding(0, 5).Radius(radiusSmall).Border(1, border)
 		} else if strings.HasPrefix(n.Name, ".") {
 			name.TextColor(muted)
 		}
@@ -427,14 +427,14 @@ func (a *App) fileDialog(c *ui.Context) {
 		}
 		ui.Row(c).Gap(6).Children(func() {
 			folderGlyph(c, filepath.Base(f.Root), false, 13)
-			ui.Text(c, filepath.ToSlash(filepath.Join(filepath.Base(f.Root), where))).FontSize(11).TextColor(muted).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(c, filepath.ToSlash(filepath.Join(filepath.Base(f.Root), where))).FontSize(textSmall).TextColor(muted).SingleLine().Shrink(1).MinWidth(0)
 		})
 		submit := func() {
 			if strings.TrimSpace(f.Name) != "" {
 				a.submitFileForm()
 			}
 		}
-		ui.TextInput(c.Key("file-name"), &f.Name).Label(T("Name")).Placeholder(hint).Height(34).AutoFocus().OnTextKey(func(k ui.TextKey) bool {
+		ui.TextInput(c.Key("file-name"), &f.Name).Label(T("Name")).Placeholder(hint).Height(heightControl).AutoFocus().OnTextKey(func(k ui.TextKey) bool {
 			if k.Key != ui.KeyEnter || k.Mods != 0 {
 				return false
 			}
@@ -442,11 +442,11 @@ func (a *App) fileDialog(c *ui.Context) {
 			return true
 		})
 		if f.Error != "" {
-			ui.Text(c, f.Error).FontSize(12).TextColor(red)
+			ui.Text(c, f.Error).FontSize(textBody).TextColor(red)
 		}
 		ui.Row(c).Justify(ui.End).Gap(10).Margin(4, 0, 0, 0).Children(func() {
 			button(c, "cancel", T("Cancel")).OnClick(func() { f.Open = false })
-			ui.PrimaryButton(c.Key("file-submit"), action).Height(32).Disabled(strings.TrimSpace(f.Name) == "" || f.Busy).OnClick(submit)
+			primaryButton(c, "file-submit", action).Disabled(strings.TrimSpace(f.Name) == "" || f.Busy).OnClick(submit)
 		})
 	})
 }

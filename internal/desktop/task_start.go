@@ -279,22 +279,22 @@ func (a *App) taskStartDialog(c *ui.Context) {
 		if t == nil {
 			return
 		}
-		ui.Text(c, t.Title).FontSize(14).FontWeight(600).MaxLines(3)
+		ui.Text(c, t.Title).FontSize(textTitle).FontWeight(600).MaxLines(3)
 		field(c, T("Project"), func() {
 			selectProject := ui.SelectBase(c.Key("task-project"), &f.ProjectID)
 			name := T("Choose a project")
 			if p := a.state.Project(f.ProjectID); p != nil {
 				name = p.Name
 			}
-			selectProject.Trigger.Label(T("Task project")).Height(36).FillWidth().Padding(8).Background(bg).Radius(6).Border(1, border).Disabled(f.Busy || t.Worktree != "").Children(func() { ui.Text(c, name).Grow(1); icon(c, "down") })
+			selectProject.Trigger.Label(T("Task project")).Height(heightControl).FillWidth().Padding(8).Background(bg).Radius(radiusControl).Border(1, border).Disabled(f.Busy || t.Worktree != "").Children(func() { ui.Text(c, name).Grow(1); icon(c, "down") })
 			selectProject.Popup(func(panel ui.Element) {
-				panel.Background(bgCenter).Border(1, border).Radius(7).Padding(4)
+				panel.Background(bgCenter).Border(1, border).Radius(radiusControl + 4).Padding(4)
 				ui.Scroll(c.Key("task-project-options")).MaxHeight(240).Children(func() {
 					ui.Column(c).Gap(2).Children(func() {
 						for _, p := range a.state.Projects {
-							item := selectProject.Item(p.ID).Label(p.Name).Tooltip(p.Root).Height(32).Padding(0, 8).Radius(4)
+							item := selectProject.Item(p.ID).Label(p.Name).Tooltip(p.Root).Height(32).Padding(0, 8).Radius(radiusControl)
 							if item.Hovered() || item.Highlighted() {
-								item.Background(hover)
+								item.Background(fillHover)
 							}
 							item.Children(func() { ui.Text(c, p.Name).SingleLine() })
 						}
@@ -306,22 +306,24 @@ func (a *App) taskStartDialog(c *ui.Context) {
 			button(c, "add-project-for-task", T("Add project")).OnClick(func() { f.Open = false; a.editProject(""); a.projectForm.TaskID = t.ID })
 		}
 		field(c, "Agent", func() {
-			ui.Select(c.Key("task-agent"), &f.Agent, defaultAgents).Label(T("Task agent")).Height(36).Disabled(f.Busy)
+			dropdown(c, "task-agent", &f.Agent, defaultAgents).Label(T("Task agent")).Disabled(f.Busy)
 		})
 		if t.Worktree == "" {
 			field(c, T("Branch"), func() {
-				ui.TextInput(c.Key("task-branch"), &f.Branch).Label(T("Task branch")).Height(34).Disabled(f.Busy)
+				ui.TextInput(c.Key("task-branch"), &f.Branch).Label(T("Task branch")).Height(heightControl).Disabled(f.Busy)
 			})
-			field(c, T("Start from"), func() { ui.TextInput(c.Key("task-base"), &f.Base).Label(T("Start from")).Height(34).Disabled(f.Busy) })
-			ui.Text(c, T("Starts from a commit; uncommitted changes are not copied.")).TextColor(muted).FontSize(11)
+			field(c, T("Start from"), func() {
+				ui.TextInput(c.Key("task-base"), &f.Base).Label(T("Start from")).Height(heightControl).Disabled(f.Busy)
+			})
+			ui.Text(c, T("Starts from a commit; uncommitted changes are not copied.")).TextColor(muted).FontSize(textSmall)
 		} else {
-			ui.Text(c, T("Retry uses the task's existing worktree.")).TextColor(muted).FontSize(12)
+			ui.Text(c, T("Retry uses the task's existing worktree.")).TextColor(muted).FontSize(textBody)
 		}
 		if p := a.state.Project(f.ProjectID); p != nil && len(p.Extra) > 0 {
-			ui.Text(c, T("Extra folders outside this repository stay shared.")).FontSize(11).TextColor(muted)
+			ui.Text(c, T("Extra folders outside this repository stay shared.")).FontSize(textSmall).TextColor(muted)
 		}
 		if f.Error != "" {
-			ui.Text(c, f.Error).TextColor(red).FontSize(12).MaxLines(5).Selectable()
+			ui.Text(c, f.Error).TextColor(red).FontSize(textBody).MaxLines(5).Selectable()
 		}
 		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
 			button(c, "cancel", T("Cancel")).Disabled(f.Busy).OnClick(func() { f.Open = false })
@@ -332,7 +334,7 @@ func (a *App) taskStartDialog(c *ui.Context) {
 			if f.Busy {
 				label = T("Starting…")
 			}
-			ui.PrimaryButton(c.Key("start-task"), label).Height(34).Disabled(a.worktreeLaunchBlocked() || f.ProjectID == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.startTask)
+			primaryButton(c, "start-task", label).Disabled(a.worktreeLaunchBlocked() || f.ProjectID == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.startTask)
 		})
 	})
 	if f.Busy {

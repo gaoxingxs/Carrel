@@ -172,44 +172,67 @@ func (a *App) paletteView(c *ui.Context) {
 				}
 			}
 		}
-		ui.Row(c).Height(50).Padding(0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-			icon(c, "search").Size(17, 17).TextColor(faint)
-			ui.TextInputBase(c.Key("palette-query"), &p.Query).Label(T("Command palette")).Placeholder(T("Type a command, session or project")).Grow(1).FontSize(14).AutoFocus().
+		ui.Row(c).Height(52).Padding(0, 14, 0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(edge).Children(func() {
+			icon(c, "search").Size(17, 17).TextColor(muted)
+			ui.TextInputBase(c.Key("palette-query"), &p.Query).Label(T("Command palette")).Placeholder(T("Type a command, session or project")).Grow(1).FontSize(textTitle).AutoFocus().
 				OnChange(p.filter).OnSubmit(func() { a.runPalette(p.Selected) }).
 				OnShortcut(0, ui.KeyDown, move(1)).OnShortcut(0, ui.KeyUp, move(-1))
+			kbd(c, "esc")
 		})
 		p.filter()
+		defer paletteFoot(c)
 		if len(p.shown) == 0 {
-			ui.Text(c, T("No matches")).FontSize(12).TextColor(muted).Padding(18, 18)
+			ui.Text(c, T("No matches")).FontSize(textBody).TextColor(muted).Padding(18, 18)
 			return
 		}
 		rows := min(len(p.shown), 10)
 		ui.List(c.Key("palette-items"), &a.paletteList, len(p.shown), func(i int) {
 			item := p.shown[i]
-			e := ui.ButtonBase(c.Key(i)).Label(item.Title).Height(38).Padding(0, 10).Gap(11).Radius(7)
+			e := ui.ButtonBase(c.Key(i)).Label(item.Title).Height(40).Padding(0, 10).Gap(12).Radius(radiusControl)
 			if i != p.Selected && e.Hovered() {
-				e.Background(hover)
+				e.Background(fillHover)
 			}
 			e.Children(func() {
 				if i == p.Selected {
 					// The highlight slides from row to row as the selection moves.
-					ui.Box(c.Key("sel")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(7).Background(selected).ZIndex(-1).IgnoreInput(true).
-						Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: paletteMark{}})
+					// with a bar of the primary at its start.
+					ui.Box(c.Key("sel")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(radiusControl).Background(fillSelected).ZIndex(-1).IgnoreInput(true).
+						Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: paletteMark{}}).Children(func() {
+						ui.Box(c).Absolute().Left(0).Top(10).Bottom(10).Width(2).Radius(1).Background(accent)
+					})
 				}
 				if item.Agent {
-					agentIcon(c, item.Icon, 22)
+					agentIcon(c, item.Icon, 26)
 				} else {
-					ui.Box(c).Size(22, 22).Center().Children(func() { icon(c, item.Icon).Size(15, 15).TextColor(muted) })
+					iconTile(c, item.Icon, muted)
 				}
-				ui.Text(c, item.Title).FontSize(13).SingleLine().Grow(1)
+				ui.Text(c, item.Title).FontSize(textLabel).SingleLine().Grow(1)
 				switch {
 				case strings.HasPrefix(item.Hint, "Ctrl") || strings.HasPrefix(item.Hint, "⌘"):
 					kbd(c, item.Hint)
 				case item.Hint != "":
-					ui.Text(c, item.Hint).FontSize(11).TextColor(faint).SingleLine().MaxWidth(180)
+					ui.Text(c, item.Hint).FontSize(textSmall).TextColor(faint).SingleLine().MaxWidth(180)
 				}
 			}).OnClick(func() { a.runPalette(i) })
-		}).Height(float32(rows)*38 + 12).Padding(6)
+		}).Height(float32(rows)*40 + 12).Padding(6)
+	})
+}
+
+// paletteFoot names the keys that work the palette.
+func paletteFoot(c *ui.Context) {
+	ui.Row(c.Key("palette-foot")).Height(40).Padding(0, 14).Gap(14).BorderWidth(1, 0, 0, 0).BorderColor(edge).Children(func() {
+		hint := func(keys, label string) {
+			ui.Row(c.Key(label)).Gap(6).Children(func() {
+				for _, k := range strings.Fields(keys) {
+					kbd(c, k)
+				}
+				ui.Text(c, label).FontSize(textSmall).TextColor(muted).SingleLine()
+			})
+		}
+		hint("↑ ↓", T("navigate"))
+		hint("↵", T("run"))
+		ui.Spacer(c)
+		hint("esc", T("close"))
 	})
 }
 

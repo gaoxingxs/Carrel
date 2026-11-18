@@ -10,7 +10,7 @@ import (
 func modal(c *ui.Context, key string, open *bool, width float32, fn func()) {
 	ui.DialogBase(c.Key(key), open, func(backdrop, panel ui.Element) {
 		dialogLook(c, backdrop, panel)
-		panel.Width(width).MaxWidthPercent(90).MaxHeightPercent(90).Padding(24).Gap(14)
+		panel.Width(width).MaxWidthPercent(90).MaxHeightPercent(90).Padding(24).Gap(12)
 		fn()
 	})
 }
@@ -29,17 +29,17 @@ func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
 		motion.Exit = nil
 	}
 	backdrop.Background(scrim).Transition(motion)
-	panel.Radius(12).Background(bgCenter).Border(1, border).Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, .38))
+	panel.Radius(radiusDialog).Background(bgCenter).Border(1, border).Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, .38))
 	// The backdrop owns the exit copy, including the panel.
 	panel.Transition(ui.ElementTransition{Colors: true, Animation: &slide, Enter: &ui.Motion{Y: 12, Scale: .97}})
 }
 
 func dialogTitle(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(17).FontWeight(700).Margin(0, 0, 4, 0)
+	ui.Text(c, text).FontSize(textHeading).FontWeight(700).Margin(0, 0, 4, 0)
 }
 
 func field(c *ui.Context, label string, fn func()) {
-	ui.Column(c).Gap(6).Children(func() { ui.Text(c, label).FontSize(12).TextColor(muted); fn() })
+	ui.Column(c).Gap(6).Children(func() { ui.Text(c, label).FontSize(textBody).TextColor(muted); fn() })
 }
 func (a *App) dialogs(c *ui.Context) {
 	a.usageDialogs(c)
@@ -52,20 +52,20 @@ func (a *App) dialogs(c *ui.Context) {
 		}
 		dialogTitle(c, title)
 		field(c, T("Project name"), func() {
-			ui.TextInput(c.Key("project-name"), &f.Name).Label(T("Project name")).Placeholder(T("The folder's name if empty")).Height(34).AutoFocus()
+			ui.TextInput(c.Key("project-name"), &f.Name).Label(T("Project name")).Placeholder(T("The folder's name if empty")).Height(heightControl).AutoFocus()
 		})
 		field(c, T("Main folder"), func() {
 			ui.Row(c).Gap(8).Children(func() {
-				ui.TextInput(c.Key("project-root"), &f.Root).Label(T("Main folder")).Placeholder(T("The folder the project works in")).Height(34).Grow(1)
+				ui.TextInput(c.Key("project-root"), &f.Root).Label(T("Main folder")).Placeholder(T("The folder the project works in")).Height(heightControl).Grow(1)
 				button(c, "choose-main", T("Choose…")).OnClick(func() { a.pickDirectory(false) })
 			})
 		})
 		field(c, T("Extra folders"), func() {
-			ui.TextArea(c.Key("extra-roots"), &f.Extra).Label(T("Extra folders")).Placeholder(T("One per line: a parent folder, or another project's")).Height(96).FontSize(12)
+			ui.TextArea(c.Key("extra-roots"), &f.Extra).Label(T("Extra folders")).Placeholder(T("One per line: a parent folder, or another project's")).Height(96).FontSize(textBody)
 			button(c, "choose-extra", T("Add folders…")).OnClick(func() { a.pickDirectory(true) })
 		})
 		if f.Error != "" {
-			ui.Text(c, f.Error).TextColor(red).FontSize(12)
+			ui.Text(c, f.Error).TextColor(red).FontSize(textBody)
 		}
 		ui.Row(c).Gap(10).Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
 			button(c, "cancel", T("Cancel")).Disabled(f.Saving).OnClick(func() { f.Open = false })
@@ -73,7 +73,7 @@ func (a *App) dialogs(c *ui.Context) {
 			if f.Saving {
 				label = T("Saving…")
 			}
-			ui.PrimaryButton(c.Key("save-project"), label).Height(32).Disabled(f.Saving).OnClick(a.saveProject)
+			primaryButton(c, "save-project", label).Disabled(f.Saving).OnClick(a.saveProject)
 		})
 	})
 	modal(c, "session-dialog", &a.sessionForm.Open, 550, func() {
@@ -81,18 +81,18 @@ func (a *App) dialogs(c *ui.Context) {
 		dialogTitle(c, T("New session"))
 		field(c, "Agent", func() {
 			ui.Row(c).Gap(10).Children(func() {
-				ui.Select(c.Key("agent-select"), &f.Agent, agentLabels()).Label(T("Agent type")).Height(34).Grow(1)
+				dropdown(c, "agent-select", &f.Agent, agentLabels()).Label(T("Agent type")).Grow(1)
 				if found, known := a.agentsFound[agentID(f.Agent)]; known && !found {
-					ui.Text(c, T("Not installed")).FontSize(12).TextColor(yellow)
+					ui.Text(c, T("Not installed")).FontSize(textBody).TextColor(yellow)
 				}
 			})
 		})
 		field(c, T("Session name"), func() {
-			ui.TextInput(c.Key("session-name"), &f.Name).Label(T("Session name")).Placeholder(T("e.g. Refactor the sign-in flow")).Height(34).AutoFocus()
+			ui.TextInput(c.Key("session-name"), &f.Name).Label(T("Session name")).Placeholder(T("e.g. Refactor the sign-in flow")).Height(heightControl).AutoFocus()
 		})
 		if agentID(f.Agent) == agentCustom {
 			field(c, T("Program"), func() {
-				ui.TextInput(c.Key("program"), &f.Program).Label(T("Program")).Placeholder(T("A program's name or full path")).Height(34)
+				ui.TextInput(c.Key("program"), &f.Program).Label(T("Program")).Placeholder(T("A program's name or full path")).Height(heightControl)
 			})
 		}
 		if f.Agent != "Shell" {
@@ -101,19 +101,19 @@ func (a *App) dialogs(c *ui.Context) {
 			})
 		}
 		if f.Error != "" {
-			ui.Text(c, f.Error).FontSize(12).TextColor(red)
+			ui.Text(c, f.Error).FontSize(textBody).TextColor(red)
 		}
 		ui.Row(c).Gap(10).Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
 			button(c, "cancel", T("Cancel")).OnClick(func() { f.Open = false })
-			ui.PrimaryButton(c.Key("start-session"), T("Start session")).Height(32).OnClick(a.createSession)
+			primaryButton(c, "start-session", T("Start session")).OnClick(a.createSession)
 		})
 	})
 	modal(c, "rename-dialog", &a.renameOpen, 430, func() {
 		dialogTitle(c, T("Rename session"))
-		ui.TextInput(c.Key("rename-input"), &a.renameText).Label(T("New name")).Height(34).AutoFocus()
+		ui.TextInput(c.Key("rename-input"), &a.renameText).Label(T("New name")).Height(heightControl).AutoFocus()
 		ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
 			button(c, "cancel", T("Cancel")).OnClick(func() { a.renameOpen = false })
-			ui.PrimaryButton(c.Key("rename-save"), T("Save name")).Disabled(strings.TrimSpace(a.renameText) == "").OnClick(func() {
+			primaryButton(c, "rename-save", T("Save name")).Disabled(strings.TrimSpace(a.renameText) == "").OnClick(func() {
 				if s := a.state.Session(a.renameID); s != nil {
 					s.Name = strings.TrimSpace(a.renameText)
 					s.CustomName = true
@@ -131,10 +131,10 @@ func (a *App) dialogs(c *ui.Context) {
 	a.toolDialog(c)
 	a.paletteView(c)
 	modal(c, "confirm-dialog", &a.confirmOpen, 450, func() {
-		ui.Text(c, a.confirmText).FontSize(14).FontWeight(600).Margin(0, 0, 8, 0)
+		ui.Text(c, a.confirmText).FontSize(textTitle).FontWeight(600).Margin(0, 0, 8, 0)
 		ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
 			button(c, "cancel", T("Cancel")).OnClick(func() { a.confirmOpen = false })
-			ui.PrimaryButton(c.Key("confirm"), T("Confirm")).OnClick(func() {
+			primaryButton(c, "confirm", T("Confirm")).OnClick(func() {
 				a.confirmOpen = false
 				if a.confirmAction != nil {
 					a.confirmAction()
@@ -185,7 +185,7 @@ func (a *App) popupExit(c *ui.Context) {
 		}
 		back.Background(ui.RGBA(0, 0, 0, .4)).Opacity(1 - t).Children(func() {
 			ui.Column(c).Width(1100).MaxWidthPercent(92).HeightPercent(86).Padding(cardInset+1).
-				Radius(12).Background(bgCenter).Border(1, border).Translate(0, 8*t).Children(func() { a.documentView(c, p) })
+				Radius(radiusDialog).Background(bgCenter).Border(1, border).Translate(0, 8*t).Children(func() { a.documentView(c, p) })
 		})
 		c.Invalidate()
 	})

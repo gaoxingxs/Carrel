@@ -24,39 +24,18 @@ func menuIcon(name string) *mygo.MenuIcon {
 }
 
 // Surfaces: the window is a ground on which the panels lie as cards, each
-// edged with a hairline and rounded; one cyan accent marks only what is in
-// front or needs the person.
-type palette struct {
-	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint, accent, selected ui.Color
-	green, red, yellow, hover, accentHover, accentPressed, accentText, termFg  ui.Color
-}
-
-var darkPalette = palette{
-	bg: ui.Hex("#0b0e16"), bgSide: ui.Hex("#11141d"), bgCenter: ui.Hex("#141721"), bgRaised: ui.Hex("#1c202b"),
-	border: ui.Hex("#222632"), fg: ui.Hex("#e6e8ec"), muted: ui.Hex("#979ca7"), faint: ui.Hex("#636975"),
-	accent: ui.Hex("#1ba6e0"), selected: ui.Hex("#1e2331"), green: ui.Hex("#4ade80"), red: ui.Hex("#f4644a"),
-	yellow: ui.Hex("#f5b04a"), hover: ui.Hex("#181c27"), accentHover: ui.Hex("#44b8e8"), accentPressed: ui.Hex("#1690c4"),
-	accentText: ui.Hex("#03121b"), termFg: ui.Hex("#c8cad0"),
-}
-
-// Light, the panels are cards a shade off white on a cool grey ground.
-var lightPalette = palette{
-	bg: ui.Hex("#e9ebef"), bgSide: ui.Hex("#f6f7f9"), bgCenter: ui.Hex("#f9fafb"), bgRaised: ui.Hex("#e6e9ee"),
-	border: ui.Hex("#dcdfe5"), fg: ui.Hex("#161a22"), muted: ui.Hex("#5b6170"), faint: ui.Hex("#979daa"),
-	accent: ui.Hex("#0a85c2"), selected: ui.Hex("#e4e8ee"), green: ui.Hex("#16884f"), red: ui.Hex("#d2452f"),
-	yellow: ui.Hex("#b7791f"), hover: ui.Hex("#eceef2"), accentHover: ui.Hex("#1494d0"), accentPressed: ui.Hex("#0872a7"),
-	accentText: ui.Hex("#ffffff"), termFg: ui.Hex("#1f232c"),
-}
-
-// The colors in use, read as the view builds; usePalette switches them.
+// edged with a hairline and rounded; one primary marks only what is in front
+// or needs the person. Every color is a step of a scale (colors.go).
 var (
-	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint, accent, selected ui.Color
-	green, red, yellow, hover                                                  ui.Color
+	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint ui.Color
+	// accent fills (step 9); accentInk is text and icons in the primary
+	// (step 11), which reads on every ground; onAccent is text on a fill.
+	accent, accentHover, accentPressed, accentInk, onAccent ui.Color
+	green, red, yellow                                      ui.Color
 	// edge is the hairline round the cards: the text, faint, so that it
 	// lets the ground through.
-	edge    ui.Color
-	current palette
-	dark    bool
+	edge ui.Color
+	dark bool
 )
 
 // Motion shared by the whole window: hovers fade, things that move spring.
@@ -75,17 +54,32 @@ type scopeMark struct{}
 func init() { usePalette(true) }
 
 func usePalette(isDark bool) {
-	p := lightPalette
+	sc := lightScales
 	if isDark {
-		p = darkPalette
+		sc = darkScales
 	}
-	current, dark = p, isDark
-	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint, accent, selected = p.bg, p.bgSide, p.bgCenter, p.bgRaised, p.border, p.fg, p.muted, p.faint, p.accent, p.selected
-	green, red, yellow, hover = p.green, p.red, p.yellow, p.hover
-	edge = p.fg.Alpha(.07)
+	dark = isDark
+	gray, primary = sc.gray, sc.primary
+	g := gray.step
+	// Light, the cards lie a shade off white on a sage ground; dark, a step
+	// above the darkest.
+	bg, bgSide, bgCenter = g(4), g(2), g(1)
+	if isDark {
+		bg, bgSide, bgCenter = g(1), g(2), g(2)
+	}
+	bgRaised, border = g(3), g(6)
+	fg, muted, faint = g(12), g(11), g(9)
+	accent, accentHover, accentInk, onAccent = primary.step(9), primary.step(10), primary.step(11), ui.Hex("#ffffff")
+	accentPressed = primary.step(11)
+	if isDark {
+		accentPressed = primary.step(8)
+	}
+	green, red, yellow = sc.green.step(11), sc.red.step(11), sc.amber.step(11)
+	edge = fg.Alpha(.07)
 	if !isDark {
-		edge = p.fg.Alpha(.09)
+		edge = fg.Alpha(.09)
 	}
+	useFills(isDark)
 }
 
 // scrollbarWidth is the scroll bars' thumb, which lies over a list 3 DIPs
@@ -99,29 +93,35 @@ func makeTheme(font string) *ui.Theme {
 		t = ui.DarkTheme()
 	}
 	t.Background = bg
-	t.Surface = bgRaised
-	t.SurfaceHover = current.hover
-	// A step from the surface toward the text: pressed buttons, and the
-	// segment chosen, which lies on the surface.
-	t.SurfacePressed = bgRaised.Mix(fg, .12)
-	t.Border = border
+	// Controls are components: their face, hovered and pressed, steps 3 to
+	// 5 (light, a field lies white on its card), edged with step 7.
+	t.Surface, t.SurfaceHover, t.SurfacePressed = controlFace, gray.step(3), gray.step(4)
+	if dark {
+		t.SurfaceHover, t.SurfacePressed = gray.step(4), gray.step(5)
+	}
+	t.Border = controlBorder
 	t.Text = fg
 	t.TextMuted = muted
 	t.Accent = accent
-	t.AccentHover = current.accentHover
-	t.AccentPressed = current.accentPressed
-	t.AccentText = current.accentText
+	t.AccentHover = accentHover
+	t.AccentPressed = accentPressed
+	t.AccentText = onAccent
 	t.InactiveAccent = accent
 	// Text selection must stand out from both the input and panel surfaces.
-	t.Selection = accent.Alpha(.38)
-	t.Focus = accent
+	t.Selection = accent.Alpha(.32)
+	if dark {
+		t.Selection = accent.Alpha(.5)
+	}
+	t.Focus = primary.step(8)
+	t.FocusRingWidth = 2
 	t.Danger = red
+	t.Warning = yellow
 	t.Success = green
 	// Scroll bars are slim and faint: they say where a list is, and stay
 	// out of the way of what it shows (6 DIPs and 32% black by default).
 	t.ScrollbarWidth = scrollbarWidth
 	t.Scrollbar = fg.Alpha(.18)
-	t.Radius = 6
+	t.Radius = radiusControl
 	t.FontSize = 13
 	t.Font = font
 	t.Spacing = 4
@@ -134,7 +134,7 @@ func terminalTheme() *terminal.Theme {
 		t = terminal.DarkTheme()
 	}
 	t.Background = bgCenter
-	t.Foreground = current.termFg
+	t.Foreground = gray.step(12).Mix(gray.step(11), .25)
 	t.Cursor = accent
 	t.Selection = bgCenter.Mix(accent, .32)
 	return t
@@ -223,25 +223,15 @@ func iconButtonWith(c *ui.Context, key, label string, pic func()) ui.Element {
 // toneButton is an icon button in tone at rest, in the text's color under
 // the pointer.
 func toneButton(c *ui.Context, key, label string, tone ui.Color, pic func()) ui.Element {
-	e := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).Size(28, 28).Center().Radius(6).TextColor(tone).Background(fg.Alpha(0))
+	e := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).Size(28, 28).Center().Radius(radiusControl).TextColor(tone).Background(fillHover.Alpha(0))
 	// A tint of the text shows on the ground and on any card alike.
 	if e.Pressed() {
-		e.Background(fg.Alpha(.1)).TextColor(fg)
+		e.Background(fillPressed).TextColor(fg)
 	} else if e.Hovered() {
-		e.Background(fg.Alpha(.06)).TextColor(fg)
+		e.Background(fillHover).TextColor(fg)
 	}
 	e.Transition(fade).Children(pic)
 	return e
-}
-func button(c *ui.Context, key, text string) ui.Element {
-	return ui.Button(c.Key(key), text).Height(30).FontSize(12).NoShadow()
-}
-
-// kbd shows a shortcut as a key cap.
-func kbd(c *ui.Context, keys string) ui.Element {
-	return ui.Box(c).Padding(1, 5).Radius(4).Border(1, border).Shrink(0).Children(func() {
-		ui.Text(c, keys).FontSize(10).TextColor(faint).SingleLine()
-	})
 }
 
 // appear brings an element in from a pose the first time it is built, as a

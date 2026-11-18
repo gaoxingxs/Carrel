@@ -146,7 +146,7 @@ func (a *App) scopeBar(c *ui.Context, s *workspace.Session) {
 	if a.review.key != key {
 		a.loadSessionChanges()
 	}
-	ui.Row(c.Key("scope")).Height(28).Shrink(0).Margin(2, 6, 6, 6).Padding(2).Gap(2).Radius(8).Background(fg.Alpha(.045)).Children(func() {
+	ui.Row(c.Key("scope")).Height(28).Shrink(0).Margin(2, 6, 6, 6).Padding(2).Gap(2).Radius(radiusControl + 2).Background(fg.Alpha(.045)).Children(func() {
 		for _, scope := range []struct{ id, name, icon string }{{"", "Working tree", "folder"}, {"session", "This session", "spark"}} {
 			n := len(a.git.Changes)
 			if scope.id == "session" {
@@ -156,7 +156,7 @@ func (a *App) scopeBar(c *ui.Context, s *workspace.Session) {
 				}
 			}
 			on := a.changeScope == scope.id
-			e := ui.ButtonBase(c.Key("scope-" + scope.icon)).Label(Tf("Change scope %s", T(scope.name))).Height(24).Grow(1).Basis(0).Center().Gap(6).Radius(6).TextColor(muted)
+			e := ui.ButtonBase(c.Key("scope-" + scope.icon)).Label(Tf("Change scope %s", T(scope.name))).Height(24).Grow(1).Basis(0).Center().Gap(6).Radius(radiusControl).TextColor(muted)
 			if scope.id == "session" {
 				e.Tooltip(T("Compared with the session's starting snapshot, including committed changes"))
 			} else {
@@ -171,17 +171,17 @@ func (a *App) scopeBar(c *ui.Context, s *workspace.Session) {
 			e.Transition(fade).Children(func() {
 				// The scope chosen lies on a card that slides between them.
 				if on {
-					ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(6).Background(bgCenter).Border(1, edge).
+					ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(radiusControl).Background(bgCenter).Border(1, edge).
 						Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .1)).IgnoreInput(true).ZIndex(-1).Transition(ui.ElementTransition{Animation: &slide, Match: scopeMark{}})
 				}
 				icon(c, scope.icon).Size(13, 13)
-				ui.Text(c, T(scope.name)).FontSize(11).SingleLine()
+				ui.Text(c, T(scope.name)).FontSize(textSmall).SingleLine()
 				if n > 0 {
 					col := faint
 					if on {
 						col = accent
 					}
-					ui.Textf(c, "%d", n).FontSize(10).TextColor(col).ContentTransition(ui.ContentTransition{Numeric: true})
+					ui.Textf(c, "%d", n).FontSize(textMicro).TextColor(col).ContentTransition(ui.ContentTransition{Numeric: true})
 				}
 			}).OnClick(func() {
 				a.changeScope = id
@@ -198,7 +198,7 @@ func (a *App) sessionChangesView(c *ui.Context) {
 	switch {
 	case r.err != "":
 		a.emptyPanel(c, "branch", T("Couldn't read this session's changes"))
-		ui.Text(c, r.err).FontSize(10).TextColor(muted).Padding(12)
+		ui.Text(c, r.err).FontSize(textMicro).TextColor(muted).Padding(12)
 	case r.loading && len(r.changes) == 0:
 		a.emptyPanel(c, "refresh", T("Reading this session's changes…"))
 	case len(r.changes) == 0:
@@ -221,16 +221,16 @@ func (a *App) sessionChangesView(c *ui.Context) {
 
 // changeRow is a file's status letter, name and folder.
 func (a *App) changeRow(c *ui.Context, ch gitrepo.Change, status string) ui.Element {
-	e := ui.ButtonBase(c.Key("diff")).Label(Tf("Diff %s", ch.Path)).Grow(1).MinWidth(0).Padding(4, 6).Gap(9).Radius(6).Background(hover.Alpha(0))
+	e := ui.ButtonBase(c.Key("diff")).Label(Tf("Diff %s", ch.Path)).Grow(1).MinWidth(0).Padding(4, 6).Gap(8).Radius(radiusControl).Background(fillHover.Alpha(0))
 	if e.Hovered() {
-		e.Background(hover)
+		e.Background(fillHover)
 	}
 	return e.Transition(fade).Children(func() {
 		a.statusTile(c, status, 18)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, filepath.Base(ch.Path)).FontSize(12).SingleLine()
+			ui.Text(c, filepath.Base(ch.Path)).FontSize(textBody).SingleLine()
 			if dir := filepath.Dir(ch.Path); dir != "." {
-				ui.Text(c, dir).FontSize(10).SingleLine().TextColor(faint)
+				ui.Text(c, dir).FontSize(textMicro).SingleLine().TextColor(faint)
 			}
 		})
 	})
@@ -239,13 +239,13 @@ func (a *App) changeRow(c *ui.Context, ch gitrepo.Change, status string) ui.Elem
 // changeLine is a file's row in a tree: its status and name, indented
 // under its folder.
 func (a *App) changeLine(c *ui.Context, ch gitrepo.Change, status string, indent float32) ui.Element {
-	e := ui.ButtonBase(c.Key("diff")).Label(Tf("Diff %s", ch.Path)).Height(24).Grow(1).MinWidth(0).Padding(0, 6, 0, indent+17).Gap(7).Radius(5).Background(hover.Alpha(0))
+	e := ui.ButtonBase(c.Key("diff")).Label(Tf("Diff %s", ch.Path)).Height(24).Grow(1).MinWidth(0).Padding(0, 6, 0, indent+17).Gap(8).Radius(radiusControl).Background(fillHover.Alpha(0))
 	if e.Hovered() {
-		e.Background(hover)
+		e.Background(fillHover)
 	}
 	return e.Transition(fade).Children(func() {
 		a.statusTile(c, status, 16)
-		ui.Text(c, path.Base(ch.Path)).FontSize(12).SingleLine().Grow(1).MinWidth(0)
+		ui.Text(c, path.Base(ch.Path)).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
 	}).Tooltip(ch.Path)
 }
 
@@ -257,7 +257,7 @@ func (a *App) statusTile(c *ui.Context, status string, size float32) {
 	} else if status == "D" {
 		col = red
 	}
-	ui.Box(c).Size(size, size).Radius(4).Center().Background(col.Alpha(.14)).Shrink(0).Children(func() {
+	ui.Box(c).Size(size, size).Radius(radiusSmall).Center().Background(col.Alpha(.14)).Shrink(0).Children(func() {
 		ui.Text(c, status).Font(a.monoFont()).Bold().FontSize(min(11, size*.66)).TextColor(col)
 	})
 }

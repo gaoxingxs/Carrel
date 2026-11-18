@@ -168,19 +168,19 @@ func (a *App) coreSetup(c *ui.Context) {
 	switch {
 	case a.install.Running:
 		ui.Spinner(c).Size(12, 12)
-		ui.Text(c, T(a.install.Task)).FontSize(12).TextColor(muted)
+		ui.Text(c, T(a.install.Task)).FontSize(textBody).TextColor(muted)
 	case a.core != nil:
 		ui.Box(c).Size(6, 6).Radius(3).Background(green)
-		ui.Text(c, "herdr-core "+a.coreVersion).FontSize(12)
+		ui.Text(c, "herdr-core "+a.coreVersion).FontSize(textBody)
 	case a.coreRunning && a.coreErr != "":
-		ui.Text(c, T("herdr-core not connected")).FontSize(12).TextColor(yellow).Tooltip(a.coreErr)
+		ui.Text(c, T("herdr-core not connected")).FontSize(textBody).TextColor(yellow).Tooltip(a.coreErr)
 	case a.coreRunning:
-		ui.Text(c, T("Connecting to herdr-core…")).FontSize(12).TextColor(muted)
+		ui.Text(c, T("Connecting to herdr-core…")).FontSize(textBody).TextColor(muted)
 	default:
-		ui.Text(c, T("Local terminals")).FontSize(12)
+		ui.Text(c, T("Local terminals")).FontSize(textBody)
 		label := T("Install herdr-core")
 		if a.install.Failed {
-			ui.Text(c, T(a.install.Fail)).FontSize(12).TextColor(red)
+			ui.Text(c, T(a.install.Fail)).FontSize(textBody).TextColor(red)
 			button(c, "install-output", T("Show output")).OnClick(a.showInstallOutput)
 			label = T("Retry")
 		}
@@ -197,9 +197,9 @@ func (a *App) coreSettings(c *ui.Context) {
 	if srv.Path == "" && a.core == nil {
 		settingRow(c, T("Terminal backend"), func() { a.coreSetup(c) })
 		ui.Row(c.Key("core-install")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, T("Install command")).Width(settingLabel).FontSize(12).TextColor(muted)
+			ui.Text(c, T("Install command")).Width(settingLabel).FontSize(textBody).TextColor(muted)
 			argv := coreInstaller()
-			ui.Text(c, argv[len(argv)-1]).Font(a.monoFont()).FontSize(11).TextColor(faint).Grow(1).MinWidth(0).Selectable()
+			ui.Text(c, argv[len(argv)-1]).Font(a.monoFont()).FontSize(textSmall).TextColor(faint).Grow(1).MinWidth(0).Selectable()
 		})
 		return
 	}
@@ -210,26 +210,26 @@ func (a *App) coreSettings(c *ui.Context) {
 		})
 	})
 	ui.Row(c.Key("core-server")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, "herdr-core").Width(settingLabel).FontSize(12).TextColor(muted).Margin(3, 0, 0, 0)
+		ui.Text(c, "herdr-core").Width(settingLabel).FontSize(textBody).TextColor(muted).Margin(3, 0, 0, 0)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-			ui.Row(c).Height(20).Gap(7).Children(func() {
+			ui.Row(c).Height(20).Gap(8).Children(func() {
 				switch {
 				case a.install.Running:
 					ui.Spinner(c).Size(12, 12)
-					ui.Text(c, T(a.install.Task)).FontSize(12).TextColor(muted)
+					ui.Text(c, T(a.install.Task)).FontSize(textBody).TextColor(muted)
 				case srv.PID != 0:
 					ui.Box(c).Size(6, 6).Radius(3).Background(green)
-					ui.Text(c, srv.Version).FontSize(12)
-					ui.Text(c, Tf("%d terminals", srv.Live)+" · "+Tf("up %s", humanDuration(time.Duration(srv.UptimeMs)*time.Millisecond))+" · PID "+strconv.Itoa(srv.PID)).FontSize(11).TextColor(faint).SingleLine()
+					ui.Text(c, srv.Version).FontSize(textBody)
+					ui.Text(c, Tf("%d terminals", srv.Live)+" · "+Tf("up %s", humanDuration(time.Duration(srv.UptimeMs)*time.Millisecond))+" · PID "+strconv.Itoa(srv.PID)).FontSize(textSmall).TextColor(faint).SingleLine()
 				default:
 					ui.Box(c).Size(6, 6).Radius(3).Background(faint)
-					ui.Text(c, T("Not running")).FontSize(12).TextColor(muted).Tooltip(srv.Err)
+					ui.Text(c, T("Not running")).FontSize(textBody).TextColor(muted).Tooltip(srv.Err)
 				}
 				if a.install.Failed {
-					ui.Text(c, T(a.install.Fail)).FontSize(12).TextColor(red)
+					ui.Text(c, T(a.install.Fail)).FontSize(textBody).TextColor(red)
 				}
 			})
-			ui.Text(c, srv.Path).Font(a.monoFont()).FontSize(10).TextColor(faint).SingleLine().Tooltip(srv.Path).Selectable()
+			ui.Text(c, srv.Path).Font(a.monoFont()).FontSize(textMicro).TextColor(faint).SingleLine().Tooltip(srv.Path).Selectable()
 			ui.Row(c).Gap(8).Children(func() {
 				running := a.install.Running
 				button(c, "core-update", T("Update")).Disabled(running).OnClick(a.updateCore)
@@ -257,7 +257,7 @@ func humanDuration(d time.Duration) string {
 // setupCard is the first screen's checklist: a project, the agents found,
 // and the terminal backend.
 func (a *App) setupCard(c *ui.Context) {
-	ui.Column(c.Key("setup")).Width(460).Padding(6, 18).Radius(12).Background(bgSide).Border(1, border).Children(func() {
+	ui.Column(c.Key("setup")).Width(460).Padding(6, 18).Radius(radiusDialog).Background(bgSide).Border(1, border).Children(func() {
 		first := true
 		step := func(label string, done bool, fn func()) {
 			row := ui.Row(c).Height(48).Gap(12)
@@ -272,14 +272,14 @@ func (a *App) setupCard(c *ui.Context) {
 				} else {
 					mark.Border(1.5, faint)
 				}
-				ui.Text(c, label).Width(76).FontSize(12).TextColor(muted)
+				ui.Text(c, label).Width(76).FontSize(textBody).TextColor(muted)
 				ui.Row(c).Grow(1).Gap(8).Children(fn)
 			})
 		}
 		p := a.state.Project(a.state.ActiveProject)
 		step(T("Project"), p != nil, func() {
 			if p != nil {
-				ui.Text(c, p.Name).FontSize(12).SingleLine()
+				ui.Text(c, p.Name).FontSize(textBody).SingleLine()
 				return
 			}
 			button(c, "add-first-project", T("Add your first project")).OnClick(func() { a.editProject("") })
@@ -298,11 +298,11 @@ func (a *App) setupCard(c *ui.Context) {
 				if !found {
 					label = name + " · " + T("Not installed")
 				}
-				e := ui.ButtonBase(c.Key(name)).Label(label).Tooltip(label).Size(32, 32).Center().Radius(8).Background(hover.Alpha(0)).Disabled(!found || p == nil)
+				e := ui.ButtonBase(c.Key(name)).Label(label).Tooltip(label).Size(32, 32).Center().Radius(radiusControl).Background(fillHover.Alpha(0)).Disabled(!found || p == nil)
 				if !found {
 					e.Opacity(.4)
 				} else if e.Hovered() && p != nil {
-					e.Background(hover)
+					e.Background(fillHover)
 				}
 				e.Transition(fade).Children(func() { agentIcon(c, name, 26) }).OnClick(func() {
 					if err := a.startAgent(name, "", "", ""); err != nil {

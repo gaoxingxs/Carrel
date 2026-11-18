@@ -103,9 +103,9 @@ func (a *App) commitPanel(c *ui.Context, cv *commitView) {
 	cm := cv.Commit
 	ui.Row(c.Key("commit-bar")).Height(30).Shrink(0).Padding(0, 10, 0, 2).Gap(4).Children(func() {
 		iconButton(c, "commit-back", "back", T("Back to the graph")).Size(26, 26).OnClick(func() { a.commit = nil })
-		ui.Text(c, cm.Short).Font(a.monoFont()).FontSize(11).TextColor(accent).Selectable().Tooltip(cm.Hash)
+		ui.Text(c, cm.Short).Font(a.monoFont()).FontSize(textSmall).TextColor(accentInk).Selectable().Tooltip(cm.Hash)
 		ui.Spacer(c)
-		ui.Text(c, cm.Time.Format("2006-01-02 15:04")).FontSize(10).TextColor(faint).SingleLine()
+		ui.Text(c, cm.Time.Format("2006-01-02 15:04")).FontSize(textMicro).TextColor(faint).SingleLine()
 	})
 	subject, body := cm.Subject, ""
 	if msg := cv.Detail.Message; msg != "" {
@@ -113,27 +113,27 @@ func (a *App) commitPanel(c *ui.Context, cv *commitView) {
 		body = strings.TrimSpace(body)
 	}
 	ui.Column(c.Key("commit-head")).Shrink(0).Padding(2, 12, 10, 12).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-		ui.Text(c, subject).FontSize(13).FontWeight(600).Selectable()
+		ui.Text(c, subject).FontSize(textLabel).FontWeight(600).Selectable()
 		if body != "" {
 			ui.Scroll(c.Key("commit-body")).MaxHeight(150).Children(func() {
-				ui.Text(c, body).FontSize(11).TextColor(muted).Selectable()
+				ui.Text(c, body).FontSize(textSmall).TextColor(muted).Selectable()
 			})
 		}
-		ui.Row(c).Gap(7).Margin(2, 0, 0, 0).Children(func() {
+		ui.Row(c).Gap(8).Margin(2, 0, 0, 0).Children(func() {
 			initial := "?"
 			if r := []rune(cm.Author); len(r) > 0 {
 				initial = strings.ToUpper(string(r[0]))
 			}
-			ui.Box(c).Size(18, 18).Radius(9).Center().Background(accent.Alpha(.16)).Shrink(0).Children(func() {
-				ui.Text(c, initial).FontSize(10).FontWeight(600).TextColor(accent)
+			ui.Box(c).Size(18, 18).Radius(9).Center().Background(primary.step(4)).Shrink(0).Children(func() {
+				ui.Text(c, initial).FontSize(textMicro).FontWeight(600).TextColor(accentInk)
 			})
-			ui.Text(c, cm.Author).FontSize(11).SingleLine().Shrink(1).MinWidth(0).Tooltip(cv.Detail.Email)
+			ui.Text(c, cm.Author).FontSize(textSmall).SingleLine().Shrink(1).MinWidth(0).Tooltip(cv.Detail.Email)
 			if len(cm.Parents) > 1 {
-				ui.Text(c, T("Merge")).FontSize(10).TextColor(faint).Padding(0, 5).Radius(4).Border(1, border).Shrink(0)
+				ui.Text(c, T("Merge")).FontSize(textMicro).TextColor(faint).Padding(0, 5).Radius(radiusSmall).Border(1, border).Shrink(0)
 			}
 		})
 		if cm.Refs != "" {
-			ui.Text(c, cm.Refs).FontSize(10).TextColor(green).Selectable()
+			ui.Text(c, cm.Refs).FontSize(textMicro).TextColor(green).Selectable()
 		}
 	})
 	switch {

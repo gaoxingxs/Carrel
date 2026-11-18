@@ -114,7 +114,7 @@ func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool)
 				var resume func()
 				if s := a.state.Session(id); s != nil {
 					resume = func() {
-						button(c, "resume-"+id, resumeLabel(*s)).Height(22).FontSize(11).OnClick(func() { a.restartSession(id) })
+						button(c, "resume-"+id, resumeLabel(*s)).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.restartSession(id) })
 					}
 				}
 				paneNotice(c, "file", T("History snapshot"), muted, resume)
@@ -128,7 +128,7 @@ func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool)
 					if s := a.state.Session(id); s != nil {
 						label, run = resumeLabel(*s), func() { a.restartSession(id) }
 					}
-					button(c, "restart-"+id, label).Height(22).FontSize(11).OnClick(run)
+					button(c, "restart-"+id, label).Height(heightSmall).FontSize(textSmall).OnClick(run)
 				})
 			}
 		}
@@ -147,7 +147,7 @@ func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool)
 func paneNotice(c *ui.Context, ic, text string, col ui.Color, action func()) {
 	ui.Row(c).Height(30).Shrink(0).Padding(0, 4, 0, 14).Gap(8).Radius(cardRadius - cardInset).Background(col.Alpha(.08)).Children(func() {
 		icon(c, ic).Size(12, 12).TextColor(col)
-		ui.Text(c, text).FontSize(11).TextColor(col).Grow(1)
+		ui.Text(c, text).FontSize(textSmall).TextColor(col).Grow(1)
 		if action != nil {
 			action()
 		}
@@ -165,7 +165,7 @@ func (a *App) besidePane(c *ui.Context, id string, l *liveSession) {
 			if l.Detected.Name != "" {
 				agentIcon(c, l.Detected.Name, 18)
 			}
-			ui.Text(c, name).FontSize(11).TextColor(muted).SingleLine().Grow(1)
+			ui.Text(c, name).FontSize(textSmall).TextColor(muted).SingleLine().Grow(1)
 			statusDot(c, l.Status, 6)
 			iconButton(c, "swap", "arrow", T("Bring to front")).Size(22, 22).OnClick(func() { a.selectTab(id) })
 			iconButton(c, "unsplit", "close", T("Close split")+" · "+shortcut("\\")).Size(22, 22).OnClick(func() { a.splitID = "" })

@@ -211,12 +211,12 @@ func (a *App) chatToolDiff(c *ui.Context, v *chatView, id, text string) bool {
 		return false
 	}
 	for i, f := range b.diffs {
-		ui.Column(c.Key(i)).FillWidth().Gap(5).Children(func() {
+		ui.Column(c.Key(i)).FillWidth().Gap(6).Children(func() {
 			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				ui.Text(c, f.name).Font(a.monoFont()).FontSize(11).Grow(1).MinWidth(0).Selectable()
+				ui.Text(c, f.name).Font(a.monoFont()).FontSize(textSmall).Grow(1).MinWidth(0).Selectable()
 				if f.added+f.removed > 0 {
-					ui.Textf(c, "+%d", f.added).FontSize(11).TextColor(green)
-					ui.Textf(c, "−%d", f.removed).FontSize(11).TextColor(red)
+					ui.Textf(c, "+%d", f.added).FontSize(textSmall).TextColor(green)
+					ui.Textf(c, "−%d", f.removed).FontSize(textSmall).TextColor(red)
 				}
 			})
 			if f.lines > 0 {
@@ -226,6 +226,6 @@ func (a *App) chatToolDiff(c *ui.Context, v *chatView, id, text string) bool {
 			}
 		})
 	}
-	button(c, "raw-tool-input", T("View tool input")).Height(24).FontSize(11).OnClick(func() { a.openChatDetail(v, text) })
+	button(c, "raw-tool-input", T("View tool input")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatDetail(v, text) })
 	return true
 }

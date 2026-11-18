@@ -165,10 +165,10 @@ func (a *App) tasksButton(c *ui.Context) {
 	a.taskGroups()
 	navButton(c, "tasks-button", T("Tasks"), a.tasks.Open).Children(func() {
 		icon(c, "todo").Size(15, 15)
-		ui.Text(c, T("Tasks")).FontSize(13)
+		ui.Text(c, T("Tasks")).FontSize(textLabel)
 		ui.Box(c).Grow(1)
 		if a.tasks.remaining > 0 {
-			ui.Textf(c, "%d", a.tasks.remaining).FontSize(11).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
+			ui.Textf(c, "%d", a.tasks.remaining).FontSize(textSmall).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
 		}
 	}).OnClick(a.toggleTasks).Tooltip(shortcut("D"))
 }
@@ -176,21 +176,21 @@ func (a *App) tasksButton(c *ui.Context) {
 func (a *App) tasksView(c *ui.Context) {
 	a.taskGroups()
 	b := &a.tasks
-	body := card(ui.Column(c.Key("task-board")).Fill().MinWidth(0).MinHeight(0), bgCenter).Padding(20).Gap(14)
+	body := card(ui.Column(c.Key("task-board")).Fill().MinWidth(0).MinHeight(0), bgCenter).Padding(20).Gap(12)
 	compact := body.Bounds().W < 650
 	body.Children(func() {
 		ui.Row(c).Gap(12).Shrink(0).Children(func() {
-			ui.Text(c, T("Tasks")).FontSize(22).FontWeight(700)
+			ui.Text(c, T("Tasks")).FontSize(textDisplay).FontWeight(700)
 			if !compact {
-				ui.Text(c, Tf("%d remaining", b.remaining)).FontSize(12).TextColor(muted)
+				ui.Text(c, Tf("%d remaining", b.remaining)).FontSize(textBody).TextColor(muted)
 			}
 			ui.Box(c).Grow(1)
-			ui.TextInput(c.Key("task-search"), &b.Query).Label(T("Search tasks")).Placeholder(T("Search tasks")).Width(160).Height(30)
-			ui.Checkbox(c.Key("task-show-done"), &b.ShowDone, T("Show completed")).FontSize(12)
+			ui.TextInput(c.Key("task-search"), &b.Query).Label(T("Search tasks")).Placeholder(T("Search tasks")).Width(160).Height(heightControl)
+			ui.Checkbox(c.Key("task-show-done"), &b.ShowDone, T("Show completed")).FontSize(textBody)
 			iconButton(c, "close-tasks", "close", T("Close tasks")).OnClick(func() { b.Open = false })
 		})
 		ui.Row(c).Gap(8).Shrink(0).Children(func() {
-			input := ui.TextInput(c.Key("quick-task"), &b.Draft).Label(T("New task")).Placeholder(T("Capture a task, press Enter…")).Height(38).Grow(1).OnSubmit(a.quickTask)
+			input := ui.TextInput(c.Key("quick-task"), &b.Draft).Label(T("New task")).Placeholder(T("Capture a task, press Enter…")).Height(heightControl).Grow(1).OnSubmit(a.quickTask)
 			if b.focusInput {
 				input.Focus()
 				b.focusInput = false
@@ -202,7 +202,7 @@ func (a *App) tasksView(c *ui.Context) {
 				}
 				dot.Children(func() { ui.Box(c).Size(12, 12).Radius(6).Background(taskColor(q)) }).OnClick(func() { b.Quadrant = q })
 			}
-			iconButton(c, "add-task", "plus", T("Add task")).Size(36, 36).Background(accent.Alpha(.12)).Disabled(strings.TrimSpace(b.Draft) == "").OnClick(a.quickTask)
+			iconButton(c, "add-task", "plus", T("Add task")).Size(36, 36).Background(primary.step(3)).TextColor(accentInk).Disabled(strings.TrimSpace(b.Draft) == "").OnClick(a.quickTask)
 		})
 		for row := range 2 {
 			ui.Row(c.Key(row)).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Gap(12).Children(func() {
@@ -216,7 +216,7 @@ func (a *App) tasksView(c *ui.Context) {
 
 func (a *App) taskQuadrant(c *ui.Context, q int) {
 	color := taskColor(q)
-	box := ui.Column(c).Label(Tf("Quadrant %d", q+1)).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Radius(10).Background(color.Alpha(.07)).Border(1, color.Alpha(.15)).Padding(10).Gap(8)
+	box := ui.Column(c).Label(Tf("Quadrant %d", q+1)).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Radius(radiusSurface).Background(color.Alpha(.07)).Border(1, color.Alpha(.15)).Padding(10).Gap(8)
 	if _, over := ui.DragOver[taskDrag](box); over {
 		box.Border(2, color)
 	}
@@ -225,17 +225,17 @@ func (a *App) taskQuadrant(c *ui.Context, q int) {
 	}
 	items := a.tasks.groups[q]
 	box.Children(func() {
-		ui.Row(c).Height(26).Shrink(0).Gap(7).Children(func() {
+		ui.Row(c).Height(26).Shrink(0).Gap(8).Children(func() {
 			ui.Box(c).Size(7, 7).Radius(4).Background(color)
-			ui.Text(c, quadrantNames()[q]).FontSize(12).FontWeight(600).SingleLine().Grow(1)
-			ui.Textf(c, "%d", len(items)).FontSize(11).TextColor(muted)
+			ui.Text(c, quadrantNames()[q]).FontSize(textBody).FontWeight(600).SingleLine().Grow(1)
+			ui.Textf(c, "%d", len(items)).FontSize(textSmall).TextColor(muted)
 			iconButton(c, "add", "plus", T("Add task here")).Size(24, 24).OnClick(func() { a.editTask("", q) })
 		})
 		list := &a.tasks.lists[q]
 		list.Key = func(i int) any { return items[i].ID }
-		ui.List(c.Key("cards"), list, len(items), func(i int) { a.taskCard(c.Key(items[i].ID), items[i]) }).Grow(1).MinHeight(0).Gap(7).Children(func() {
+		ui.List(c.Key("cards"), list, len(items), func(i int) { a.taskCard(c.Key(items[i].ID), items[i]) }).Grow(1).MinHeight(0).Gap(8).Children(func() {
 			if len(items) == 0 {
-				ui.Text(c, T("No tasks")).FontSize(12).TextColor(faint).Padding(18, 8)
+				ui.Text(c, T("No tasks")).FontSize(textBody).TextColor(faint).Padding(18, 8)
 			}
 		})
 	})
@@ -243,7 +243,7 @@ func (a *App) taskQuadrant(c *ui.Context, q int) {
 
 func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 	busy := a.taskStart.Busy && a.taskStart.ID == t.ID
-	ui.Column(c.Key("card")).Height(94).FillWidth().Radius(7).Background(bgCenter).Border(1, border).Padding(9, 10).Gap(5).Children(func() {
+	ui.Column(c.Key("card")).Height(94).FillWidth().Radius(radiusControl).Background(bgCenter).Border(1, border).Padding(9, 10).Gap(6).Children(func() {
 		ui.Row(c).Gap(8).Grow(1).MinHeight(0).Children(func() {
 			done := t.Done
 			label := Tf("Complete %s", t.Title)
@@ -261,12 +261,12 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 				if t.Done {
 					tone = faint
 				}
-				ui.Text(c, t.Title).FontSize(13).TextColor(tone).MaxLines(2)
+				ui.Text(c, t.Title).FontSize(textLabel).TextColor(tone).MaxLines(2)
 			}).OnClick(func() { a.editTask(t.ID, t.Quadrant) })
 		})
-		ui.Row(c).Height(24).Shrink(0).Gap(5).Children(func() {
+		ui.Row(c).Height(24).Shrink(0).Gap(6).Children(func() {
 			if p := a.state.Project(t.ProjectID); p != nil {
-				ui.Text(c, p.Name).FontSize(11).TextColor(muted).SingleLine().Grow(1)
+				ui.Text(c, p.Name).FontSize(textSmall).TextColor(muted).SingleLine().Grow(1)
 			} else {
 				ui.Box(c).Grow(1)
 			}
@@ -278,7 +278,7 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 				if busy {
 					label = T("Starting…")
 				}
-				button(c, "start", label).Height(24).FontSize(11).Disabled(busy).OnClick(func() { a.taskPrimary(t.ID) })
+				button(c, "start", label).Height(heightSmall).FontSize(textSmall).Disabled(busy).OnClick(func() { a.taskPrimary(t.ID) })
 			}
 			iconButton(c, "more", "more", Tf("Task actions: %s", t.Title)).Size(26, 24).PopoverMenuButton(func(m *ui.Menu) {
 				if m.Item(T("Edit task")).Chosen() {
@@ -305,16 +305,16 @@ func (a *App) taskDialogs(c *ui.Context) {
 	modal(c, "task-edit", &a.taskEdit.Open, 540, func() {
 		f := &a.taskEdit
 		dialogTitle(c, T("Edit task"))
-		ui.TextInput(c.Key("task-title"), &f.Title).Label(T("Task title")).Placeholder(T("Task title")).Height(36).AutoFocus()
+		ui.TextInput(c.Key("task-title"), &f.Title).Label(T("Task title")).Placeholder(T("Task title")).Height(heightControl).AutoFocus()
 		ui.TextArea(c.Key("task-notes"), &f.Notes).Label(T("Task notes")).Placeholder(T("Details for the agent…")).Height(170)
 		name := quadrantNames()[max(0, min(f.Quadrant, 3))]
-		ui.Select(c.Key("quadrant"), &name, quadrantNames()).Label(T("Priority")).OnChange(func() { f.Quadrant = slices.Index(quadrantNames(), name) })
+		dropdown(c, "quadrant", &name, quadrantNames()).Label(T("Priority")).OnChange(func() { f.Quadrant = slices.Index(quadrantNames(), name) })
 		if f.Error != "" {
-			ui.Text(c, f.Error).TextColor(red).FontSize(12)
+			ui.Text(c, f.Error).TextColor(red).FontSize(textBody)
 		}
 		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
 			button(c, "cancel", T("Cancel")).OnClick(func() { f.Open = false })
-			ui.PrimaryButton(c, T("Save task")).Height(32).OnClick(a.saveTask)
+			primaryButton(c, "save-task", T("Save task")).OnClick(a.saveTask)
 		})
 	})
 	a.taskStartDialog(c)
