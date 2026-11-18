@@ -15,7 +15,6 @@ import (
 type checkoutGroup struct {
 	Key                  checkoutKey
 	Label, Path, MoreKey string
-	Missing              bool
 	Sessions             []int
 }
 
@@ -79,7 +78,9 @@ func (a *App) ensureCheckoutGroups() {
 	index := map[checkoutKey]*checkoutGroup{}
 	for _, w := range a.state.Worktrees {
 		p := a.state.Project(w.ProjectID)
-		if p == nil || workspace.SamePath(w.Path, p.Root) {
+		// A worktree whose folder is gone is not listed. Its record stays,
+		// so that its sessions fail on resume rather than start in main.
+		if p == nil || w.Missing || workspace.SamePath(w.Path, p.Root) {
 			continue
 		}
 		if len(groups[p.ID]) == 0 {
@@ -89,7 +90,7 @@ func (a *App) ensureCheckoutGroups() {
 		if name == "" {
 			name = filepath.Base(w.Path)
 		}
-		groups[p.ID] = append(groups[p.ID], &checkoutGroup{Key: checkoutKey{p.ID, w.Path}, Label: name, Path: w.Path, MoreKey: p.ID + "\x00" + w.Path, Missing: w.Missing})
+		groups[p.ID] = append(groups[p.ID], &checkoutGroup{Key: checkoutKey{p.ID, w.Path}, Label: name, Path: w.Path, MoreKey: p.ID + "\x00" + w.Path})
 	}
 	for _, list := range groups {
 		for _, g := range list {
@@ -193,8 +194,8 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 			a.checkoutCollapsed[g.Key] = !a.checkoutCollapsed[g.Key]
 		})
 		w := a.state.Worktree(g.Key.project, g.Key.cwd)
-		removable := w != nil && w.Managed && !w.Missing
-		unusable := g.Missing || a.worktrees.Busy
+		removable := w != nil && w.Managed
+		unusable := a.worktrees.Busy
 		remove := func() { a.askRemoveWorktree(g.Key.project, g.Key.cwd) }
 		// The checkout is chosen first, so the terminal starts in it; were
 		// it refused, none starts in the wrong one.
@@ -224,9 +225,6 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 				ui.Text(c, name).SingleLine().FontSize(textSmall).Shrink(1).MinWidth(0)
 				if g.Key.cwd == "" {
 					ui.Text(c, T("Main")).FontSize(textMicro).TextColor(faint)
-				}
-				if g.Missing {
-					ui.Text(c, T("Missing")).FontSize(textMicro).TextColor(yellow)
 				}
 				ui.Box(c).Grow(1)
 			}).OnClick(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) })

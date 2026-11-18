@@ -425,7 +425,9 @@ func (a *App) worktreeDialog(c *ui.Context) {
 		ui.Scroll(c.Key("worktree-list")).MaxHeight(230).Children(func() {
 			ui.Column(c).Gap(4).Children(func() {
 				for _, w := range f.Trees {
-					if w.Bare {
+					// Git still registers a worktree whose folder is gone
+					// until it is pruned; it is not one to show.
+					if w.Bare || w.Prunable {
 						continue
 					}
 					name := w.Branch
@@ -436,7 +438,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 						name = T("Main checkout") + " · " + name
 					}
 					ui.Row(c.Key(w.Path)).Gap(8).Children(func() {
-						b := button(c, "select", name).Grow(1).Tooltip(w.Path).Disabled(f.Busy || w.Prunable)
+						b := button(c, "select", name).Grow(1).Tooltip(w.Path).Disabled(f.Busy)
 						if p := a.currentProject(); p != nil && workspace.SamePath(p.Root, w.Path) {
 							b.Border(1, accent)
 						}
@@ -444,11 +446,8 @@ func (a *App) worktreeDialog(c *ui.Context) {
 						if w.Locked {
 							ui.Text(c, T("Locked")).FontSize(textSmall).TextColor(muted)
 						}
-						if w.Prunable {
-							ui.Text(c, T("Missing")).FontSize(textSmall).TextColor(yellow)
-						}
 						if record := a.state.Worktree(f.ProjectID, w.Path); record != nil && record.Managed {
-							iconButton(c, "remove", "close", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked || w.Prunable).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
+							iconButton(c, "remove", "close", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
 						}
 					})
 				}

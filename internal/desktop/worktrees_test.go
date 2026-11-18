@@ -178,6 +178,10 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	if a.currentProject().Root != p.Root {
 		t.Fatal("did not return to main")
 	}
+	tt.Advance(time.Second)
+	if _, ok := tt.Find("Switch to worktree feat/ui"); ok {
+		t.Fatal("removed worktree still listed")
+	}
 	if err = a.launch(workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Cwd: record.Path}, p); err == nil {
 		t.Fatal("missing session silently resumed in main")
 	}

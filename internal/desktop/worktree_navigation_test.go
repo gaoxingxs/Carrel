@@ -151,17 +151,23 @@ func TestWorktreeListPlainProjectAndMissingCheckout(t *testing.T) {
 			t.Fatal("plain repo gained checkout rows")
 		}
 	}
+	// A worktree whose folder is gone is not listed, even when searched
+	// for; its record stays, so its sessions cannot resume in main.
 	w.Missing = true
 	a.state.Worktrees = []workspace.Worktree{w}
+	a.checkoutGroups = nil
 	tt := ui.NewTester(a.view, 1440, 900)
-	e, ok := tt.Access("切换到工作树 feat/worktrees")
-	if !ok || !e.Disabled {
-		t.Fatal("missing checkout selectable")
+	if _, ok := tt.Access("切换到工作树 feat/worktrees"); ok {
+		t.Fatal("missing checkout listed")
 	}
 	a.search = "feat/worktrees"
-	rows := a.sidebarRows()
-	if len(rows) != 3 || rows[0].Project == nil || rows[1].Checkout == nil {
-		t.Fatalf("empty matching checkout hidden: %+v", rows)
+	for _, r := range a.sidebarRows() {
+		if r.Checkout != nil {
+			t.Fatalf("missing checkout matched a search: %+v", r.Checkout)
+		}
+	}
+	if a.state.Worktree(p.ID, w.Path) == nil {
+		t.Fatal("missing worktree's record dropped")
 	}
 }
 

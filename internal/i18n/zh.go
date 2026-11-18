@@ -194,7 +194,6 @@ var zh = map[string]string{
 	"Reading worktrees…": "正在读取工作树…",
 	"Detached HEAD":      "分离的 HEAD",
 	"Locked":             "已锁定",
-	"Missing":            "已缺失",
 	"New branch":         "新建分支",
 	"Existing branch":    "已有分支",
 	"Branch":             "分支",
