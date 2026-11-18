@@ -145,6 +145,25 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	if !strings.Contains(a.confirmText, "feat/ui") {
 		t.Fatalf("confirmation does not name the branch: %q", a.confirmText)
 	}
+	// Build output, ignored, is named and deleted only on a second yes.
+	if err := os.WriteFile(filepath.Join(p.Root, ".git", "info", "exclude"), []byte("dist/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "dist"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "dist", "app.exe"), []byte("build\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	click(t, tt, "Confirm")
+	waitUI(t, tt, func() bool { return !a.worktrees.Busy && a.confirmOpen })
+	if !strings.Contains(a.confirmText, "dist/") {
+		t.Fatalf("ignored files not named: %q", a.confirmText)
+	}
+	if _, err := os.Stat(filepath.Join(path, "dist", "app.exe")); err != nil {
+		t.Fatalf("ignored files deleted before the second yes: %v", err)
+	}
+	tt.Advance(time.Second)
 	click(t, tt, "Confirm")
 	waitUI(t, tt, func() bool { return !a.worktrees.Busy && !a.worktrees.Loading })
 	if a.worktrees.Open {
