@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
@@ -132,14 +133,26 @@ func (a *App) dialogs(c *ui.Context) {
 	a.paletteView(c)
 	modal(c, "confirm-dialog", &a.confirmOpen, 450, func() {
 		ui.Text(c, a.confirmText).FontSize(textTitle).FontWeight(600).Margin(0, 0, 8, 0)
-		ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
+		if a.confirmWarning != "" {
+			ui.Row(c.Key("confirm-warning")).FillWidth().Padding(10, 12).Gap(10).Radius(radiusControl).
+				Background(danger.step(3)).Border(1, danger.step(6)).AlignItems(ui.Start).Children(func() {
+				icon(c, "alert").Size(16, 16).TextColor(danger.step(11))
+				ui.Text(c, a.confirmWarning).FontSize(textBody).TextColor(danger.step(11)).Grow(1).MinWidth(0)
+			})
+		}
+		ui.Row(c).Justify(ui.End).Gap(10).Margin(4, 0, 0, 0).Children(func() {
 			button(c, "cancel", T("Cancel")).OnClick(func() { a.confirmOpen = false })
-			primaryButton(c, "confirm", T("Confirm")).OnClick(func() {
+			act := func() {
 				a.confirmOpen = false
 				if a.confirmAction != nil {
 					a.confirmAction()
 				}
-			})
+			}
+			if a.confirmWarning != "" {
+				dangerButton(c, "confirm", cmp.Or(a.confirmLabel, T("Confirm"))).OnClick(act)
+			} else {
+				primaryButton(c, "confirm", cmp.Or(a.confirmLabel, T("Confirm"))).OnClick(act)
+			}
 		})
 	})
 }

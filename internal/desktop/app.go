@@ -256,15 +256,16 @@ type App struct {
 	settingsOpen         bool
 	confirmOpen          bool
 	confirmText          string
-	confirmOption        string
-	confirmChecked       bool
-	confirmAction        func()
-	message              string
-	toast                bool // message is yet to show
-	settings             settingsForm
-	phone                phoneState
-	palette              commandPalette
-	paletteList          ui.ListState
+	// A warning makes the confirmation destructive: shown under the
+	// question, with its action named on a red button.
+	confirmWarning, confirmLabel string
+	confirmAction                func()
+	message                      string
+	toast                        bool // message is yet to show
+	settings                     settingsForm
+	phone                        phoneState
+	palette                      commandPalette
+	paletteList                  ui.ListState
 }
 
 func newApp(store *workspace.Store, state workspace.State) *App {
@@ -1025,8 +1026,14 @@ func (a *App) removeProject(id string) {
 	})
 }
 func (a *App) ask(text string, fn func()) {
+	a.askWarning(text, "", "", fn)
+}
+
+// askWarning asks to confirm what loses something: warning says what, and
+// label names the action on its button.
+func (a *App) askWarning(text, warning, label string, fn func()) {
 	a.confirmText = text
-	a.confirmOption, a.confirmChecked = "", false
+	a.confirmWarning, a.confirmLabel = warning, label
 	a.confirmAction = fn
 	a.confirmOpen = true
 }

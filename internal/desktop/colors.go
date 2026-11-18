@@ -45,8 +45,9 @@ var darkScales = scales{
 	green:   hexScale("#0e1512", "#121b17", "#132d21", "#113b29", "#174933", "#20573e", "#28684a", "#2f7c57", "#30a46c", "#33b074", "#3dd68c", "#b1f1cb"),
 }
 
-// The scales in use, which usePalette switches with the theme.
-var gray, primary scale
+// The scales in use, which usePalette switches with the theme; danger is
+// red, for what loses something.
+var gray, primary, danger scale
 
 // Chart series: four hues for the four kinds of tokens, in a fixed order
 // and stepped for each ground. The primary is too quiet to tell apart from
