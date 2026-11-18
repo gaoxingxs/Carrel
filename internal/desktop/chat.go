@@ -20,9 +20,11 @@ import (
 )
 
 type chatBody struct {
-	text string
-	err  bool
-	used uint64
+	text  string
+	err   bool
+	used  uint64
+	diffs []chatFileDiff
+	size  int
 }
 type chatRead struct {
 	ref        agents.ChatRef
@@ -64,8 +66,10 @@ type chatView struct {
 	questionReading              bool
 	questionAfter, questionUntil time.Time
 	questionSent, questionErr    string
+	questionSentAt               time.Time
 	questionNavigationState      string
 	questionDrafts               map[string]*chatQuestionDraft
+	paste                        *chatPaste
 }
 
 func (a *App) chatSource(id string) *workspace.Session {
@@ -102,7 +106,7 @@ func (a *App) chatFor(id string) *chatView {
 		// A transcript can attach or change mid-send (first message, /clear).
 		// Input state continues here; workers resolve the current view by id.
 		v.draft, v.terminal, v.attachments = prev.draft, prev.terminal, prev.attachments
-		v.inputErr, v.pasting, v.sending, v.inputPending = prev.inputErr, prev.pasting, prev.sending, prev.inputPending
+		v.inputErr, v.pasting, v.sending, v.inputPending, v.paste = prev.inputErr, prev.pasting, prev.sending, prev.inputPending, prev.paste
 	}
 	if v.cwd == "" {
 		if p := a.state.Project(s.ProjectID); p != nil {
@@ -202,6 +206,10 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 		if err != nil {
 			text = T("This message changed. Reopen the conversation.")
 		}
+		var diffs []chatFileDiff
+		if err == nil && m.Kind == "tool" {
+			diffs = chatDiffs(m.Tool, text)
+		}
 		return deliver(func() {
 			if v.generation != req.generation {
 				return
@@ -214,7 +222,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 				return
 			}
 			if v.active {
-				v.cache(req.ref.ID, text, err != nil)
+				v.cache(req.ref.ID, text, err != nil, diffs...)
 			}
 		})
 	}
@@ -325,7 +333,7 @@ func (v *chatView) append(refs []agents.ChatRef) {
 		if i, ok := v.ids[r.ID]; ok {
 			v.refs[i] = r
 			if b, ok := v.bodies[r.ID]; ok {
-				v.cacheBytes -= len(b.text)
+				v.cacheBytes -= b.size
 				delete(v.bodies, r.ID)
 			}
 			continue
@@ -342,13 +350,17 @@ func (v *chatView) append(refs []agents.ChatRef) {
 	}
 }
 
-func (v *chatView) cache(id, text string, failed bool) {
+func (v *chatView) cache(id, text string, failed bool, diffs ...chatFileDiff) {
 	if old, ok := v.bodies[id]; ok {
-		v.cacheBytes -= len(old.text)
+		v.cacheBytes -= old.size
 	}
 	v.clock++
-	v.bodies[id] = chatBody{text, failed, v.clock}
-	v.cacheBytes += len(text)
+	size := len(text)
+	for _, f := range diffs {
+		size += f.bytes * 4
+	}
+	v.bodies[id] = chatBody{text: text, err: failed, used: v.clock, diffs: diffs, size: size}
+	v.cacheBytes += size
 	for (v.cacheBytes > 8<<20 || len(v.bodies) > 80) && len(v.bodies) > 1 {
 		oldest := ""
 		used := ^uint64(0)
@@ -360,7 +372,7 @@ func (v *chatView) cache(id, text string, failed bool) {
 		if oldest == "" {
 			break
 		}
-		v.cacheBytes -= len(v.bodies[oldest].text)
+		v.cacheBytes -= v.bodies[oldest].size
 		delete(v.bodies, oldest)
 	}
 }
@@ -384,7 +396,7 @@ func (v *chatView) body(r agents.ChatRef) (string, bool) {
 
 func (a *App) canChatSend(id string, v *chatView) bool {
 	l := a.live[id]
-	return a.chatProcessAvailable(id, v) && l.Status.State != "blocked" && l.Status.State != stateAttention && v.question == nil && !v.sending && v.pasting == 0 && !v.inputPending
+	return v.active && !v.terminal && a.chatProcessAvailable(id, v) && l.Status.State != "blocked" && l.Status.State != stateAttention && v.question == nil && !v.sending && v.pasting == 0 && !v.inputPending
 }
 
 // Recheck the detected process off the UI thread immediately before input.
@@ -413,151 +425,7 @@ func (a *App) sendChat(id string, v *chatView, text string) bool {
 		v.inputErr = T("The message contains terminal control characters")
 		return false
 	}
-	l := a.live[id]
-	detected, gen, term, root := l.Detected, l.gen, l.Term, l.ShellPID
-	input := l.lastInput
-	path, agent := v.path, v.agent
-	v.sending = true
-	v.inputErr = ""
-	go func() {
-		pasted, confirmed := false, false
-		defer func() {
-			a.post(func() {
-				// The view may have been rebuilt for a new transcript path.
-				cur := a.chats[id]
-				if cur == nil {
-					return
-				}
-				cur.sending = false
-				switch {
-				case confirmed:
-					if strings.TrimRight(cur.draft, " \t\r\n") == draft {
-						cur.draft = ""
-					}
-					if slices.Equal(cur.attachments, attachments) {
-						cur.attachments = nil
-					}
-					cur.list.ScrollToEnd()
-				case cur.terminal:
-					// The user took over in the terminal; it shows the outcome.
-				case pasted:
-					cur.inputPending = true
-					cur.inputErr = T("The CLI did not confirm sending. Your draft is saved; review the terminal before retrying.")
-				default:
-					// Nothing was written: a menu, another input or a process
-					// change needs the terminal.
-					cur.inputErr = T("Open the terminal to continue this interaction")
-					cur.questionUntil = time.Now().Add(3 * time.Second)
-				}
-			})
-		}()
-		// Receipts come from this worker's own read of records appended after
-		// now, so hiding the pane or rebuilding the view cannot lose them.
-		receipt := agents.ChatReceipt{Agent: agent, Path: path}
-		if info, err := os.Stat(path); err == nil {
-			receipt.Offset = info.Size()
-		}
-		guard := func() bool {
-			cur := a.chats[id]
-			return cur != nil && !cur.terminal && a.live[id] == l && l.gen == gen && l.Detected == detected && l.lastInput == input && a.chatProcessAvailable(id, cur)
-		}
-		// Only the paste checks for a menu: once the message is in the CLI's
-		// input box, a numbered list in it would look like one.
-		send := func(data string, menu bool) bool {
-			if !a.checkChatProcess(detected, root) {
-				return false
-			}
-			if menu {
-				screen := term.Text()
-				if remote.ParseQuestion(screen) != nil || remote.ParsePrompt(screen) != nil {
-					return false
-				}
-			}
-			deadline := time.Now().Add(time.Second)
-			ok, ran := onMain(a, func() bool {
-				if !guard() || time.Now().After(deadline) {
-					return false
-				}
-				term.Send([]byte(data))
-				l.lastInput = time.Now()
-				input = l.lastInput
-				return true
-			})
-			return ran && ok
-		}
-		wireText := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-		previous := term.Text()
-		if !send("\x1b[200~"+wireText+"\x1b[201~", true) {
-			return
-		}
-		pasted = true
-		// Codex turns Enter within 120 ms of a paste burst into a newline.
-		// Wait for the paste to render, then for 250 ms of quiet. A working
-		// CLI redraws its spinner continuously, so 1 s after the first
-		// change is enough for the PTY to have caught up.
-		tick := time.NewTicker(50 * time.Millisecond)
-		defer tick.Stop()
-		start := time.Now()
-		var changed, quiet time.Time
-		for {
-			if time.Since(start) > 5*time.Second {
-				return
-			}
-			select {
-			case <-a.ctx.Done():
-				return
-			case <-tick.C:
-			}
-			ok, ran := onMain(a, guard)
-			if !ran || !ok {
-				return
-			}
-			if screen := term.Text(); screen != previous {
-				previous, quiet = screen, time.Now()
-				if changed.IsZero() {
-					changed = quiet
-				}
-			}
-			if !changed.IsZero() && time.Since(start) >= 250*time.Millisecond && (time.Since(quiet) >= 250*time.Millisecond || time.Since(changed) >= time.Second) {
-				break
-			}
-		}
-		if !send("\r", false) {
-			return
-		}
-		if path == "" {
-			// No transcript is known yet, so there is no receipt to wait for.
-			confirmed = true
-			return
-		}
-		// A terminal write is not a receipt. Only the CLI's own record of the
-		// message confirms it; never retry automatically and risk duplication.
-		// A working CLI may hold the message until its turn ends.
-		sent := time.Now()
-		type check struct{ ok, working bool }
-		for {
-			select {
-			case <-a.ctx.Done():
-				return
-			case <-tick.C:
-			}
-			if found, _ := receipt.Find(wireText); found {
-				confirmed = true
-				return
-			}
-			c, ran := onMain(a, func() check { return check{guard(), l.Status.State == "working"} })
-			if !ran || !c.ok {
-				return
-			}
-			if wait := time.Since(sent); wait > 8*time.Second {
-				if !c.working || wait > 10*time.Minute {
-					return
-				}
-				tick.Reset(500 * time.Millisecond)
-			}
-		}
-	}()
-	return true
+	return a.startChatPaste(id, v, text, draft, attachments)
 }
 
 func (a *App) chatProcessAvailable(id string, v *chatView) bool {

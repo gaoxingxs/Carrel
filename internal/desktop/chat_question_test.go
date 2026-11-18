@@ -36,6 +36,9 @@ func TestChatQuestionChoiceAndDuplicate(t *testing.T) {
 	if a.answerChatQuestion(id, v, fp, "2") {
 		t.Fatal("duplicate answer allowed")
 	}
+	v.questionSentAt = time.Now().Add(-5 * time.Second)
+	v.questionAfter = time.Time{}
+	waitUI(t, tt, func() bool { return v.questionSent == "" && v.questionErr != "" })
 	a.live[id].Term.Feed([]byte("\x1b[2J\x1b[HWorking on it"))
 	a.live[id].Status = agentStatus{State: "working"}
 	waitUI(t, tt, func() bool { return v.question == nil })

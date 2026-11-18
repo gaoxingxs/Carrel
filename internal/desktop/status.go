@@ -12,7 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// An agent's status is its own report (OSC 7501, through herdr-core), or,
+// An agent's status is its own report (OSC 7501, through herdr-core), an
+// observed question, or,
 // in a local terminal, that its program rang the bell or sent a desktop
 // notification (stateAttention): local terminals cannot answer the 7501
 // query, so agents there do not report states. An agent that reports none
@@ -146,6 +147,7 @@ func (a *App) setStatus(id string, l *liveSession, next agentStatus) {
 	if prev.State == next.State && prev.Kind == next.Kind && prev.Msg == next.Msg {
 		return
 	}
+	l.screenQuestion, l.screenMisses = false, 0
 	next.Since = time.Now()
 	next.Seen = a.watching(id)
 	l.Status = next
@@ -156,6 +158,31 @@ func (a *App) setStatus(id string, l *liveSession, next agentStatus) {
 		a.alertSoon(id)
 	}
 	a.updateBadge()
+}
+
+// A visible, structured question is also an input signal for CLIs that do
+// not emit bells or OSC status. Keep authoritative permission/auth reports;
+// only undo the status we inferred, never a newer report from the process.
+func (a *App) observeQuestion(id string, l *liveSession, present bool) {
+	if !present {
+		if l.screenQuestion {
+			l.screenMisses++
+			if l.screenMisses >= 2 {
+				a.setStatus(id, l, l.screenResting)
+			}
+		}
+		return
+	}
+	l.screenMisses = 0
+	if l.screenQuestion || l.Status.State == "blocked" || l.Status.State == "error" {
+		return
+	}
+	resting := l.Status
+	if resting.State == stateAttention || resting.State == "done" {
+		resting = l.restingStatus()
+	}
+	a.setStatus(id, l, agentStatus{State: "blocked", Kind: "question"})
+	l.screenQuestion, l.screenResting = true, resting
 }
 
 // coreStatus applies a status event of a core terminal.

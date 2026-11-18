@@ -43,6 +43,7 @@ func (a *App) startSmoke(dir string) {
 		// A Windows launcher can hide the first ShowWindow via STARTUPINFO.
 		// Exercise an actually visible native surface after its first frame.
 		a.win.ShowInactive()
+		a.win.Restore()
 		t.Send([]byte("echo CARREL_NATIVE_PTY_OK\r"))
 		deadline := time.Now().Add(12 * time.Second)
 		ok := false
@@ -56,10 +57,17 @@ func (a *App) startSmoke(dir string) {
 		}
 		readyMilliseconds := time.Since(started).Milliseconds()
 		// The real alert path: notification, taskbar and badge, then cleared.
+		// Background updates must be delivered without a paint while minimized.
+		a.win.Minimize()
+		minimized := a.win.IsMinimized()
 		badge := make(chan int, 1)
 		a.post(func() {
 			a.focused = false
 			a.setStatus(s.ID, a.live[s.ID], agentStatus{State: "blocked", Kind: "question", Msg: T("Carrel self-test")})
+			if !a.win.IsMinimized() {
+				badge <- -2
+				return
+			}
 			badge <- a.badge
 		})
 		attention := -1
@@ -69,6 +77,7 @@ func (a *App) startSmoke(dir string) {
 		}
 		time.Sleep(time.Second)
 		a.post(func() { a.setStatus(s.ID, a.live[s.ID], agentStatus{}) })
+		a.win.Restore()
 		a.win.Invalidate()
 		time.Sleep(5 * time.Second)
 		png, err := a.win.CapturePage()
@@ -141,6 +150,7 @@ func (a *App) startSmoke(dir string) {
 		}
 		runtime.ReadMemStats(&mem)
 		report := map[string]any{"ptyRoundTrip": ok, "nativeWindow": true, "visible": a.win.IsVisible(), "minimized": a.win.IsMinimized(), "webview": a.win.Page() != nil, "goHeapBytes": mem.HeapAlloc, "goroutines": runtime.NumGoroutine(), "terminalText": t.Text()}
+		report["updatesWhileMinimized"] = minimized && attention == 1
 		// Go's share of the working set, apart from the native window, GPU and fonts.
 		report["checkout"] = s.Cwd
 		report["goSysBytes"], report["goHeapIdleUnreleasedBytes"], report["goStackBytes"], report["numGC"] = mem.Sys, mem.HeapIdle-mem.HeapReleased, mem.StackSys, mem.NumGC
@@ -178,6 +188,9 @@ func (a *App) smokeChat(dir, id string) bool {
 			data.WriteByte('\n')
 		}
 	}
+	tool, _ := json.Marshal(map[string]any{"type": "assistant", "uuid": "smoke-patch", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "id": "smoke-patch", "name": "apply_patch", "input": map[string]any{"patch": "*** Begin Patch\n*** Update File: main.go\n@@ func main()\n-println(\"old\")\n+println(\"new\")\n*** End Patch"}}}}})
+	data.Write(tool)
+	data.WriteByte('\n')
 	if os.WriteFile(path, []byte(data.String()), 0600) != nil {
 		return false
 	}
@@ -229,6 +242,25 @@ func (a *App) smokeChat(dir, id string) bool {
 	if b, err := a.win.CapturePage(); err == nil {
 		_ = os.WriteFile(filepath.Join(dir, "native-chat-anchors.png"), b, 0600)
 	}
+	check(func() bool {
+		v := a.chats[id]
+		v.outline = false
+		v.open["smoke-patch:0"] = true
+		v.list.ScrollToEnd()
+		return true
+	})
+	diffOK := false
+	for range 30 {
+		time.Sleep(100 * time.Millisecond)
+		if check(func() bool { return len(a.chats[id].bodies["smoke-patch:0"].diffs) == 1 }) {
+			diffOK = true
+			break
+		}
+	}
+	time.Sleep(350 * time.Millisecond)
+	if b, err := a.win.CapturePage(); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, "native-chat-diff.png"), b, 0600)
+	}
 	var term *terminal.Terminal
 	check(func() bool {
 		term = a.live[id].Term
@@ -237,5 +269,7 @@ func (a *App) smokeChat(dir, id string) bool {
 		return true
 	})
 	time.Sleep(350 * time.Millisecond)
-	return check(func() bool { return anchored && a.live[id].Term == term && a.live[id].Running && !a.chats[id].active })
+	return check(func() bool {
+		return diffOK && anchored && a.live[id].Term == term && a.live[id].Running && !a.chats[id].active
+	})
 }

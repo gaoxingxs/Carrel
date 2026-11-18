@@ -56,8 +56,8 @@ func (v *chatView) questionDraft() *chatQuestionDraft {
 	return d
 }
 
-// At most one worker reads a visible terminal, twice a second while a question
-// is pending. An action owns input and polling until it completes or cancels.
+// At most one worker reads a visible terminal. An action owns input and
+// polling until it completes or cancels; idle panes need fewer reads.
 func (a *App) syncChatQuestion(id string, v *chatView) {
 	if !v.active || v.terminal {
 		return
@@ -70,11 +70,12 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 	if v.questionReading || v.sending || time.Now().Before(v.questionAfter) {
 		return
 	}
-	if v.question == nil && l.Status.State != "blocked" && l.Status.State != stateAttention && time.Now().After(v.questionUntil) {
-		return
-	}
 	v.questionReading = true
-	v.questionAfter = time.Now().Add(500 * time.Millisecond)
+	interval := 1200 * time.Millisecond
+	if v.question != nil || l.Status.waits() || time.Now().Before(v.questionUntil) {
+		interval = 500 * time.Millisecond
+	}
+	v.questionAfter = time.Now().Add(interval)
 	term, gen, detected, input := l.Term, l.gen, l.Detected, l.lastInput
 	go func() {
 		q := remote.ParseQuestion(term.Text())
@@ -88,6 +89,11 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 				if q == nil || q.FP != v.questionSent || v.questionNavigationState != "" && q.State != v.questionNavigationState {
 					v.questionSent = ""
 					v.questionNavigationState = ""
+				} else if !v.questionSentAt.IsZero() && time.Since(v.questionSentAt) > 4*time.Second {
+					// Enter can be consumed by a CLI paste burst. Never remain
+					// disabled forever or blindly send a second confirmation.
+					v.questionSent, v.questionNavigationState = "", ""
+					v.questionErr = T("The CLI did not confirm the change. Your answer is saved; review and retry.")
 				}
 				if q != nil {
 					v.inputErr = ""
@@ -225,6 +231,7 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 				return err
 			}
 			deadline, stable := time.Now().Add(4*time.Second), ""
+			stableSince := time.Now()
 			for time.Now().Before(deadline) {
 				select {
 				case <-a.ctx.Done():
@@ -239,7 +246,7 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 					stable = ""
 					continue
 				}
-				if next.State == stable {
+				if next.State == stable && time.Since(stableSince) >= 250*time.Millisecond {
 					if next.FP != shown.FP {
 						current = next
 						return changed
@@ -249,7 +256,9 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 						return nil
 					}
 				}
-				stable = next.State
+				if stable != next.State {
+					stable, stableSince = next.State, time.Now()
+				}
 			}
 			current = remote.ParseQuestion(term.Text())
 			return unconfirmed
@@ -439,6 +448,7 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 			}
 			if finished {
 				v.questionSent = shown.FP
+				v.questionSentAt = time.Now()
 				if answer.Navigate != "" {
 					v.questionNavigationState = current.State
 				}

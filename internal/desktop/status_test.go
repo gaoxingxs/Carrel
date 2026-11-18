@@ -14,6 +14,40 @@ import (
 
 type alertLog []string
 
+func TestQuestionObservationAlertsOnceAndPreservesReports(t *testing.T) {
+	a := testApp(t)
+	alerts := recordAlerts(a)
+	a.alertDelay = 0
+	a.focused = false
+	l := &liveSession{Running: true, Status: agentStatus{State: "working"}}
+	a.live["silent"] = l
+	t.Cleanup(func() { delete(a.live, "silent") })
+	a.observeQuestion("silent", l, true)
+	a.observeQuestion("silent", l, true)
+	if len(*alerts) != 1 || l.Status.Kind != "question" || a.attentionCount() != 1 {
+		t.Fatal("missing or duplicate alert", *alerts)
+	}
+	a.observeQuestion("silent", l, false)
+	if l.Status.State != "blocked" {
+		t.Fatal("cleared on a partial redraw")
+	}
+	a.observeQuestion("silent", l, false)
+	if l.Status.State != "working" {
+		t.Fatal("question did not clear")
+	}
+	a.state.Quiet = true
+	a.observeQuestion("silent", l, true)
+	if len(*alerts) != 1 || l.Status.Kind != "question" {
+		t.Fatal("quiet mode")
+	}
+	a.setStatus("silent", l, agentStatus{State: "blocked", Kind: "permission", Msg: "approval"})
+	a.observeQuestion("silent", l, false)
+	a.observeQuestion("silent", l, false)
+	if l.Status.Kind != "permission" {
+		t.Fatal("overwrote process report")
+	}
+}
+
 func recordAlerts(a *App) *alertLog {
 	log := &alertLog{}
 	a.alertFn = func(id, title, body string) { *log = append(*log, id+"|"+body) }

@@ -202,7 +202,9 @@ func (a *App) chatTool(c *ui.Context, v *chatView, r agents.ChatRef) {
 			ui.Column(c.Key("tool-detail")).Padding(0, 14, 12, 14).Gap(10).Children(func() {
 				ui.Column(c.Key("input")).FillWidth().Gap(8).Children(func() {
 					text, ready := v.body(r)
-					a.chatText(c, v, text, ready, false)
+					if !ready || !a.chatToolDiff(c, v, r.ID, text) {
+						a.chatText(c, v, text, ready, false)
+					}
 				})
 				if hasResult {
 					ui.Box(c).Height(1).FillWidth().Background(border)

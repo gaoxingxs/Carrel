@@ -90,11 +90,35 @@ func TestChatSendWaitsForReceiptAndCancelsAfterPaste(t *testing.T) {
 	conn.mu.Lock()
 	got := conn.typed.String()
 	conn.mu.Unlock()
-	if strings.HasSuffix(got, "\r") || v.draft == "" || !v.inputPending || v.inputErr == "" {
-		t.Fatalf("input=%q draft=%q pending=%v err=%q", got, v.draft, v.inputPending, v.inputErr)
+	if strings.HasSuffix(got, "\r") || v.draft == "" || v.inputErr == "" {
+		t.Fatalf("input=%q draft=%q err=%q", got, v.draft, v.inputErr)
 	}
+	// The pasted text is no longer known to be the CLI's input.
 	if a.sendChat(id, v, v.draft) {
 		t.Fatal("uncertain send allowed duplicate")
+	}
+}
+
+func TestChatSendUnconfirmedLocksChat(t *testing.T) {
+	a, id, conn := chatFixture(t, 1)
+	conn.onWrite = nil
+	tt := ui.NewTester(a.view, 1100, 760)
+	v := waitChat(t, a, id, tt, 1)
+	v.draft = "entered without a receipt"
+	if !a.sendChat(id, v, v.draft) {
+		t.Fatal("send refused")
+	}
+	waitUI(t, tt, func() bool { return strings.HasSuffix(typedInput(conn), "\r") })
+	deadline := time.Now().Add(15 * time.Second)
+	for v.sending && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(50 * time.Millisecond)
+	}
+	if v.sending || !v.inputPending || v.inputErr == "" || v.draft == "" || v.paste != nil {
+		t.Fatalf("sending=%v pending=%v err=%q draft=%q", v.sending, v.inputPending, v.inputErr, v.draft)
+	}
+	if a.sendChat(id, v, v.draft) {
+		t.Fatal("unconfirmed send allowed duplicate")
 	}
 }
 
@@ -106,6 +130,15 @@ func typedInput(conn *echoConn) string {
 
 func TestChatSendNumberedListWhileHidden(t *testing.T) {
 	a, id, conn := chatFixture(t, 1)
+	// The CLI records the message a moment after Enter.
+	record := conn.onWrite
+	conn.onWrite = func(data []byte) {
+		if string(data) == "\r" {
+			go func() { time.Sleep(400 * time.Millisecond); record(data) }()
+			return
+		}
+		record(data)
+	}
 	tt := ui.NewTester(a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	// Once pasted, the list sits in the CLI's input box and looks like a menu.
@@ -113,6 +146,7 @@ func TestChatSendNumberedListWhileHidden(t *testing.T) {
 	if !a.sendChat(id, v, v.draft) {
 		t.Fatal("send refused")
 	}
+	waitUI(t, tt, func() bool { return strings.HasSuffix(typedInput(conn), "\r") })
 	// Hiding the pane stops indexing; the receipt is read by the sender.
 	a.usage.Open = true
 	waitUI(t, tt, func() bool { return !v.sending })
@@ -171,27 +205,32 @@ func TestChatSendWhileScreenRedraws(t *testing.T) {
 
 func TestChatSendTerminalTakeoverAndRebuiltView(t *testing.T) {
 	a, id, conn := chatFixture(t, 1)
-	onWrite := conn.onWrite
-	conn.onWrite = nil
 	tt := ui.NewTester(a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
-	v.draft = "unconfirmed"
+	v.draft = "taken over"
 	if !a.sendChat(id, v, v.draft) {
 		t.Fatal("send refused")
 	}
 	waitUI(t, tt, func() bool { return strings.HasSuffix(typedInput(conn), "\x1b[201~") })
 	click(t, tt, T("Terminal"))
 	waitUI(t, tt, func() bool { return !v.sending })
-	if v.inputPending || v.inputErr != "" || v.draft != "unconfirmed" {
-		t.Fatalf("terminal takeover relocked chat: pending=%v err=%q draft=%q", v.inputPending, v.inputErr, v.draft)
+	if v.inputPending || v.paste == nil || v.draft != "taken over" || strings.HasSuffix(typedInput(conn), "\r") {
+		t.Fatalf("terminal takeover: pending=%v err=%q draft=%q", v.inputPending, v.inputErr, v.draft)
 	}
 	click(t, tt, T("Chat"))
 	if !a.canChatSend(id, v) {
 		t.Fatal("chat stayed locked after terminal takeover")
 	}
+	// Retry submits the text already in the CLI's input box.
+	if !a.sendChat(id, v, v.draft) {
+		t.Fatal("retry refused")
+	}
+	waitUI(t, tt, func() bool { return !v.sending })
+	if got := typedInput(conn); got != "\x1b[200~taken over\x1b[201~\r" || v.draft != "" || v.inputErr != "" {
+		t.Fatalf("retry=%q draft=%q err=%q", got, v.draft, v.inputErr)
+	}
 
 	// The transcript path changes while a send waits for its receipt.
-	conn.onWrite = onWrite
 	v.draft = "carried over"
 	if !a.sendChat(id, v, v.draft) {
 		t.Fatal("send refused")

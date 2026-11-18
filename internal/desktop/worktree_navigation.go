@@ -211,5 +211,22 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 				ui.Textf(c, "%d", count).FontSize(10).TextColor(faint)
 			}
 		}).OnClick(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) })
+		e.ContextMenu(func(m *ui.Menu) {
+			if m.Item(T("Worktrees")).Icon(menuIcon("branch")).Chosen() {
+				a.openProjectWorktrees(g.Key.project)
+			}
+			if w := a.state.Worktree(g.Key.project, g.Key.cwd); w != nil && w.Managed && !w.Missing {
+				if m.Item(T("Remove worktree")).Icon(menuIcon("trash")).Disabled(a.worktreeLaunchBlocked()).Chosen() {
+					a.openProjectWorktrees(g.Key.project)
+					a.askRemoveWorktree(g.Key.cwd)
+				}
+			}
+		})
+		if w := a.state.Worktree(g.Key.project, g.Key.cwd); w != nil && w.Managed && !w.Missing {
+			iconButton(c, "remove-checkout", "trash", Tf("Remove worktree %s", name)).Size(22, 24).Disabled(a.worktreeLaunchBlocked()).OnClick(func() {
+				a.openProjectWorktrees(g.Key.project)
+				a.askRemoveWorktree(g.Key.cwd)
+			})
+		}
 	})
 }

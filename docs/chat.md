@@ -13,8 +13,9 @@ Carrel 的桌面 Chat 使用 MyGo v0.9.2 Native UI。Agent 仍由原有 CLI 命�
 - Enter 发送，Shift+Enter 换行；中文输入法组词时不发送。普通消息最多 64 KiB。
 - 输入区显示会话记录中的模型、思考等级和当前上下文占用，下方显示该对话的项目与分支。Codex 使用 `last_token_usage` 和 `model_context_window`；Claude/Pi 显示最近请求包含缓存与输出的 token 数。源未提供总容量时不推算百分比，未提供思考等级时显示 `—`。子代理（sidechain）、meta 记录和 Claude 的 `<synthetic>` 错误占位不计入。元数据在增量索引解析消息的同一次 JSON 解码中读取，不另加文件轮询或二次解码。
 - 支持粘贴剪贴板图片、文件以及添加附件。图片保存为本地 PNG，附件在草稿内可移除，切换 Chat/Terminal 后保留；发送时以 `Attached file: <path>` 提交给原 CLI 读取，不上传到另一服务，也不通过私有协议注入模型图片。保存文件在后台完成，发送前等待保存结束。
-- 发送先粘贴（粘贴前检查屏幕上没有待回答的菜单），等粘贴回显后终端稳定 250 ms 再发送独立 Enter，避开 [Codex 的 120 ms 粘贴保护窗口](https://github.com/openai/codex/blob/main/codex-rs/tui/src/bottom_pane/paste_burst.rs)；Agent 工作中持续重绘时，首次回显 1 秒后即发送。Enter 前不再识别菜单，因此消息里的编号列表不会被误认为 CLI 菜单。
-- 只有 CLI 自己的记录才算发送成功：发送后新追加的用户消息，或 Claude Code 排队时写下的 `queue-operation`/`enqueue`。确认由发送任务自己增量读取，切走或隐藏 Chat 不影响。会话记录尚未生成时等待 CLI 创建；尚未绑定会话记录时无从确认，Enter 送达即视为已发送。Agent 空闲时 8 秒未确认、Agent 工作中 10 分钟未确认，或外部输入、进程变更、断线时保留草稿，提示到终端核对，不自动重发。切到 Terminal 视为用户接管，不再锁定 Chat。粘贴前就被拦下（菜单、进程不符）时提示到终端继续当前交互。
+- 发送先粘贴，屏幕出现对应回显（或 Codex 的 `[Pasted Content N chars]` 占位）并持续 300 ms 后再发送独立 Enter，避开 [Codex 的 120 ms 粘贴保护窗口](https://github.com/openai/codex/blob/main/codex-rs/tui/src/bottom_pane/paste_burst.rs)。屏幕出现菜单时不输入；选项全部来自本条消息的编号列表不算菜单。
+- Enter 之前被中断（外部输入、切到 Terminal、隐藏 Chat、进程变更）时不按 Enter；已粘贴的文字留在 CLI 输入框，重试只补 Enter，不重复粘贴。其他输入介入后不再认领该文字。
+- Enter 之后只有 CLI 自己的记录才算发送成功：发送后新追加的用户消息，或 Claude Code 排队时写下的 `queue-operation`/`enqueue`。确认由发送任务自己增量读取，隐藏 Chat 不影响。会话记录尚未生成时等待 CLI 创建；尚未绑定会话记录时无从确认，Enter 送达即视为已发送。Agent 空闲时 8 秒、工作中 10 分钟仍未确认，或进程变更时保留草稿并锁定 Chat，提示到终端核对，不自动重发；切到 Terminal 即解除锁定。
 - 发送或保存粘贴图片期间若会话记录路径变化（首条消息生成文件、`/clear`），草稿、附件和发送状态转入新视图。
 
 ## 在 Chat 回答
