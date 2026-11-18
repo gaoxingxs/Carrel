@@ -205,7 +205,7 @@ func TestLetterSpacingWidensOrNarrowsTheCells(t *testing.T) {
 	if f := a.terminalFont(); f.CellWidth != 0 || a.letterSpacing() != 100 {
 		t.Fatalf("default spacing: %v", f.CellWidth)
 	}
-	a.openSettings()
+	a.openSettingsAt(settingsAppearance)
 	a.settings.spacing = 90
 	tt := ui.NewTester(a.view, 1300, 900)
 	if _, ok := tt.Find("字间距"); !ok {

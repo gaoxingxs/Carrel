@@ -65,6 +65,7 @@ func (a *App) view(c *ui.Context) {
 		})
 	})
 	a.dialogs(c)
+	a.lightboxView(c)
 }
 
 // titleBarHeight is the title bar's, which the window's own buttons fill:
@@ -271,6 +272,7 @@ func (a *App) searchEntry(c *ui.Context) {
 func (a *App) sidebarFoot(c *ui.Context) {
 	paneBar(c, "sidebar-foot").Children(func() {
 		iconButton(c, "settings", "settings", T("Settings")+" · "+cmdShortcut(",")).OnClick(a.openSettings)
+		a.keysButton(c)
 		a.usageButton(c)
 	})
 }
@@ -627,7 +629,11 @@ func (a *App) countActivity() {
 	if a.activity == nil {
 		a.activity, a.running = map[string]activity{}, map[string]bool{}
 	}
+	if a.checkoutActivity == nil {
+		a.checkoutActivity = map[checkoutKey]activity{}
+	}
 	clear(a.activity)
+	clear(a.checkoutActivity)
 	clear(a.running)
 	for id, l := range a.live {
 		if !l.Running {
@@ -640,28 +646,39 @@ func (a *App) countActivity() {
 		if t == nil {
 			continue
 		}
-		n := a.activity[t.ProjectID]
+		var add activity
 		switch st := l.Status; {
 		case st.waits():
-			n.waiting++
+			add.waiting = 1
 		case st.State == "working":
-			n.working++
+			add.working = 1
 		case st.State == "done" && !st.Seen:
-			n.done++
+			add.done = 1
 		case st.State == "error" && !st.Seen:
-			n.failed++
+			add.failed = 1
 		default:
 			continue
 		}
-		a.activity[t.ProjectID] = n
+		a.activity[t.ProjectID] = a.activity[t.ProjectID].plus(add)
+		// The checkout too, for a worktree folded in the sidebar.
+		key := checkoutKey{t.ProjectID, a.checkoutFor(*t)}
+		a.checkoutActivity[key] = a.checkoutActivity[key].plus(add)
 	}
+}
+
+func (n activity) plus(m activity) activity {
+	return activity{n.working + m.working, n.waiting + m.waiting, n.done + m.done, n.failed + m.failed}
 }
 
 // projectActivity shows, on a folded project, what its agents are doing:
 // those waiting on the person first, plainly, else those at work; then
 // those finished, and those failed, the person has not looked at.
 func (a *App) projectActivity(c *ui.Context, projectID string) {
-	n := a.activity[projectID]
+	activityMarks(c, a.activity[projectID])
+}
+
+// activityMarks shows what folded agents are doing, as projectActivity.
+func activityMarks(c *ui.Context, n activity) {
 	waiting, working := n.waiting, n.working
 	ended := func(key string, count int, col ui.Color, label string) {
 		if count == 0 {

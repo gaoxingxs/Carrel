@@ -195,23 +195,21 @@ func (a *App) coreSettings(c *ui.Context) {
 	f := &a.settings
 	srv := a.coreServer
 	if srv.Path == "" && a.core == nil {
-		settingRow(c, T("Terminal backend"), func() { a.coreSetup(c) })
-		ui.Row(c.Key("core-install")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, T("Install command")).Width(settingLabel).FontSize(textBody).TextColor(muted)
+		a.settingRow(c, T("Terminal backend"), func() { a.coreSetup(c) })
+		a.settingBlock(c, T("Install command"), 20, func() {
 			argv := coreInstaller()
 			ui.Text(c, argv[len(argv)-1]).Font(a.monoFont()).FontSize(textSmall).TextColor(faint).Grow(1).MinWidth(0).Selectable()
 		})
 		return
 	}
-	settingRow(c, T("Terminal backend"), func() {
+	a.settingRow(c, T("Terminal backend"), func() {
 		segmented(c.Key("backend"), &f.backend, "herdr-core", T("This app")).Label(T("Where new terminals run")).OnChange(func() {
 			a.state.LocalTerminals = f.backend == 1
 			a.save()
 		})
 	})
-	ui.Row(c.Key("core-server")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, "herdr-core").Width(settingLabel).FontSize(textBody).TextColor(muted).Margin(3, 0, 0, 0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
+	a.settingBlock(c, "herdr-core", 20, func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(8).Children(func() {
 			ui.Row(c).Height(20).Gap(8).Children(func() {
 				switch {
 				case a.install.Running:

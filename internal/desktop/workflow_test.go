@@ -120,6 +120,7 @@ func TestSettingsSetAnAgentsCommand(t *testing.T) {
 	a := testApp(t)
 	tt := ui.NewTester(a.view, 1300, 1000)
 	tt.Key(ui.Cmd, ui.KeyComma)
+	click(t, tt, "Agent")
 	click(t, tt, "Codex 启动命令")
 	tt.Type("codex --yolo")
 	tt.Frame()

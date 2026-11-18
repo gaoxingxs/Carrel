@@ -301,7 +301,7 @@ func (a *App) openButton(c *ui.Context, list []opener) {
 			}
 			m.Separator()
 			if m.Item(T("Choose apps…")).Icon(menuIcon("settings")).Chosen() {
-				a.openSettings()
+				a.openSettingsAt(settingsEditor)
 			}
 		}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 	})
@@ -332,8 +332,7 @@ func (a *App) openerSetting(c *ui.Context) {
 		a.state.Openers = list
 		a.save()
 	}
-	ui.Row(c).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, T("Open with")).Width(settingLabel).FontSize(textBody).TextColor(muted).Margin(5, 0, 0, 0)
+	a.settingBlock(c, T("Open with"), 30, func() {
 		ui.Column(c).Grow(1).Gap(2).Children(func() {
 			for i, o := range rows {
 				shown := i < on

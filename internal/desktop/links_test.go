@@ -103,8 +103,9 @@ func TestLinkOpensByKind(t *testing.T) {
 		system bool
 	}{
 		{write("page.html", []byte("<html></html>")), true},
-		{write("Shot.PNG", []byte("\x89PNG\r\n\x1a\n\x00\x00")), true},
-		{write("icon.svg", []byte("<svg/>")), true},
+		{write("Shot.PNG", []byte("\x89PNG\r\n\x1a\n\x00\x00")), false},
+		{write("icon.svg", []byte("<svg/>")), false},
+		{write("favicon.ico", []byte("\x00\x00\x01\x00")), true},
 		{write("report.pdf", []byte("%PDF-1.7\n\x00\x01")), true},
 		{write("main.go", []byte("package main\n")), false},
 		{write("README", []byte("plain text\n")), false},

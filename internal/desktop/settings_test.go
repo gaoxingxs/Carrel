@@ -45,9 +45,10 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 	a.alertDelay = 0
 	tt := ui.NewTester(a.view, 1300, 820)
 	tt.Key(ui.Cmd, ui.KeyComma)
-	if !a.settingsOpen || !tt.HasText("终端后端") {
+	if !a.settingsOpen || !tt.HasText("语言") {
 		t.Fatal("settings did not open")
 	}
+	click(t, tt, "外观")
 	click(t, tt, "深色")
 	if a.state.Theme != "dark" || !dark {
 		t.Fatalf("theme %q", a.state.Theme)
@@ -59,6 +60,7 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 	if a.state.FontSize != 16 {
 		t.Fatal("font size not applied")
 	}
+	click(t, tt, "通用")
 	click(t, tt, "Agent 需要你时通知")
 	if !a.state.Quiet {
 		t.Fatal("notifications not turned off")
@@ -138,7 +140,7 @@ func TestOpenersChosenAndOrdered(t *testing.T) {
 	if _, ok := tt.Find("在文件资源管理器中打开"); !ok {
 		t.Fatal("the first default opener is not on the title bar")
 	}
-	a.openSettings()
+	a.openSettingsAt(settingsEditor)
 	tt.Frame()
 	click(t, tt, "下移 文件资源管理器")
 	if !slices.Equal(a.state.Openers, []string{"vscode", "files"}) {
@@ -220,7 +222,7 @@ func TestAddedAppsAndTheirIcons(t *testing.T) {
 	a.state.ActiveProject = p.ID
 	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder", Argv: []string{"explorer.exe"}}}
 	tt := ui.NewTester(a.view, 1300, 900)
-	a.openSettings()
+	a.openSettingsAt(settingsEditor)
 	tt.Frame()
 	click(t, tt, "添加应用…")
 	if !a.toolForm.Open {

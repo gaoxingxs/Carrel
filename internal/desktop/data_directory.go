@@ -107,7 +107,7 @@ func (a *App) dataAnchor() string {
 
 func (a *App) dataDirectorySetting(c *ui.Context) {
 	f := &a.dataDirectory
-	settingRow(c, T("Data directory"), func() {
+	a.settingRow(c, T("Data directory"), func() {
 		path := a.store.Dir
 		if f.Pending != nil {
 			path = f.Pending.Target

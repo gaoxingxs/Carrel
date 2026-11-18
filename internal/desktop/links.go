@@ -23,10 +23,9 @@ var linkPlace = regexp.MustCompile(`:(\d+)(?::(\d+))?$`)
 var drivePath = regexp.MustCompile(`[A-Za-z]:[\\/][^\s"'<>|*?:` + "`" + `]*`)
 
 // systemOpens are the files a link opens with the system's application:
-// pages and pictures, which the editor would show as text.
+// pages, and pictures Carrel cannot decode (isPicture shows the rest).
 var systemOpens = map[string]bool{
-	".html": true, ".htm": true, ".xhtml": true, ".svg": true,
-	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true,
+	".html": true, ".htm": true, ".xhtml": true,
 	".ico": true, ".tif": true, ".tiff": true, ".avif": true, ".heic": true,
 }
 
@@ -127,8 +126,9 @@ func resolveLink(name string, bases []string, text func() string) string {
 	return ""
 }
 
-// targetOf is how a resolved path opens: a folder or a page or a picture
-// with the system, as is a file the editor cannot show; text in the editor.
+// targetOf is how a resolved path opens: a folder or a page with the
+// system, as is a file Carrel cannot show; a picture in its viewer; text in
+// the editor.
 func targetOf(path string, line, col int) linkTarget {
 	t := linkTarget{Path: path, Line: line, Col: col}
 	info, err := os.Stat(path)
@@ -136,6 +136,7 @@ func targetOf(path string, line, col int) linkTarget {
 	case err != nil:
 	case info.IsDir():
 		t.Dir, t.System = true, true
+	case isPicture(path) && info.Size() <= maxPictureSize:
 	case systemOpens[strings.ToLower(filepath.Ext(path))], info.Size() > maxEditSize, !looksText(path):
 		t.System = true
 	}

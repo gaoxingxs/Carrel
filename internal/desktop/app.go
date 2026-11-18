@@ -112,6 +112,8 @@ type App struct {
 	checkoutGroupCount   int
 	checkoutProjectCount int
 	checkoutCollapsed    map[checkoutKey]bool
+	checkoutActivity     map[checkoutKey]activity
+	lightbox             *lightbox
 	checkoutViews        map[checkoutKey]checkoutView
 	viewCheckout         checkoutKey
 	mainBranches         map[string]string
@@ -254,6 +256,8 @@ type App struct {
 	renameOpen           bool
 	renameID, renameText string
 	settingsOpen         bool
+	settingsSection      settingsSection
+	keysOpen             bool
 	confirmOpen          bool
 	confirmText          string
 	// A warning makes the confirmation destructive: shown under the

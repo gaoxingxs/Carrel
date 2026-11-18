@@ -36,35 +36,79 @@ func cmdShortcut(key string) string {
 
 var digitKeys = []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
 
+// keyBinding is one of the app's shortcuts, as it works and as the
+// shortcut list shows it, under group.
+type keyBinding struct {
+	group, name string // English, as T translates them
+	mods        ui.Modifiers
+	key         ui.Key
+	keyName     string
+	// fn runs on the key anywhere; nil for a key taken only in some
+	// places, which shortcuts handles itself.
+	fn func()
+}
+
+// keyBindings are every shortcut of the app, in the order the list shows
+// them. Two in a row with one name are two keys for it.
+func (a *App) keyBindings() []keyBinding {
+	return []keyBinding{
+		{"General", "Command palette", appMod, ui.KeyP, "P", a.openPalette},
+		{"General", "Command palette", appMod, ui.KeyK, "K", a.openPalette},
+		{"General", "Settings", ui.Cmd, ui.KeyComma, ",", a.openSettings},
+		{"General", "Keyboard shortcuts", appMod, ui.KeySlash, "/", a.toggleKeysDialog},
+		{"General", "Add project", appMod, ui.KeyO, "O", func() { a.editProject("") }},
+		{"General", "Refresh files and Git", appMod, ui.KeyR, "R", func() { a.refreshCatalog(); a.refresh() }},
+		{"Tabs", "New terminal", appMod, ui.KeyT, "T", a.createTerminal},
+		{"Tabs", "Close tab", appMod, ui.KeyW, "W", a.closeFrontTerminal},
+		{"Tabs", "Next tab", ui.Ctrl, ui.KeyTab, "Tab", func() { a.cycleTab(1) }},
+		{"Tabs", "Previous tab", ui.Ctrl | ui.Shift, ui.KeyTab, "Tab", func() { a.cycleTab(-1) }},
+		{"Tabs", "Go to tab 1–9", tabMod, 0, "1–9", nil},
+		{"Tabs", "Split", appMod, ui.KeyBackslash, "\\", a.toggleSplit},
+		{"Views", "Next agent that needs you", appMod, ui.KeyJ, "J", a.nextAttention},
+		{"Views", "All agents", appMod, ui.KeyA, "A", a.toggleOverview},
+		{"Views", "Tasks", appMod, ui.KeyD, "D", a.toggleTasks},
+		{"Views", "Worktrees", appMod, ui.KeyN, "N", a.openWorktrees},
+		{"Views", "Focus mode", appMod, ui.KeyB, "B", func() { a.focusMode = !a.focusMode }},
+		{"Files and chat", "Save", ui.Cmd, 0, "S", nil},
+		{"Files and chat", "Search your messages", appMod, 0, "F", nil},
+	}
+}
+
+// keyCaps are the keys of a shortcut, one cap each: modifiers in the
+// platform's order, then the key.
+func keyCaps(mods ui.Modifiers, key string) []string {
+	var caps []string
+	add := func(m ui.Modifiers, macName, name string) {
+		if mods&m == 0 {
+			return
+		}
+		if mac {
+			name = macName
+		}
+		caps = append(caps, name)
+	}
+	if mac {
+		add(ui.Ctrl, "⌃", "")
+		add(ui.Alt, "⌥", "")
+		add(ui.Shift, "⇧", "")
+		add(ui.Super, "⌘", "")
+	} else {
+		add(ui.Ctrl, "", "Ctrl")
+		add(ui.Alt, "", "Alt")
+		add(ui.Shift, "", "Shift")
+		add(ui.Super, "", "Win")
+	}
+	return append(caps, key)
+}
+
 func (a *App) shortcuts(c *ui.Context) {
 	if v := a.chats[a.state.ActiveSession]; v != nil && !v.terminal && !a.overview && !a.tasks.Open && !a.usage.Open && a.preview == nil {
 		if c.Shortcut(appMod, ui.KeyF) {
 			v.showAnchors()
 		}
 	}
-	keys := []struct {
-		mods ui.Modifiers
-		key  ui.Key
-		fn   func()
-	}{
-		{appMod, ui.KeyP, a.openPalette},
-		{appMod, ui.KeyK, a.openPalette},
-		{appMod, ui.KeyT, a.createTerminal},
-		{appMod, ui.KeyN, a.openWorktrees},
-		{appMod, ui.KeyO, func() { a.editProject("") }},
-		{appMod, ui.KeyW, a.closeFrontTerminal},
-		{appMod, ui.KeyB, func() { a.focusMode = !a.focusMode }},
-		{appMod, ui.KeyR, func() { a.refreshCatalog(); a.refresh() }},
-		{appMod, ui.KeyJ, a.nextAttention},
-		{appMod, ui.KeyA, a.toggleOverview},
-		{appMod, ui.KeyD, a.toggleTasks},
-		{appMod, ui.KeyBackslash, a.toggleSplit},
-		{ui.Cmd, ui.KeyComma, a.openSettings},
-		{ui.Ctrl, ui.KeyTab, func() { a.cycleTab(1) }},
-		{ui.Ctrl | ui.Shift, ui.KeyTab, func() { a.cycleTab(-1) }},
-	}
-	for _, k := range keys {
-		if c.Shortcut(k.mods, k.key) {
+	for _, k := range a.keyBindings() {
+		if k.fn != nil && c.Shortcut(k.mods, k.key) {
 			k.fn()
 		}
 	}

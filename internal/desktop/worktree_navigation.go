@@ -227,6 +227,10 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 					ui.Text(c, T("Main")).FontSize(textMicro).TextColor(faint)
 				}
 				ui.Box(c).Grow(1)
+				// Folded, the worktree still says what its agents are doing.
+				if a.checkoutCollapsed[g.Key] {
+					activityMarks(c, a.checkoutActivity[g.Key])
+				}
 			}).OnClick(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) })
 			e.ContextMenu(func(m *ui.Menu) {
 				if m.Item(T("New terminal")).Icon(menuIcon("plus")).Disabled(unusable).Chosen() {

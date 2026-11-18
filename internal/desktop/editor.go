@@ -42,6 +42,8 @@ type document struct {
 	md      *markdown.Options
 	mdText  string
 	mdTaken uint64
+	// pic: an image file, shown rather than edited.
+	pic *picture
 }
 
 func (d *document) dirty() bool {
@@ -126,6 +128,10 @@ func (a *App) openDocument(path, title string, old func(ctx context.Context) (st
 
 // openDocumentAt is openDocument with the caret put at a place, when given.
 func (a *App) openDocumentAt(path, title string, old func(ctx context.Context) (string, error), at *editor.Pos) {
+	if old == nil && isPicture(path) {
+		a.openPicture(path, title)
+		return
+	}
 	a.previewRequest++
 	req := a.previewRequest
 	open := a.docs[path]
@@ -298,6 +304,17 @@ func (a *App) checkDocuments() {
 			if err != nil || now.Same(since) {
 				return
 			}
+			if d.pic != nil {
+				// An image an agent wrote again shows as it is now.
+				pic, err := readPictureFile(d.Path)
+				a.post(func() {
+					if err == nil && d.file.Same(since) {
+						pic.zoom = d.pic.zoom
+						d.file, d.pic = now, pic
+					}
+				})
+				return
+			}
 			f, err := workspace.ReadFile(d.Path)
 			a.post(func() {
 				if err != nil || !d.file.Same(since) || d.saving {
@@ -372,6 +389,10 @@ func (a *App) codeTheme() *editor.Theme {
 
 func (a *App) documentView(c *ui.Context, p *preview) {
 	d := p.Doc
+	if d.pic != nil {
+		a.pictureView(c, p)
+		return
+	}
 	font := ui.Font{Family: a.monoFont(), Size: max(12, a.state.FontSize-1)}
 	popup := p == a.popup
 	header := ui.Row(c).Height(34).Shrink(0).Padding(0, 4, 0, 12).Gap(8)

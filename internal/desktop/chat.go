@@ -24,6 +24,7 @@ type chatBody struct {
 	err   bool
 	used  uint64
 	diffs []chatFileDiff
+	pics  []chatPic
 	size  int
 }
 type chatRead struct {
@@ -70,6 +71,9 @@ type chatView struct {
 	questionNavigationState      string
 	questionDrafts               map[string]*chatQuestionDraft
 	paste                        *chatPaste
+	// mode is the floating switch's choice: 0 Terminal, 1 Chat.
+	mode   int
+	thumbs map[string]*chatThumb
 }
 
 func (a *App) chatSource(id string) *workspace.Session {
@@ -126,7 +130,7 @@ func (a *App) chatFor(id string) *chatView {
 	if v.path != "" {
 		ctx, cancel := context.WithCancel(a.ctx)
 		v.cancel = cancel
-		go a.readChat(ctx, id, v)
+		go a.readChat(ctx, id, v, a.chatBases(s))
 	}
 	return v
 }
@@ -155,6 +159,7 @@ func (a *App) syncChatViews() {
 			if !active {
 				v.bodies = map[string]chatBody{}
 				v.cacheBytes = 0
+				v.thumbs = nil
 			}
 		}
 		if shown {
@@ -172,7 +177,17 @@ func (a *App) syncChatViews() {
 	}
 }
 
-func (a *App) readChat(ctx context.Context, id string, v *chatView) {
+// chatBases are where the files a conversation names are: its folder, then
+// its project's.
+func (a *App) chatBases(s *workspace.Session) []string {
+	bases := []string{s.Cwd}
+	if p := a.state.Project(s.ProjectID); p != nil {
+		bases = append(bases, p.Roots()...)
+	}
+	return bases
+}
+
+func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []string) {
 	reader := agents.ChatIndex{Agent: v.agent, Path: v.path}
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
@@ -207,8 +222,20 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 			text = T("This message changed. Reopen the conversation.")
 		}
 		var diffs []chatFileDiff
-		if err == nil && m.Kind == "tool" {
-			diffs = chatDiffs(m.Tool, text)
+		var pics []chatPic
+		if err == nil {
+			switch m.Kind {
+			case "tool":
+				diffs = chatDiffs(m.Tool, text)
+			case "attachment":
+				if data, e := m.Image(); e == nil {
+					p := chatPic{key: req.ref.ID, data: data}
+					p.w, p.h = pictureSize(data, false)
+					pics = []chatPic{p}
+				}
+			case "agent", "user":
+				pics = chatPictures(text, bases)
+			}
 		}
 		return deliver(func() {
 			if v.generation != req.generation {
@@ -223,6 +250,9 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView) {
 			}
 			if v.active {
 				v.cache(req.ref.ID, text, err != nil, diffs...)
+				if len(pics) > 0 {
+					v.cachePics(req.ref.ID, pics)
+				}
 			}
 		})
 	}
@@ -375,6 +405,26 @@ func (v *chatView) cache(id, text string, failed bool, diffs ...chatFileDiff) {
 		v.cacheBytes -= v.bodies[oldest].size
 		delete(v.bodies, oldest)
 	}
+}
+
+// cachePics adds the images a cached message shows, which count toward the
+// cache as their encoded data does.
+func (v *chatView) cachePics(id string, pics []chatPic) {
+	b, ok := v.bodies[id]
+	if !ok {
+		return
+	}
+	for _, p := range pics {
+		b.size += len(p.data)
+		v.cacheBytes += len(p.data)
+	}
+	b.pics = pics
+	v.bodies[id] = b
+}
+
+// pics are the images of a message already read.
+func (v *chatView) pics(r agents.ChatRef) []chatPic {
+	return v.bodies[r.ID].pics
 }
 
 func (v *chatView) body(r agents.ChatRef) (string, bool) {

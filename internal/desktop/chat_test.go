@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -91,6 +92,33 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	if !v.list.AtEnd() {
 		t.Fatal("chat did not open at latest")
 	}
+	// The rail marks each question; hovering it opens their first lines.
+	mark, ok := tt.Find(chatAnchorLabel(v, 79))
+	if !ok {
+		t.Fatal("the rail does not mark the last question")
+	}
+	if _, ok := tt.Find(T("Search your messages…")); ok {
+		t.Fatal("the rail's list is open before the pointer comes")
+	}
+	tt.Move(mark.X+mark.W/2, mark.Y+mark.H/2)
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	tt.Advance(time.Second)
+	// Pointing at another mark selects its line in the list, no click.
+	tt.Move(mark.X+mark.W/2, mark.Y+mark.H/2-3*railStep)
+	tt.Frame()
+	tt.Advance(time.Second)
+	rowAt := func(k int) color.RGBA {
+		r, ok := tt.Find(chatAnchorLabel(v, k))
+		if !ok || r.W < 100 {
+			t.Fatalf("no line %d in the rail's list: %+v", k, r)
+		}
+		return tt.Image().RGBAAt(int(r.X+4), int(r.Y+r.H/2))
+	}
+	if ground := rowAt(73); rowAt(76) == ground || rowAt(79) != ground {
+		t.Fatalf("the list did not follow the pointer: ground %v, pointed %v, read %v", ground, rowAt(76), rowAt(79))
+	}
+	saveShot(t, tt, "chat-rail.png")
 	click(t, tt, T("User messages"))
 	typeField(t, tt, T("Search messages"), "Question 12:")
 	if len(v.filtered) != 1 {
@@ -120,6 +148,10 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	if a.live[id].Term != term || !v.terminal {
 		t.Fatal("switch changed terminal")
 	}
+	term.Feed([]byte("\x1b[1m● Claude Code\x1b[0m  reading internal/desktop/chat_ui.go\r\n"))
+	tt.Move(10, 10)
+	tt.Advance(time.Second)
+	saveShot(t, tt, "terminal-switch.png")
 	click(t, tt, T("Chat"))
 	if a.live[id].Term != term || v.terminal {
 		t.Fatal("switch changed CLI")

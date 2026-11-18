@@ -2,7 +2,9 @@ package agents
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -14,25 +16,38 @@ type ChatMessage struct {
 	ID, ParentID, Kind, Text, Tool, CallID string
 	At                                     int64
 	Error                                  bool
+	// image is an attachment's encoded picture as the transcript holds it,
+	// decoded only when a reader asks (Image), never while indexing.
+	image chatImage
+}
+
+// chatImage is where an image block keeps its data: Claude Code's base64
+// source, Pi's data and mime type, or a Codex data URL.
+type chatImage struct {
+	Source, Data, URL json.RawMessage
 }
 
 type chatBlock struct {
 	Type, Text, Name, ID, ToolUseID, ToolCallID string
 	Input, Arguments, Content                   json.RawMessage
 	IsError                                     bool `json:"is_error"`
+	Source, Data                                json.RawMessage
+	ImageURL                                    json.RawMessage `json:"image_url"`
 }
 
 func (b *chatBlock) UnmarshalJSON(data []byte) error {
 	type plain chatBlock
 	var v struct {
 		plain
-		ToolUseID string `json:"tool_use_id"`
+		ToolUseID string          `json:"tool_use_id"`
+		ImageURL  json.RawMessage `json:"image_url"`
 	}
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
 	*b = chatBlock(v.plain)
 	b.ToolUseID = v.ToolUseID
+	b.ImageURL = v.ImageURL
 	return nil
 }
 
@@ -201,12 +216,44 @@ func chatMessages(base ChatMessage, role string, raw json.RawMessage) []ChatMess
 			m.Kind, m.CallID, m.Text, m.Error = "result", b.ToolUseID, chatContent(b.Content), b.IsError
 		case "image", "input_image":
 			m.Kind = "attachment"
+			m.image = chatImage{Source: b.Source, Data: b.Data, URL: b.ImageURL}
 		default:
 			continue
 		}
 		out = append(out, m)
 	}
 	return out
+}
+
+// Image decodes an attachment's picture: the bytes of a PNG, JPEG, GIF or
+// WebP file. An image the transcript only links to is an error.
+func (m ChatMessage) Image() ([]byte, error) {
+	if m.Kind != "attachment" {
+		return nil, errors.New("not an image")
+	}
+	encoded := ""
+	var source struct{ Type, Data string }
+	if json.Unmarshal(m.image.Source, &source) == nil && source.Data != "" {
+		encoded = source.Data
+	}
+	if encoded == "" {
+		_ = json.Unmarshal(m.image.Data, &encoded)
+	}
+	if encoded == "" {
+		var url string
+		if json.Unmarshal(m.image.URL, &url) != nil {
+			var nested struct{ URL string }
+			_ = json.Unmarshal(m.image.URL, &nested)
+			url = nested.URL
+		}
+		if head, data, ok := strings.Cut(url, ","); ok && strings.HasPrefix(head, "data:") && strings.HasSuffix(head, ";base64") {
+			encoded = data
+		}
+	}
+	if encoded == "" {
+		return nil, errors.New("the image is not in the transcript")
+	}
+	return base64.StdEncoding.DecodeString(encoded)
 }
 
 func chatPerson(s string) string {

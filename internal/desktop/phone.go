@@ -236,7 +236,7 @@ func (a *App) setPhone(on bool) {
 func (a *App) phoneSettings(c *ui.Context) {
 	f := &a.settings
 	p := &a.phone
-	settingRow(c, T("Phone access"), func() {
+	a.settingRow(c, T("Phone access"), func() {
 		ui.Switch(c.Key("phone"), &f.phone).Label(T("Follow your agents from a phone")).OnChange(func() { a.setPhone(f.phone) })
 		if p.err != "" {
 			ui.Text(c, p.err).FontSize(textBody).TextColor(red).Grow(1).MinWidth(0).SingleLine().Tooltip(p.err)
@@ -255,7 +255,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 		a.save()
 		p.srv.SetHosts(a.phoneHosts())
 	}
-	settingRow(c, T("Address"), func() {
+	a.settingRow(c, T("Address"), func() {
 		choices := append(slices.Clone(p.addrs), tunnel)
 		// Once the addresses are found, or one was set before.
 		if f.phoneAddress == "" && (len(p.addrs) > 0 || a.state.Phone.Address != "") {
@@ -275,8 +275,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 			ui.TextInput(c.Key("phone-tunnel"), &f.phoneTunnel).Label(tunnel).Placeholder("https://…").Grow(1).MinWidth(0).OnChange(func() { setAddress(f.phoneTunnel) })
 		}
 	})
-	ui.Row(c.Key("phone-pair")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, T("Pair")).Width(settingLabel).FontSize(textBody).TextColor(muted).Margin(7, 0, 0, 0)
+	a.settingBlock(c, T("Pair"), heightControl, func() {
 		if !p.pairing {
 			button(c, "phone-show-qr", T("Pair a phone")).OnClick(func() { p.pairing = true })
 			return
@@ -316,8 +315,7 @@ func (a *App) phoneSettings(c *ui.Context) {
 		return
 	}
 	on := p.srv.Connected()
-	ui.Row(c.Key("phone-devices")).Gap(12).Padding(10, 0).BorderWidth(0, 0, 1, 0).BorderColor(border).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, T("Devices")).Width(settingLabel).FontSize(textBody).TextColor(muted).Margin(7, 0, 0, 0)
+	a.settingBlock(c, T("Devices"), 30, func() {
 		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 			for _, d := range devices {
 				ui.Row(c.Key("device-" + d.ID)).Height(30).Gap(8).Children(func() {

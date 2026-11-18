@@ -60,6 +60,7 @@ func (a *App) paletteItems() []paletteItem {
 		action(T("Review this session's changes"), "", "branch", func() { a.reviewChanges(s.ID) })
 	}
 	action(T("Settings"), cmdShortcut(","), "settings", a.openSettings)
+	action(T("Keyboard shortcuts"), shortcut("/"), "keyboard", a.toggleKeysDialog)
 	if dark {
 		action(T("Switch to the light theme"), "", "settings", func() { a.state.Theme = "light"; a.save() })
 	} else {

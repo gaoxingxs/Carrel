@@ -11,47 +11,15 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, focus bool) bool {
-	v := a.chatFor(id)
-	if v == nil {
-		return false
-	}
+// conversationPane is a session's agent as a conversation, over the same
+// CLI the terminal shows.
+func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chatView, focus bool) {
 	// A terminal started in Chat still needs an initial grid to spawn its
 	// PTY. Keep its last real size when switching away from Terminal.
 	if l.Term != nil {
 		if cols, rows := l.Term.Size(); cols < 2 || rows < 2 {
 			l.Term.Resize(100, 30)
 		}
-	}
-	ui.Row(c.Key("chat-toolbar")).Height(40).Shrink(0).Padding(0, 12).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(edge).Children(func() {
-		for _, mode := range []struct {
-			label    string
-			terminal bool
-		}{{"Chat", false}, {"Terminal", true}} {
-			b := button(c, "mode-"+mode.label, T(mode.label)).Height(heightSmall).PaddingX(12).FontSize(textBody)
-			if mode.terminal == v.terminal {
-				b.Background(fillSelected).TextColor(fg)
-			} else {
-				b.Background(ui.Transparent).TextColor(muted)
-			}
-			b.OnClick(func() {
-				v.terminal = mode.terminal
-				if mode.terminal {
-					v.inputPending = false
-				}
-			})
-		}
-		statusDot(c, l.Status, 7)
-		ui.Box(c).Grow(1)
-		if !v.terminal && len(v.users) > 0 {
-			at := v.currentUser()
-			iconButton(c, "chat-prev", "up", T("Previous message")).Size(26, 26).Disabled(at <= 0).OnClick(func() { v.jumpUser(at - 1) })
-			button(c, "chat-anchors", fmt.Sprintf("%d / %d", at+1, len(v.users))).Label(T("User messages")).Height(heightSmall).FontSize(textSmall).Tooltip(T("User messages") + " · " + shortcut("F")).OnClick(v.showAnchors)
-			iconButton(c, "chat-next", "down", T("Next message")).Size(26, 26).Disabled(at >= len(v.users)-1).OnClick(func() { v.jumpUser(at + 1) })
-		}
-	})
-	if v.terminal {
-		return false
 	}
 	if v.question == nil && (l.Status.State == "blocked" || l.Status.State == stateAttention) {
 		paneNotice(c, "terminal", l.Status.describe(), yellow, func() {
@@ -81,7 +49,15 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, focus b
 			v.md.Theme = &markdown.Theme{FontSize: 14, LineHeight: 1.55}
 		}
 		v.md.Theme.CodeFont = a.monoFont()
-		ui.List(c.Key("chat-messages"), &v.list, len(v.refs), func(i int) { a.chatRow(c, v, i) }).Grow(1).FillWidth().MinHeight(0).Padding(16, 20, 24, 20)
+		// The top leaves room for the floating switch, the right for the rail.
+		list := ui.List(c.Key("chat-messages"), &v.list, len(v.refs), func(i int) { a.chatRow(c, v, i) }).Grow(1).FillWidth().MinHeight(0).Padding(52, 36, 24, 20)
+		// Messages scrolled up fade out under the switch rather than pass
+		// behind it.
+		if h := v.list.Bounds(c).H; h > 120 {
+			black := ui.RGB(0, 0, 0)
+			list.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: ui.Transparent, At: 12 / h}, {Color: black, At: 52 / h}, {Color: black, At: 1}}})
+		}
+		a.chatRail(c, v)
 		if len(v.refs) > 0 && !v.list.AtEnd() {
 			ui.Row(c.Key("chat-latest")).Absolute().Right(22).Bottom(12).Children(func() {
 				button(c, "chat-jump-latest", T("Jump to latest")).Height(heightControl).PaddingX(12).Radius(heightControl/2).Background(bgSide).Border(1, border).OnClick(func() { v.highlight = ""; v.list.ScrollToEnd() })
@@ -94,7 +70,6 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, focus b
 	}
 	a.chatAnchors(c, v)
 	a.chatDetail(c, v)
-	return true
 }
 
 func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
@@ -110,11 +85,15 @@ func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
 				ui.Text(c, T("This record is too large to display. Use the terminal.")).FontSize(textBody).TextColor(muted)
 				return
 			}
+			text, ready := v.body(r)
 			if r.Kind == "attachment" {
-				ui.Text(c, T("Attachment · view in terminal")).FontSize(textBody).TextColor(muted)
+				if pics := v.pics(r); len(pics) > 0 {
+					ui.Row(c.Key("attachment")).FillWidth().Justify(ui.End).Children(func() { a.chatPicturesRow(c, v, pics) })
+				} else if ready {
+					ui.Text(c, T("Attachment · view in terminal")).FontSize(textBody).TextColor(muted)
+				}
 				return
 			}
-			text, ready := v.body(r)
 			if r.Kind == "user" {
 				bubble := ui.Column(c.Key("user")).FillWidth().Padding(14, 18).Gap(8).Radius(radiusSurface).Background(primary.step(3)).Border(1, primary.step(5))
 				if v.highlight == r.ID {
@@ -122,6 +101,7 @@ func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
 				}
 				bubble.Children(func() {
 					a.chatText(c, v, text, ready, false)
+					a.chatPicturesRow(c, v, v.pics(r))
 					a.chatMessageActions(c, r, text, ready)
 				})
 			} else {
@@ -132,6 +112,7 @@ func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
 					a.chatMessageActions(c, r, text, ready)
 				})
 				a.chatText(c, v, text, ready, true)
+				a.chatPicturesRow(c, v, v.pics(r))
 			}
 		})
 	})
