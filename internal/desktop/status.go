@@ -87,7 +87,7 @@ func (s agentStatus) color() (ui.Color, bool) {
 		if s.State == stateAttention && s.Seen {
 			return ui.Color{}, false
 		}
-		return yellow, true
+		return lamp, true
 	case "done":
 		if s.Seen {
 			return ui.Color{}, false
@@ -435,6 +435,9 @@ func activityMark(c *ui.Context, mark int, col ui.Color, size float32) ui.Elemen
 			at := stepped(p, 1500, 24)
 			dot(rad*(1+at), col.Alpha(.42*(1-at)))
 			dot(rad, col)
+			if !dark && col == lamp {
+				p.StrokePath((&ui.Path{}).Circle(cx, cy, rad-.4), .8, yellow.Alpha(.55))
+			}
 		default:
 			dot(rad*1.6, col.Alpha(.18))
 			dot(rad, col)

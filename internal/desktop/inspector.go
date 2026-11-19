@@ -159,26 +159,28 @@ func (a *App) changesView(c *ui.Context) {
 	}
 	if a.state.ChangesTree {
 		a.changeTreeView(c, "change-tree", "", &a.changeTree, &a.changeList, a.git.Changes, func(ch gitrepo.Change, indent float32) {
-			ui.Row(c.Key(ch.Path)).Height(26).Padding(0, 2).Gap(2).Children(func() {
+			row := ui.Row(c.Key(ch.Path)).Height(26).Padding(0, 2).Gap(2)
+			row.Children(func() {
 				status := ch.Worktree
 				if status == " " {
 					status = ch.Index
 				}
 				a.changeLine(c, ch, status, indent).OnClick(func() { a.openDiff(ch) })
-				a.indexButtons(c, ch, 24)
+				a.indexButtons(c, ch, 24, row.Hovered())
 			})
 		})
 		return
 	}
 	ui.List(c.Key("changes"), nil, len(a.git.Changes), func(i int) {
 		ch := a.git.Changes[i]
-		ui.Row(c.Key(ch.Path)).Height(36).Padding(0, 2).Gap(2).Children(func() {
+		row := ui.Row(c.Key(ch.Path)).Height(heightRow).Padding(0, 2).Gap(2)
+		row.Children(func() {
 			status := ch.Worktree
 			if status == " " {
 				status = ch.Index
 			}
 			a.changeRow(c, ch, status).OnClick(func() { a.openDiff(ch) })
-			a.indexButtons(c, ch, 28)
+			a.indexButtons(c, ch, 24, row.Hovered())
 		})
 	}).Grow(1).Padding(0, barRoom, 4, 0)
 }
@@ -293,12 +295,19 @@ func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index in
 }
 
 // indexButtons stage a change, or take it out of the index.
-func (a *App) indexButtons(c *ui.Context, ch gitrepo.Change, size float32) {
+// indexButtons stage and unstage a file. They show on the row under the
+// pointer, or when focused, so a long list is not a column of the same
+// buttons.
+func (a *App) indexButtons(c *ui.Context, ch gitrepo.Change, size float32, shown bool) {
+	reveal := func(e ui.Element) ui.Element {
+		on := shown || e.Focused() || e.Hovered()
+		return e.Opacity(e.AnimateTo("shown", map[bool]float32{true: 1, false: 0}[on], ui.Animation{Duration: 100 * time.Millisecond, NonMotion: true}))
+	}
 	if ch.Index != " " && ch.Index != "?" {
-		iconButton(c, "unstage", "arrow", Tf("Unstage %s", ch.Path)).Size(size, size).OnClick(func() { a.changeIndex(ch, false) })
+		reveal(iconButton(c, "unstage", "arrow", Tf("Unstage %s", ch.Path)).Size(size, size)).OnClick(func() { a.changeIndex(ch, false) })
 	}
 	if ch.Worktree != " " {
-		iconButton(c, "stage", "plus", Tf("Stage %s", ch.Path)).Size(size, size).OnClick(func() { a.changeIndex(ch, true) })
+		reveal(iconButton(c, "stage", "plus", Tf("Stage %s", ch.Path)).Size(size, size)).OnClick(func() { a.changeIndex(ch, true) })
 	}
 }
 

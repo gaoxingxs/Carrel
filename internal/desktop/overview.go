@@ -110,7 +110,7 @@ func (a *App) overviewShown() bool {
 }
 
 // overviewTab is the first tab of the title bar, which shows the board,
-// with how many agents run, in yellow while some wait on the person.
+// with how many agents run.
 func (a *App) overviewTab(c *ui.Context) {
 	front := a.overviewShown()
 	// No close button at its end: as wide a margin each side.
@@ -124,15 +124,12 @@ func (a *App) overviewTab(c *ui.Context) {
 		} else if tab.Hovered() {
 			e.TextColor(fg.Mix(muted, .3))
 		}
-		running, waiting := a.agentCounts()
+		running, _ := a.agentCounts()
 		e.Transition(fade).Children(func() {
 			icon(c, "grid").Size(14, 14)
 			ui.Text(c, label).FontSize(textBody).SingleLine()
 			if running > 0 {
 				col, ground := faint, fg.Alpha(.07)
-				if waiting > 0 {
-					col, ground = yellow, yellow.Alpha(.16)
-				}
 				ui.Box(c.Key("count")).Height(16).MinWidth(16).Padding(0, 5).Radius(8).Background(ground).Center().Children(func() {
 					ui.Textf(c, "%d", running).FontSize(textMicro).FontWeight(600).TextColor(col).ContentTransition(ui.ContentTransition{Numeric: true})
 				})
@@ -183,10 +180,11 @@ func (a *App) overviewView(c *ui.Context) {
 		return
 	}
 	filter := a.agentFilter - 1 // 0 in the state is all
-	ui.Scroll(c.Key("overview-body")).Grow(1).FillWidth().MinHeight(0).Padding(0, 22, 22, 22).Children(func() {
-		body := ui.Column(c.Key("overview-groups")).FillWidth().Gap(24)
-		cols := gridColumns(body.Bounds().W, 280, 14, 4)
-		body.Children(func() {
+	ui.Scroll(c.Key("overview-body")).Grow(1).FillWidth().MinHeight(0).Padding(0, 16, 22, 16).Children(func() {
+		// A queue, not a wall: one row an agent, the longest waiting
+		// first, the name and what it is doing in two columns that line
+		// up from row to row.
+		ui.Column(c.Key("overview-groups")).FillWidth().MaxWidth(1080).Gap(18).Children(func() {
 			shown := 0
 			for g := range groupNames {
 				if filter >= 0 && g != filter {
@@ -197,53 +195,23 @@ func (a *App) overviewView(c *ui.Context) {
 					continue
 				}
 				shown++
-				ui.Column(c.Key(groupNames[g])).FillWidth().Gap(10).Children(func() {
+				ui.Column(c.Key(groupNames[g])).FillWidth().Gap(1).Children(func() {
 					if filter < 0 {
-						ui.Row(c).Gap(8).Children(func() {
-							ui.Box(c).Size(6, 6).Radius(3).Background(groupColor(g))
+						ui.Row(c).Height(26).Padding(0, 10).Gap(6).Children(func() {
 							ui.Text(c, T(groupNames[g])).FontSize(textSmall).FontWeight(600).TextColor(muted)
-							ui.Textf(c, "%d", len(group)).FontSize(textSmall).TextColor(faint)
+							ui.Textf(c, "%d", len(group)).FontSize(textSmall).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
 						})
 					}
-					ui.Grid(c.Key("cards")).Columns(cols).Gap(12).FillWidth().Children(func() {
-						for _, card := range group {
-							a.agentCardView(c, card)
-						}
-					})
+					for _, card := range group {
+						a.agentCardView(c, card)
+					}
 				})
 			}
 			if shown == 0 {
-				ui.Text(c, T("No agents here")).FontSize(textBody).TextColor(faint).Padding(30, 0)
+				ui.Text(c, T("No agents here")).FontSize(textBody).TextColor(faint).Padding(30, 10)
 			}
 		})
 	})
-}
-
-// gridColumns is how many columns of at least min wide, gap apart, fit in
-// width, up to most; one before the width is known.
-func gridColumns(width, min, gap float32, most int) int {
-	if width <= 0 {
-		return 1
-	}
-	return max(1, minInt(most, int((width+gap)/(min+gap))))
-}
-
-func minInt(x, y int) int {
-	if x < y {
-		return x
-	}
-	return y
-}
-
-// groupColor is the color of a group's dot and count.
-func groupColor(g int) ui.Color {
-	switch g {
-	case groupNeedsYou:
-		return yellow
-	case groupWorking:
-		return accent
-	}
-	return faint
 }
 
 // agentFilterControl narrows the board to a group, or shows all, each
@@ -258,7 +226,6 @@ func (a *App) agentFilterControl(c *ui.Context, all int, counts [3]int) {
 		n := all
 		if i > 0 {
 			n = counts[i-1]
-			ui.Box(c).Size(6, 6).Radius(3).Background(groupColor(i - 1))
 		}
 		ui.Text(c, labels[i]).FontSize(textBody).SingleLine()
 		if n > 0 || on {
@@ -267,50 +234,47 @@ func (a *App) agentFilterControl(c *ui.Context, all int, counts [3]int) {
 	}, labels...).Label(T("Show agents"))
 }
 
-// agentCardView is an agent's card: its mark, its conversation and
-// project, what it is doing, and since when; a click brings its terminal
-// forward.
+// agentCardView is an agent's row on the board: its mark, name and
+// project, what it is doing, since when, and its state; a click brings its
+// terminal forward.
 func (a *App) agentCardView(c *ui.Context, card agentCard) {
 	waits := card.Status.waits()
-	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).MinHeight(100).Padding(14, 14, 12, 14).Gap(10).Radius(radiusSurface).
-		Background(bgSide).Border(1, edge).Column().AlignItems(ui.Stretch)
-	switch {
-	case waits && e.Hovered():
-		e.Background(bgSide.Mix(yellow, .1)).Border(1, yellow.Alpha(.7))
-	case waits:
-		e.Background(bgSide.Mix(yellow, .06)).Border(1, yellow.Alpha(.45))
-	case e.Hovered():
-		e.Background(bgRaised.Alpha(.6)).Border(1, fg.Alpha(.16))
+	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).Height(52).Padding(0, 10).Gap(12).Radius(radiusControl).
+		Background(fillHover.Alpha(0))
+	if e.Pressed() {
+		e.Background(fillPressed)
+	} else if e.Hovered() {
+		e.Background(fillHover)
 	}
-	e.Transition(ui.ElementTransition{Colors: true, Duration: 160 * time.Millisecond, Animation: &slide, Position: true, Match: agentMatch(card.ID),
-		Enter: &ui.Motion{Scale: .96}, Exit: &ui.Motion{Scale: .96}})
+	e.Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond, Animation: &slide, Position: true, Match: agentMatch(card.ID),
+		Enter: &ui.Motion{}, Exit: &ui.Motion{}})
 	e.Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
-			agentIcon(c, card.Agent, 30)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c, card.Name).FontSize(textLabel).FontWeight(600).SingleLine().Tooltip(card.Name)
-				ui.Text(c, card.Agent).FontSize(textSmall).TextColor(faint).SingleLine()
+		agentIcon(c, card.Agent, 28)
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
+			ui.Text(c, card.Name).FontSize(textLabel).FontWeight(600).SingleLine().Tooltip(card.Name)
+			ui.Row(c).Gap(10).MinWidth(0).Children(func() {
+				ui.Text(c, card.Agent).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0)
+				if card.Project != "" {
+					ui.Row(c).Gap(4).MinWidth(0).Children(func() {
+						icon(c, "folder").Size(11, 11).TextColor(faint)
+						ui.Text(c, card.Project).FontSize(textSmall).TextColor(faint).SingleLine().MinWidth(0)
+					})
+				}
 			})
-			statusDot(c, card.Status, 8)
 		})
-		ui.Box(c).Grow(1)
-		ui.Row(c).Gap(8).Children(func() {
-			line, col := T("Running"), muted
-			if text := card.Status.describe(); text != "" {
-				line = text
-			}
-			if c2, ok := card.Status.color(); ok && card.Status.needsYou() {
-				col = c2
-			}
-			if card.Title != "" && !card.Status.needsYou() {
-				line = card.Title
-			}
-			if card.Project != "" {
-				line = card.Project + " · " + line
-			}
-			ui.Text(c, line).FontSize(textBody).TextColor(col).SingleLine().Grow(1).MinWidth(0).Tooltip(line)
-			ui.Text(c, humanTime(card.Since)).FontSize(textMicro).TextColor(faint).SingleLine().Shrink(0)
-		})
+		line, tone, weight := T("Running"), muted, 400
+		if text := card.Status.describe(); text != "" {
+			line = text
+		}
+		if card.Title != "" && !card.Status.needsYou() {
+			line = card.Title
+		}
+		if waits {
+			tone, weight = fg, 500
+		}
+		ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).SingleLine().Grow(1).Basis(0).MinWidth(0).Tooltip(line)
+		ui.Text(c, humanTime(card.Since)).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0).Width(52).TextAlign(ui.End)
+		ui.Box(c).Size(20, 20).Center().Shrink(0).Children(func() { statusDot(c, card.Status, 8) })
 	})
 	e.OnClick(func() { a.reveal(card.ID) })
 	e.ContextMenu(func(m *ui.Menu) {

@@ -93,8 +93,14 @@ func (a *App) terminalTitle(id, fallback string) string {
 	return fallback
 }
 
-// terminalPane is a terminal and the line that says it is not running.
+// terminalPane is a terminal and the line that says it is not running;
+// alone, the Terminal and Chat switch floats over it, and split, each
+// pane's header holds it instead (paneHeader).
 func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool) {
+	a.terminalPaneWith(c, id, l, focus, true)
+}
+
+func (a *App) terminalPaneWith(c *ui.Context, id string, l *liveSession, focus, floating bool) {
 	if l.StartErr != "" && !l.Running {
 		a.problemPanel(c, "terminal", T("Couldn't start"), l.StartErr, func() {
 			button(c, "relaunch-"+id, T("Retry")).OnClick(func() { a.relaunch(id) })
@@ -102,9 +108,9 @@ func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool)
 		return
 	}
 	// A pane whose agent waits on the person wears a ring, as cmux marks it.
-	ring := yellow.Alpha(0)
+	ring := lamp.Alpha(0)
 	if l.Running && l.Status.State == "blocked" {
-		ring = yellow.Alpha(.8)
+		ring = lamp.Alpha(.75)
 	}
 	ui.Column(c.Key("pane-"+id)).Grow(1).FillWidth().MinHeight(0).Radius(cardRadius-cardInset).Border(1.5, ring).Transition(ui.ElementTransition{Colors: true, Duration: 220 * time.Millisecond}).Children(func() {
 		if l.Lost {
@@ -147,8 +153,8 @@ func (a *App) terminalPane(c *ui.Context, id string, l *liveSession, focus bool)
 					}
 				})
 			}
-			if v != nil {
-				a.modeSwitch(c, v)
+			if v != nil && floating {
+				a.modeSwitch(c, v, false)
 			}
 		})
 	})
@@ -168,20 +174,42 @@ func paneNotice(c *ui.Context, ic, text string, col ui.Color, action func()) {
 
 func (a *App) besidePane(c *ui.Context, id string, l *liveSession) {
 	ui.Column(c.Key("beside")).Fill().MinWidth(0).MinHeight(0).BorderWidth(0, 0, 0, 1).BorderColor(border).Children(func() {
-		name := T("Terminal")
-		if t := a.terminalInfo(id); t != nil && t.Name != "" && t.Agent != "Shell" {
-			name = t.Name
-		}
-		name = a.terminalTitle(id, name)
-		ui.Row(c).Height(30).Shrink(0).Padding(0, 4, 0, 12).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-			if l.Detected.Name != "" {
-				agentIcon(c, l.Detected.Name, 18)
-			}
-			ui.Text(c, name).FontSize(textSmall).TextColor(muted).SingleLine().Grow(1)
-			statusDot(c, l.Status, 6)
+		a.paneHeader(c, id, l, func() {
 			iconButton(c, "swap", "arrow", T("Bring to front")).Size(22, 22).OnClick(func() { a.selectTab(id) })
 			iconButton(c, "unsplit", "close", T("Close split")+" · "+shortcut("\\")).Size(22, 22).OnClick(func() { a.splitID = "" })
 		})
-		a.terminalPane(c, id, l, false)
+		a.terminalPaneWith(c, id, l, false, false)
+	})
+}
+
+// frontPane is the terminal in front while another is beside it: headed
+// as that one is, so the two panes line up.
+func (a *App) frontPane(c *ui.Context, id string, l *liveSession) {
+	ui.Column(c.Key("front")).Fill().MinWidth(0).MinHeight(0).Children(func() {
+		a.paneHeader(c, id, l, nil)
+		a.terminalPaneWith(c, id, l, true, false)
+	})
+}
+
+// paneHeader names a split pane's terminal, with its state, the Terminal
+// and Chat switch, and what actions builds.
+func (a *App) paneHeader(c *ui.Context, id string, l *liveSession, actions func()) {
+	name := T("Terminal")
+	if t := a.terminalInfo(id); t != nil && t.Name != "" && t.Agent != "Shell" {
+		name = t.Name
+	}
+	name = a.terminalTitle(id, name)
+	ui.Row(c.Key("pane-head")).Height(heightBar).Shrink(0).Padding(0, 6, 0, 12).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
+		if l.Detected.Name != "" {
+			agentIcon(c, l.Detected.Name, 18)
+		}
+		ui.Text(c, name).FontSize(textSmall).FontWeight(500).TextColor(muted).SingleLine().Grow(1).MinWidth(0)
+		statusDot(c, l.Status, 6)
+		if v := a.chatFor(id); v != nil {
+			a.modeSwitch(c, v, true)
+		}
+		if actions != nil {
+			actions()
+		}
 	})
 }

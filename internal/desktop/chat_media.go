@@ -13,39 +13,62 @@ import (
 )
 
 // modeSwitch floats at the pane's top right, over whichever view is in
-// front, so neither gives up a row to it: Terminal, then Chat.
-func (a *App) modeSwitch(c *ui.Context, v *chatView) {
+// front, so neither gives up a row to it: Terminal, then Chat. Inline, it
+// sits in a split pane's header instead.
+func (a *App) modeSwitch(c *ui.Context, v *chatView, inline bool) {
 	v.mode = 1
 	if v.terminal {
 		v.mode = 0
 	}
 	parts := ui.SegmentedBase(c.Key("mode-switch"), &v.mode, 2)
-	track := parts.Track.Absolute().Top(10).Right(14).Height(30).Padding(2).Gap(2).Radius(15).AlignItems(ui.Stretch).
-		Background(gray.step(1)).Border(1, edge).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.8))
+	track := parts.Track.Height(30).Padding(2).Gap(2).Radius(15).AlignItems(ui.Stretch).Shrink(0).Background(gray.step(1)).Border(1, edge)
 	if dark {
 		track.Background(gray.step(3))
 	}
-	// Over a terminal it steps back until the pointer comes to it.
-	track.Opacity(track.AnimateTo("rest", map[bool]float32{true: .78, false: 1}[v.terminal && !track.Hovered()], ui.Animation{Duration: 160 * time.Millisecond, NonMotion: true}))
+	// Over a terminal it is opaque, so no output shows through it, and
+	// small: icons alone, named by their tooltips, in the grid's top
+	// padding as far as it can be. It keeps its size under the pointer, so
+	// a segment does not move from under it.
+	compact := v.terminal && !inline
+	switch {
+	case inline:
+		track.Height(26).Radius(13).Background(gray.step(3))
+		if dark {
+			track.Background(gray.step(1))
+		}
+	case compact:
+		track.Absolute().Top(6).Right(8).Height(26).Radius(13).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.8))
+	default:
+		track.Absolute().Top(10).Right(14).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.8))
+	}
+	track.Transition(ui.ElementTransition{Size: true, Position: true, Colors: true, Animation: &slide})
+	small := compact || inline
 	track.Children(func() {
 		for i, m := range [...]struct{ icon, label string }{{"terminal", T("Terminal")}, {"chat", T("Chat")}} {
 			on := i == v.mode
-			e := parts.Segment(i).Label(m.label).Padding(0, 10, 0, 8).Gap(5).Center().Radius(13).TextColor(muted)
+			e := parts.Segment(i).Label(m.label).Tooltip(m.label).Padding(0, 10, 0, 8).Gap(5).Center().Radius(13).TextColor(muted)
+			if compact {
+				e.Padding(0, 7).Radius(11)
+			} else if inline {
+				e.Padding(0, 8, 0, 6).Radius(11)
+			}
 			if on || e.Hovered() {
 				e.TextColor(fg)
 			}
 			e.Transition(fade).Children(func() {
 				if on {
-					thumb := ui.Box(c.Key("thumb")).Absolute().Fill().Radius(13).IgnoreInput(true).ZIndex(-1).
+					thumb := ui.Box(c.Key("thumb")).Absolute().Fill().Radius(map[bool]float32{true: 11, false: 13}[small]).IgnoreInput(true).ZIndex(-1).
 						Transition(ui.ElementTransition{Animation: &slide, Match: segmentMark(track.ID())})
 					if dark {
 						thumb.Background(gray.step(5))
 					} else {
-						thumb.Background(gray.step(3)).Border(1, edge)
+						thumb.Background(gray.step(map[bool]int{true: 1, false: 3}[inline])).Border(1, edge)
 					}
 				}
 				icon(c, m.icon).Size(13, 13)
-				ui.Text(c, m.label).FontSize(textSmall).FontWeight(500).SingleLine()
+				if !compact {
+					ui.Text(c.Key("name"), m.label).FontSize(textSmall).FontWeight(500).SingleLine().Transition(tabMotion)
+				}
 			})
 		}
 	})
