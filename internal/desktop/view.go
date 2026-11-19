@@ -122,11 +122,17 @@ func (a *App) titleBar(c *ui.Context) {
 		ui.Box(c).Grow(1).MinWidth(24)
 		if n := a.attentionCount(); n > 0 {
 			label := Tf("%d need you", n)
-			e := ui.ButtonBase(c.Key("attention")).Label(label).Tooltip(T("Next")+" · "+shortcut("J")).Height(24).Padding(0, 9, 0, 3).Gap(4).Radius(12).Margin(0, 6, 0, 0).Background(yellow.Alpha(.14))
+			e := ui.ButtonBase(c.Key("attention")).Label(label).Tooltip(T("Next")+" · "+shortcut("J")).Height(24).Padding(0, 10, 0, 2).Gap(3).Radius(12).Margin(0, 6, 0, 0).
+				Background(fillHover).Border(1, edge).TextColor(fg)
+			if e.Pressed() {
+				e.Background(fillPressed)
+			} else if e.Hovered() {
+				e.Background(fillSelected).Border(1, fg.Alpha(.14))
+			}
 			appear(c, e, ui.Pose{Scale: .85, Fade: 1})
-			e.Children(func() {
-				activityMark(c, markPulsing, yellow, 7)
-				ui.Text(c, label).FontSize(textSmall).TextColor(yellow).ContentTransition(ui.ContentTransition{Numeric: true})
+			e.Transition(fade).Children(func() {
+				activityMark(c, markPulsing, lamp, 8)
+				ui.Text(c, label).FontSize(textSmall).FontWeight(500).ContentTransition(ui.ContentTransition{Numeric: true})
 			}).OnClick(a.nextAttention)
 		}
 		if list := a.chosenOpeners(); len(list) > 0 && a.state.Project(a.state.ActiveProject) != nil {
@@ -694,9 +700,9 @@ func activityMarks(c *ui.Context, n activity) {
 	switch {
 	case waiting > 0:
 		label := Tf("%d waiting", waiting)
-		ui.Row(c.Key("waiting")).Role(ui.RoleStatus).Label(label).Height(20).Padding(0, 7, 0, 1).Gap(1).Radius(10).Background(yellow.Alpha(.16)).Shrink(0).Tooltip(label).Children(func() {
-			activityMark(c, markPulsing, yellow, 6)
-			ui.Text(c, label).FontSize(textMicro).FontWeight(600).TextColor(yellow).SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
+		ui.Row(c.Key("waiting")).Role(ui.RoleStatus).Label(label).Height(20).Gap(1).Shrink(0).Tooltip(label).Children(func() {
+			activityMark(c, markPulsing, lamp, 7)
+			ui.Text(c, label).FontSize(textMicro).FontWeight(600).TextColor(fg).SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
 		})
 	case working > 0:
 		label := Tf("%d working", working)
@@ -760,11 +766,6 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 	running := l != nil && l.Running
 	waits := running && l.Status.waits()
 	switch {
-	case waits && e.Hovered():
-		e.Background(yellow.Alpha(.18))
-	case waits:
-		// A conversation waiting on the person stands out from the list.
-		e.Background(yellow.Alpha(.11))
 	case a.sessionSelected(s.ID):
 		e.Background(fillSelected)
 	case e.Hovered():
@@ -776,14 +777,15 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 		// The agent's state when it works or needs the person, else when
 		// it last worked.
 		if running {
-			if col, ok := l.Status.color(); ok {
+			if _, ok := l.Status.color(); ok {
 				e.Tooltip(l.Status.describe())
 				if l.Status.needsYou() {
-					weight := 400
+					// The mark carries the color; the words say why.
+					weight, tone := 400, muted
 					if waits {
-						weight = 600
+						weight, tone = 600, fg
 					}
-					ui.Text(c, shortStatus(l.Status)).FontSize(textMicro).FontWeight(weight).TextColor(col).SingleLine().Shrink(0)
+					ui.Text(c, shortStatus(l.Status)).FontSize(textMicro).FontWeight(weight).TextColor(tone).SingleLine().Shrink(0)
 				}
 				statusDot(c, l.Status, 7)
 				return
@@ -863,7 +865,7 @@ func (a *App) stage(c *ui.Context, s *workspace.Session) {
 	if l := a.live[s.ID]; l != nil {
 		if id, beside := a.besideTerminal(); beside != nil {
 			front := func() {
-				ui.Column(c.Key("front")).Fill().MinWidth(0).MinHeight(0).Children(func() { a.terminalPane(c, s.ID, l, true) })
+				a.frontPane(c, s.ID, l)
 			}
 			ui.SplitPercent(c.Key("terminal-split"), &a.splitPercent, front, func() { a.besidePane(c, id, beside) }).Grow(1).MinHeight(0).SplitReset(50)
 		} else {

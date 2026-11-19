@@ -161,7 +161,7 @@ func (a *App) commitPanel(c *ui.Context, cv *commitView) {
 		cv.list.Key = func(i int) any { return files[i].Path }
 		ui.List(c.Key("commit-files"), &cv.list, len(files), func(i int) {
 			ch := files[i]
-			ui.Row(c.Key(ch.Path)).Height(36).Padding(0, 4).Children(func() {
+			ui.Row(c.Key(ch.Path)).Height(heightRow).Padding(0, 4).Children(func() {
 				a.changeRow(c, ch, ch.Index).OnClick(func() { a.openCommitDiff(cv, ch) })
 			})
 		}).Grow(1).Padding(4, 0)

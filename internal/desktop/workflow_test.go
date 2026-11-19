@@ -304,7 +304,7 @@ func TestAgentsBoardGroupsEveryRunningAgent(t *testing.T) {
 	}
 	tt := ui.NewTester(a.view, 1440, 900)
 	tt.Key(appMod, ui.KeyA)
-	if !a.overviewShown() || !tt.HasText("beta · 等待你的确认") || !tt.HasText("Claude Code") {
+	if !a.overviewShown() || !tt.HasText("beta") || !tt.HasText("等待你的确认") || !tt.HasText("Claude Code") {
 		t.Fatal("board does not show the agents")
 	}
 	// A card hidden behind the board is not seen by being there.

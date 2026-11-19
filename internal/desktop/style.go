@@ -32,6 +32,10 @@ var (
 	// (step 11), which reads on every ground; onAccent is text on a fill.
 	accent, accentHover, accentPressed, accentInk, onAccent ui.Color
 	green, red, yellow                                      ui.Color
+	// lamp is the one warm light in the window, the lamp of the app's
+	// mark: an agent waiting on the person. It is a mark, never a ground,
+	// a tinted row or a border round a card, so that it stands alone.
+	lamp ui.Color
 	// edge is the hairline round the cards: the text, faint, so that it
 	// lets the ground through.
 	edge ui.Color
@@ -75,6 +79,7 @@ func usePalette(isDark bool) {
 		accentPressed = primary.step(8)
 	}
 	green, red, yellow = sc.green.step(11), sc.red.step(11), sc.amber.step(11)
+	lamp = sc.amber.step(9)
 	edge = fg.Alpha(.07)
 	if !isDark {
 		edge = fg.Alpha(.09)

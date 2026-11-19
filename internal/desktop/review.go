@@ -212,28 +212,29 @@ func (a *App) sessionChangesView(c *ui.Context) {
 	default:
 		ui.List(c.Key("session-changes"), nil, len(r.changes), func(i int) {
 			ch := r.changes[i]
-			ui.Row(c.Key(ch.Path)).Height(42).Padding(0, 10).Children(func() {
+			ui.Row(c.Key(ch.Path)).Height(heightRow).Padding(0, 10).Children(func() {
 				a.changeRow(c, ch, ch.Index).OnClick(func() { a.openSessionDiff(ch) })
 			})
 		}).Grow(1)
 	}
 }
 
-// changeRow is a file's status letter, name and folder.
+// changeRow is a file's status letter, name and, after it on the same
+// line, its folder, which gives way first when the row is narrow.
 func (a *App) changeRow(c *ui.Context, ch gitrepo.Change, status string) ui.Element {
-	e := ui.ButtonBase(c.Key("diff")).Label(Tf("Diff %s", ch.Path)).Grow(1).MinWidth(0).Padding(4, 6).Gap(8).Radius(radiusControl).Background(fillHover.Alpha(0))
+	e := ui.ButtonBase(c.Key("diff")).Label(Tf("Diff %s", ch.Path)).Height(heightDense).Grow(1).MinWidth(0).Padding(0, 6).Gap(8).Radius(radiusControl).Background(fillHover.Alpha(0))
 	if e.Hovered() {
 		e.Background(fillHover)
 	}
 	return e.Transition(fade).Children(func() {
-		a.statusTile(c, status, 18)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, filepath.Base(ch.Path)).FontSize(textBody).SingleLine()
+		a.statusLetter(c, status)
+		ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Baseline).Children(func() {
+			ui.Text(c, filepath.Base(ch.Path)).FontSize(textBody).SingleLine().Shrink(0).MaxWidth(240)
 			if dir := filepath.Dir(ch.Path); dir != "." {
-				ui.Text(c, dir).FontSize(textMicro).SingleLine().TextColor(faint)
+				ui.Text(c, dir).FontSize(textSmall).SingleLine().TextColor(faint).MinWidth(0)
 			}
 		})
-	})
+	}).Tooltip(ch.Path)
 }
 
 // changeLine is a file's row in a tree: its status and name, indented
@@ -244,20 +245,22 @@ func (a *App) changeLine(c *ui.Context, ch gitrepo.Change, status string, indent
 		e.Background(fillHover)
 	}
 	return e.Transition(fade).Children(func() {
-		a.statusTile(c, status, 16)
+		a.statusLetter(c, status)
 		ui.Text(c, path.Base(ch.Path)).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
 	}).Tooltip(ch.Path)
 }
 
-// statusTile is a change's status letter on a tile of its color.
-func (a *App) statusTile(c *ui.Context, status string, size float32) {
-	col := yellow
+// statusLetter is a change's status as a letter in a narrow column:
+// added green and deleted red; modified, the usual change, stays in the
+// muted text so the others stand out from it.
+func (a *App) statusLetter(c *ui.Context, status string) {
+	col := muted
 	if strings.ContainsAny(status, "A?") {
 		col = green
 	} else if status == "D" {
 		col = red
 	}
-	ui.Box(c).Size(size, size).Radius(radiusSmall).Center().Background(col.Alpha(.14)).Shrink(0).Children(func() {
-		ui.Text(c, status).Font(a.monoFont()).Bold().FontSize(min(11, size*.66)).TextColor(col)
+	ui.Box(c).Width(12).Center().Shrink(0).Children(func() {
+		ui.Text(c, status).Font(a.monoFont()).FontWeight(600).FontSize(textSmall).TextColor(col)
 	})
 }
