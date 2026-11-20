@@ -491,7 +491,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 			})
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				field(c, T("Start from"), func() {
-					ui.Combobox(c.Key("worktree-base"), &f.Base, f.startPoints()).Label(T("Start from")).Disabled(f.Busy)
+					combo(c, "worktree-base", T("Start from"), &f.Base, f.startPoints(), nil).Disabled(f.Busy)
 				})
 			})
 			if name := strings.TrimSpace(f.Branch); slices.Contains(f.Local, name) {

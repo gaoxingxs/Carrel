@@ -387,7 +387,7 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 				if m.Item(T("Remove task")).Disabled(busy).Chosen() {
 					a.removeTask(t.ID)
 				}
-			})
+			}, menuLook(ui.PopoverMenuButtonOptions{}))
 		})
 	})
 }

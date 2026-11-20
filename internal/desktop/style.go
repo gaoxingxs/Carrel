@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -11,16 +12,44 @@ import (
 
 var menuIcons sync.Map
 
+// menuIcon is an icon for the window's menus, drawn in the muted text
+// color: on the menus' soft highlight it keeps its color.
 func menuIcon(name string) *mygo.MenuIcon {
-	if icon, ok := menuIcons.Load(name); ok {
+	hex := fmt.Sprintf("#%02x%02x%02x", muted.R, muted.G, muted.B)
+	key := name + "|" + hex
+	if icon, ok := menuIcons.Load(key); ok {
 		return icon.(*mygo.MenuIcon)
 	}
-	pic, err := mygo.NewMenuIconSVG(icons[name], true)
+	source, ok := iconPaths[icons[name]]
+	if !ok {
+		return nil
+	}
+	pic, err := mygo.NewMenuIconSVG(ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="`+hex+`" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">`+source+`</svg>`)), false)
 	if err != nil {
 		return nil
 	}
-	icon, _ := menuIcons.LoadOrStore(name, pic)
+	icon, _ := menuIcons.LoadOrStore(key, pic)
 	return icon.(*mygo.MenuIcon)
+}
+
+// contextMenu is e's menu on a right click, drawn in the window with the
+// look of its other menus and lists (menuLook).
+func contextMenu(e ui.Element, build func(m *ui.Menu)) ui.Element {
+	o := menuLook(ui.PopoverMenuButtonOptions{})
+	return e.PopoverMenu(build, ui.PopoverMenuOptions{Panel: o.Panel, Item: o.Item})
+}
+
+// menuLook gives a menu the look of the window's lists of options: a
+// raised panel, and the pointer's row a tint rather than the accent.
+func menuLook(o ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
+	o.Panel = func(panel ui.Element) { popoverLook(panel.NoShadow()) }
+	o.Item = func(item ui.Element) {
+		item.Radius(radiusControl).MinHeight(heightRow)
+		if item.Highlighted() {
+			item.Background(fillHover).TextColor(fg)
+		}
+	}
+	return o
 }
 
 // Surfaces: the window is a ground on which the panels lie as cards, each
@@ -163,8 +192,14 @@ func isDarkColor(c ui.Color) bool {
 	return 0.2126*float64(c.R)+0.7152*float64(c.G)+0.0722*float64(c.B) < 128
 }
 
+// iconPaths are the icons' shapes, from which menuIcon draws them in a
+// color.
+var iconPaths = map[*ui.SVG]string{}
+
 func svg(path string) *ui.SVG {
-	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + path + `</svg>`))
+	s := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">` + path + `</svg>`))
+	iconPaths[s] = path
+	return s
 }
 
 // The icons follow Lucide's geometry (ISC licence): a 24-unit grid, round
@@ -197,6 +232,7 @@ var icons = map[string]*ui.SVG{
 	"play":           svg(`<path d="M6 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L7.5 3.64A1 1 0 0 0 6 4.5Z"/>`),
 	"more":           svg(`<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`),
 	"arrow":          svg(`<path d="M5 12h14M12 5l7 7-7 7"/>`),
+	"send":           svg(`<path d="M12 19V5M5 12l7-7 7 7"/>`),
 	"check":          svg(`<path d="M20 6 9 17l-5-5"/>`),
 	"todo":           svg(`<rect width="6" height="6" x="3" y="5" rx="1.5"/><path d="m3 17 2 2 4-4M13 6h8M13 12h8M13 18h8"/>`),
 	"spark":          svg(`<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0l1.58 6.13a2 2 0 0 0 1.44 1.44l6.13 1.58a.5.5 0 0 1 0 .96l-6.13 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/>`),

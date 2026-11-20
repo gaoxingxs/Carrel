@@ -51,6 +51,10 @@ func TestChatStatusProviders(t *testing.T) {
 	if s.Model != "claude-test" || s.Used != 100 || !s.HasUsage || s.Capacity != 0 {
 		t.Fatalf("Claude %+v", s)
 	}
+	read("Claude Code", `{"type":"assistant","effort":"xhigh","message":{"role":"assistant","model":"claude-test","content":"hi"}}`)
+	if s.Effort != "xhigh" {
+		t.Fatalf("Claude effort %+v", s)
+	}
 	// Subagents, meta records and API-error placeholders do not change the
 	// main session's model or context.
 	want := s

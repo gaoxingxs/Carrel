@@ -194,34 +194,32 @@ func TestChatSendAndStaleProcess(t *testing.T) {
 	a, id, conn := chatFixture(t, 1)
 	tt := ui.NewTester(a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
-	v.draft = "中文第一行\nsecond line"
-	if !a.sendChat(id, v, v.draft) || a.sendChat(id, v, "duplicate") {
+	// A second message waits for the first to be entered.
+	if !a.sendChat(id, v, "中文第一行\nsecond line") || !a.sendChat(id, v, "queued") || v.outbox[1].state != outWaiting {
 		t.Fatal("send not serialized")
 	}
-	waitUI(t, tt, func() bool { return !v.sending })
-	waitUI(t, tt, func() bool { conn.mu.Lock(); defer conn.mu.Unlock(); return conn.typed.Len() > 0 })
-	conn.mu.Lock()
-	got := conn.typed.String()
-	conn.mu.Unlock()
-	if got != "\x1b[200~中文第一行\nsecond line\x1b[201~\r" || v.draft != "" {
+	waitUI(t, tt, func() bool { return strings.Count(typedInput(conn), "\r") >= 3 })
+	if got := typedInput(conn); got != "\x1b[200~中文第一行\rsecond line\x1b[201~\r\x1b[200~queued\x1b[201~\r" || v.draft != "" {
 		t.Fatalf("send=%q draft=%q", got, v.draft)
 	}
-	v.draft = "keep this draft"
+	waitUI(t, tt, func() bool { return len(v.outbox) == 0 })
 	a.chatInputCheck = func(agentproc.Agent) bool { return false }
-	a.sendChat(id, v, v.draft)
+	a.sendChat(id, v, "keep this draft")
 	waitUI(t, tt, func() bool { return !v.sending })
-	if v.draft != "keep this draft" || v.inputErr == "" {
-		t.Fatal("rejected send discarded draft")
+	if o := v.outbox[0]; o.state != outFailed || o.err == "" {
+		t.Fatal("rejected send not shown as failed")
 	}
-	conn.mu.Lock()
-	got = conn.typed.String()
-	conn.mu.Unlock()
-	if strings.Contains(got, "keep this") {
+	if strings.Contains(typedInput(conn), "keep this") {
 		t.Fatal("typed into stale process")
 	}
 	a.live[id].Status = agentStatus{State: "blocked"}
 	if a.sendChat(id, v, "unsafe") {
 		t.Fatal("typed into approval")
+	}
+	// A bell or a finished turn does not lock the composer.
+	a.live[id].Status = agentStatus{State: stateAttention, Seen: true}
+	if !a.canChatSend(id, v) {
+		t.Fatal("attention locked the composer")
 	}
 }
 
@@ -251,6 +249,13 @@ func TestChatVirtualRowsAndToolResult(t *testing.T) {
 	v.cache("call", "go test ./...", false)
 	v.cache("result", "All tests passed", false)
 	click(t, tt, toolLabel(v.refs[10000]))
+	tt.Advance(time.Second)
+	// The output stays folded under its line until opened.
+	if _, ok := tt.Find("All tests passed"); ok {
+		t.Fatal("tool output open before asked")
+	}
+	click(t, tt, T("Output"))
+	tt.Advance(time.Second)
 	if _, ok := tt.Find("All tests passed"); !ok {
 		t.Fatal("tool result did not expand")
 	}
@@ -295,6 +300,16 @@ func TestChatScreenshot(t *testing.T) {
 		d.Notes = true
 		d.Text = "Keep drafts when moving between questions.\nUse message anchors to find earlier decisions."
 	}
+	if os.Getenv("CARREL_SCREENSHOT_CHAT_OUTBOX") == "1" {
+		v.outbox = []*chatOutgoing{
+			{key: 1, draft: "Run the tests after the refactor.", state: outRecorded, at: time.Now(), want: 99},
+			{key: 2, draft: "Then summarize what changed.", state: outUnconfirmed, at: time.Now(), want: 99},
+			{key: 3, draft: "And update the README.", state: outFailed, err: T("Pasted but not submitted. Retry to submit it, or review the terminal.")},
+		}
+	}
+	if os.Getenv("CARREL_SCREENSHOT_CHAT_TERMINAL") == "1" {
+		v.terminal = true
+	}
 	tt.Frame()
 	tt.Advance(time.Second)
 	if os.Getenv("CARREL_SCREENSHOT_CHAT_ANCHORS") == "1" {
@@ -328,8 +343,10 @@ func TestChatKeyboardAndLongMessage(t *testing.T) {
 	waitUI(t, tt, func() bool {
 		conn.mu.Lock()
 		defer conn.mu.Unlock()
-		return strings.Contains(conn.typed.String(), "first line\n第二行")
+		return strings.Contains(conn.typed.String(), "first line\r第二行")
 	})
+	// The sent message leaves the composer once the conversation shows it.
+	waitUI(t, tt, func() bool { return len(v.outbox) == 0 })
 	tt.Key(appMod, ui.KeyF)
 	if !v.outline {
 		t.Fatal("anchor shortcut failed")

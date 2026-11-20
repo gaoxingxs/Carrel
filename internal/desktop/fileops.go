@@ -124,7 +124,7 @@ func (a *App) fileRow(c *ui.Context, p workspace.Project, n treeNode) {
 			a.openFile(n.Root, n.Path)
 		}
 	})
-	e.ContextMenu(func(m *ui.Menu) {
+	contextMenu(e, func(m *ui.Menu) {
 		a.fileSel = k
 		a.fileMenu(c, m, p, n)
 	})

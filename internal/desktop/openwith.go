@@ -303,7 +303,7 @@ func (a *App) openButton(c *ui.Context, list []opener) {
 			if m.Item(T("Choose apps…")).Icon(menuIcon("settings")).Chosen() {
 				a.openSettingsAt(settingsEditor)
 			}
-		}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+		}, menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 	})
 }
 
@@ -374,7 +374,7 @@ func (a *App) openerSetting(c *ui.Context) {
 								a.removeTool(o.ID)
 							}
 						}
-					}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+					}, menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
 					enabled := shown
 					ui.Switch(c.Key("on"), &enabled).Label(Tf("Show %s", name)).OnChange(func() {
 						list := slices.DeleteFunc(a.chosenIDs(), func(id string) bool { return id == o.ID })

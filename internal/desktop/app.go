@@ -97,8 +97,10 @@ type historyWrite struct {
 }
 
 type App struct {
-	usage                usagePanel
-	chats                map[string]*chatView
+	usage usagePanel
+	chats map[string]*chatView
+	// chatIndexes are what the composer completes from (chatIndexFor).
+	chatIndexes          map[string]*chatIndex
 	chatInputCheck       func(agentproc.Agent) bool // nil uses the live process identity
 	tasks                taskBoard
 	taskEdit             taskEditor

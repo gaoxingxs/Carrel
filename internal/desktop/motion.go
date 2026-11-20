@@ -110,3 +110,39 @@ func foldingList[T any](c *ui.Context, key string, state *ui.ListState, rows []T
 	}
 	return list
 }
+
+// openness is a fold's place as a number to animate: 1 open, 0 closed.
+func openness(open bool) float32 {
+	if open {
+		return 1
+	}
+	return 0
+}
+
+// revealPanel builds fn under a fold that is p open, from 0 to 1: it grows
+// into view as it opens and shrinks away as it closes, clipping what fn
+// builds, as MyGo's Collapsible does. Closed, it builds nothing, so a
+// folded body is never read.
+func revealPanel(c *ui.Context, key string, p float32, fn func()) {
+	if p <= 0.001 {
+		return
+	}
+	clip := ui.Column(c.Key(key)).FillWidth().Shrink(0)
+	var inner ui.Element
+	clip.Children(func() { inner = ui.Column(c.Key("inner")).FillWidth().Shrink(0).Children(fn) })
+	if p < 1 {
+		clip.ClipY().Height(p * inner.Bounds().H).Opacity(min(1, p*1.5))
+	}
+}
+
+// growBox builds fn in a box that moves to the height of what it builds as
+// that changes, as a message opening to its end and folding back.
+func growBox(c *ui.Context, key string, fn func()) ui.Element {
+	box := ui.Column(c.Key(key)).FillWidth().ClipY()
+	var inner ui.Element
+	box.Children(func() { inner = ui.Column(c.Key("inner")).FillWidth().Shrink(0).Children(fn) })
+	if h := inner.Bounds().H; h > 0 {
+		box.Height(box.AnimateTo("height", h, ui.Snappy))
+	}
+	return box
+}

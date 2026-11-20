@@ -22,7 +22,9 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 			l.Term.Resize(100, 30)
 		}
 	}
-	if v.question == nil && (l.Status.State == "blocked" || l.Status.State == stateAttention) {
+	// A bell or a finished turn asks for nothing here: only a prompt the CLI
+	// shows, which the composer cannot answer, sends the person to it.
+	if v.question == nil && l.Status.State == "blocked" {
 		paneNotice(c, "terminal", l.Status.describe(), yellow, func() {
 			button(c, "chat-answer-terminal", T("Open terminal")).Height(heightSmall).OnClick(func() { v.terminal = true })
 		})
@@ -53,6 +55,8 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		// The top leaves room for the floating switch, the right for the rail.
 		v.working = l.Running && !l.History && l.Status.State == "working" && len(v.rows) > 0
 		v.workingSince = l.Status.Since
+		v.settleOutbox()
+		a.pumpChat(id, v)
 		n := len(v.rows)
 		if v.working {
 			n++
@@ -133,27 +137,39 @@ const chatUserFold, chatUserFoldLines = 900, 12
 func (a *App) chatUser(c *ui.Context, v *chatView, r agents.ChatRef, text string, ready, hot bool) {
 	ui.Row(c.Key("user-row")).FillWidth().Justify(ui.End).AlignItems(ui.End).Gap(6).Children(func() {
 		a.chatMessageActions(c, r, text, ready, hot, true)
-		bubble := ui.Column(c.Key("user")).MaxWidthPercent(82).MinWidth(0).Padding(10, 14).Gap(8).Radius(radiusSurface+2).
-			Background(primary.step(3)).Border(1, primary.step(4))
+		face, edge := bubbleFace()
+		bubble := ui.Column(c.Key("user")).MaxWidthPercent(82).MinWidth(0).Padding(10, 14).Gap(8).Radius(radiusSurface+4).
+			Background(face).Border(1, edge)
 		if v.highlight == r.ID {
-			bubble.Border(1, primary.step(8)).Background(primary.step(4))
+			bubble.Border(1, primary.step(8)).Background(fillActive)
 		}
 		bubble.Transition(fade).Children(func() {
 			shown, folded := text, false
 			if ready && !v.open[r.ID] {
 				shown, folded = foldText(text, chatUserFold, chatUserFoldLines)
 			}
-			a.chatText(c, v, shown, ready, false)
-			a.chatPicturesRow(c, v, v.pics(r))
-			if folded || ready && v.open[r.ID] {
-				label := T("Show more")
-				if !folded {
-					label = T("Show less")
-				}
-				ui.ButtonBase(c.Key("fold")).Label(label).Height(20).Children(func() {
-					ui.Text(c, label).FontSize(textSmall).TextColor(accentInk)
-				}).OnClick(func() { v.list.HoldPlace(); v.open[r.ID] = folded })
+			if !folded && !(ready && v.open[r.ID]) {
+				a.chatText(c, v, shown, ready, false)
+				a.chatPicturesRow(c, v, v.pics(r))
+				return
 			}
+			// A long message opens to its end and folds back, its height
+			// moving with it, under a control whose chevron turns.
+			growBox(c, "fold-body", func() { a.chatText(c, v, shown, ready, false) })
+			a.chatPicturesRow(c, v, v.pics(r))
+			label := T("Show more")
+			if !folded {
+				label = T("Show less")
+			}
+			b := ui.ButtonBase(c.Key("fold")).Label(label).Height(24).Padding(0, 8, 0, 6).Gap(4).Radius(12).Margin(-2, 0, -4, -6)
+			if b.Hovered() {
+				b.Background(fillHover)
+			}
+			b.Transition(fade).Children(func() {
+				chev := icon(c, "down").Size(13, 13).TextColor(accentInk)
+				chev.Rotate(chev.AnimateTo("turn", 180*(1-openness(folded)), ui.Snappy))
+				ui.Text(c, label).FontSize(textSmall).FontWeight(500).TextColor(accentInk).SingleLine()
+			}).OnClick(func() { v.list.HoldPlace(); v.open[r.ID] = folded })
 		})
 	})
 }

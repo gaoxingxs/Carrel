@@ -76,7 +76,7 @@ func chatLine(agent string, line []byte, status *ChatStatus) []ChatMessage {
 		Timestamp                                           json.RawMessage
 		IsSidechain, IsMeta                                 bool
 		Message, Payload, Content, Arguments, Input, Output json.RawMessage
-		ModelID, Provider, ThinkingLevel                    json.RawMessage
+		ModelID, Provider, ThinkingLevel, Effort            json.RawMessage
 		ProviderData                                        struct {
 			SkipRun         bool
 			Model, RawUsage json.RawMessage
@@ -130,6 +130,10 @@ func chatLine(agent string, line []byte, status *ChatStatus) []ChatMessage {
 		}
 		if status != nil && role == "assistant" {
 			status.assistant(agent, m.Model, m.Provider, m.Usage)
+			// Claude Code writes the turn's effort beside each reply.
+			if e := rawString(r.Effort); e != "" && agent == "Claude Code" {
+				status.Effort = e
+			}
 		}
 		if role == "toolResult" {
 			base.Kind, base.CallID, base.Tool = "result", m.ToolCallID, m.ToolName

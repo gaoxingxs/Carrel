@@ -582,7 +582,7 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 				a.selectProject(p.ID)
 			}
 		})
-		e.ContextMenu(func(m *ui.Menu) {
+		contextMenu(e, func(m *ui.Menu) {
 			if m.Item(T("Worktrees")).Icon(menuIcon("branch")).Chosen() {
 				a.selectProject(p.ID)
 				a.openWorktrees()
@@ -797,7 +797,7 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 		}
 	})
 	e.OnClick(func() { a.selectSession(s.ID) })
-	e.ContextMenu(func(m *ui.Menu) {
+	contextMenu(e, func(m *ui.Menu) {
 		_, running := a.sessionTerminal(s.ID)
 		if s.Baseline != "" && m.Item(T("Review changes")).Icon(menuIcon("changes")).Chosen() {
 			a.reviewChanges(s.ID)

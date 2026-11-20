@@ -44,7 +44,7 @@ func (r *ChatReceipt) Find(text string) (bool, error) {
 	if _, err = f.Seek(r.Offset, io.SeekStart); err != nil {
 		return false, err
 	}
-	want := strings.TrimSpace(text)
+	want := receiptText(text)
 	br := bufio.NewReaderSize(io.LimitReader(f, info.Size()-r.Offset), 64<<10)
 	for {
 		part, e := br.ReadSlice('\n')
@@ -80,12 +80,16 @@ func receiptLine(agent string, line []byte, want string) bool {
 	}
 	if agent == "Claude Code" && bytes.Contains(line, []byte(`"queue-operation"`)) {
 		var q struct{ Type, Operation, Content string }
-		return json.Unmarshal(line, &q) == nil && q.Type == "queue-operation" && q.Operation == "enqueue" && strings.TrimSpace(q.Content) == want
+		return json.Unmarshal(line, &q) == nil && q.Type == "queue-operation" && q.Operation == "enqueue" && receiptText(q.Content) == want
 	}
 	for _, m := range ChatLine(agent, line) {
-		if m.Kind == "user" && strings.TrimSpace(m.Text) == want {
+		if m.Kind == "user" && receiptText(m.Text) == want {
 			return true
 		}
 	}
 	return false
 }
+
+// receiptText is a message with its spacing folded: a CLI may store line
+// breaks as CR or CRLF, or trim and re-wrap what it was given.
+func receiptText(s string) string { return strings.Join(strings.Fields(s), " ") }

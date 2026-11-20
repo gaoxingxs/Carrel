@@ -25,7 +25,9 @@ type chatBody struct {
 	used  uint64
 	diffs []chatFileDiff
 	pics  []chatPic
-	size  int
+	// json is a call's input or output read as JSON, made with the body.
+	json *chatJSON
+	size int
 }
 
 // chatSpan is a row of the list: refs first to last.
@@ -53,7 +55,9 @@ type chatView struct {
 	status                       agents.ChatStatus
 	attachments                  []string
 	pasting                      int
-	inputPending                 bool
+	outbox                       []*chatOutgoing
+	complete                     chatComplete
+	outKey                       int
 	loading, sending, active     bool
 	outline                      bool
 	query, filteredQuery         string
@@ -122,7 +126,14 @@ func (a *App) chatFor(id string) *chatView {
 		// A transcript can attach or change mid-send (first message, /clear).
 		// Input state continues here; workers resolve the current view by id.
 		v.draft, v.terminal, v.attachments = prev.draft, prev.terminal, prev.attachments
-		v.inputErr, v.pasting, v.sending, v.inputPending, v.paste = prev.inputErr, prev.pasting, prev.sending, prev.inputPending, prev.paste
+		v.inputErr, v.pasting, v.sending, v.paste = prev.inputErr, prev.pasting, prev.sending, prev.paste
+		v.outbox, v.outKey = prev.outbox, prev.outKey
+		// The new transcript counts the person's messages afresh.
+		for i, o := range v.outbox {
+			if o.want > 0 {
+				o.want = i + 1
+			}
+		}
 	}
 	if v.cwd == "" {
 		if p := a.state.Project(s.ProjectID); p != nil {
@@ -180,7 +191,7 @@ func (a *App) syncChatViews() {
 		if active {
 			a.syncChatQuestion(id, v)
 		}
-		if !shown && !v.sending && v.pasting == 0 && len(v.attachments) == 0 && (a.live[id] == nil || v.draft == "" && len(a.chats) > 4 && time.Since(v.lastUsed) > time.Minute) {
+		if !shown && !v.sending && v.pasting == 0 && len(v.outbox) == 0 && len(v.attachments) == 0 && (a.live[id] == nil || v.draft == "" && len(a.chats) > 4 && time.Since(v.lastUsed) > time.Minute) {
 			if v.cancel != nil {
 				v.cancel()
 			}
@@ -235,10 +246,16 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 		}
 		var diffs []chatFileDiff
 		var pics []chatPic
+		var parsed *chatJSON
 		if err == nil {
 			switch m.Kind {
 			case "tool":
 				diffs = chatDiffs(m.Tool, text)
+				if len(diffs) == 0 {
+					parsed = parseChatJSON(text)
+				}
+			case "result":
+				parsed = parseChatJSON(text)
 			case "attachment":
 				if data, e := m.Image(); e == nil {
 					p := chatPic{key: req.ref.ID, data: data}
@@ -264,6 +281,9 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 				v.cache(req.ref.ID, text, err != nil, diffs...)
 				if len(pics) > 0 {
 					v.cachePics(req.ref.ID, pics)
+				}
+				if parsed != nil {
+					v.cacheJSON(req.ref.ID, parsed)
 				}
 			}
 		})
@@ -456,6 +476,18 @@ func (v *chatView) cachePics(id string, pics []chatPic) {
 	v.bodies[id] = b
 }
 
+// cacheJSON adds a body's JSON, which counts toward the cache by its size.
+func (v *chatView) cacheJSON(id string, j *chatJSON) {
+	b, ok := v.bodies[id]
+	if !ok {
+		return
+	}
+	b.json = j
+	b.size += j.size
+	v.cacheBytes += j.size
+	v.bodies[id] = b
+}
+
 // pics are the images of a message already read.
 func (v *chatView) pics(r agents.ChatRef) []chatPic {
 	return v.bodies[r.ID].pics
@@ -478,13 +510,21 @@ func (v *chatView) body(r agents.ChatRef) (string, bool) {
 	return r.Preview, false
 }
 
+// canChatSend: the composer can take a message. A bell or a finished turn
+// does not stop it; a prompt the CLI is showing does, as it needs an answer
+// first. Messages sent while another is on its way wait their turn.
 func (a *App) canChatSend(id string, v *chatView) bool {
-	l := a.live[id]
-	return v.active && !v.terminal && a.chatProcessAvailable(id, v) && l.Status.State != "blocked" && l.Status.State != stateAttention && v.question == nil && !v.sending && v.pasting == 0 && !v.inputPending
+	return v.active && !v.terminal && a.chatProcessAvailable(id, v) && a.live[id].Status.State != "blocked" && v.question == nil && v.pasting == 0
 }
 
-// Recheck the detected process off the UI thread immediately before input.
-// Sending is serialized and never resumes or launches an agent implicitly.
+// canChatDeliver: a waiting message can go to the CLI now.
+func (a *App) canChatDeliver(id string, v *chatView) bool {
+	return a.canChatSend(id, v) && !v.sending
+}
+
+// sendChat queues the composer's message and empties the composer. The
+// detected process is rechecked off the UI thread immediately before input.
+// Sending never resumes or launches an agent implicitly.
 func (a *App) sendChat(id string, v *chatView, text string) bool {
 	text = strings.TrimRight(text, " \t\r\n")
 	draft := text
@@ -509,7 +549,12 @@ func (a *App) sendChat(id string, v *chatView, text string) bool {
 		v.inputErr = T("The message contains terminal control characters")
 		return false
 	}
-	return a.startChatPaste(id, v, text, draft, attachments)
+	v.outKey++
+	v.outbox = append(v.outbox, &chatOutgoing{key: v.outKey, text: text, draft: draft, attachments: attachments})
+	v.draft, v.attachments, v.inputErr = "", nil, ""
+	v.list.ScrollToEnd()
+	a.pumpChat(id, v)
+	return true
 }
 
 func (a *App) chatProcessAvailable(id string, v *chatView) bool {

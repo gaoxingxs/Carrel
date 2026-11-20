@@ -39,7 +39,7 @@ func (a *App) tabs(c *ui.Context) {
 			} else if t.ID == beside || tab.Hovered() {
 				e.TextColor(fg.Mix(muted, .3))
 			}
-			e.ContextMenu(func(m *ui.Menu) {
+			contextMenu(e, func(m *ui.Menu) {
 				if m.Item(T("Open on the right")).Icon(menuIcon("split")).Disabled(t.ID == a.state.ActiveSession || t.ID == beside).Chosen() {
 					a.openBeside(t.ID)
 				}

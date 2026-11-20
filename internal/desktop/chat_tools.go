@@ -341,25 +341,75 @@ func (a *App) chatToolLine(c *ui.Context, v *chatView, r agents.ChatRef, live bo
 				iconButton(c, "open-file", "file", T("Open file")).Size(24, 24).Margin(0, 4, 0, 0).OnClick(func() { a.openChatFile(v, file) })
 			}
 		})
-		if open {
-			ui.Column(c.Key("tool-detail")).FillWidth().Padding(4, 8, 10, 30).Gap(8).Children(func() {
-				if r.Kind != "result" {
-					ui.Column(c.Key("input")).FillWidth().Gap(8).Children(func() {
-						text, ready := v.body(r)
-						if !ready || !a.chatToolDiff(c, v, r.ID, text) {
-							a.chatCode(c, v, text, ready)
-						}
-					})
+		// The detail grows open under the line; the output stays folded
+		// under its own line, read only once opened.
+		p := line.AnimateTo("open", openness(open), ui.Snappy)
+		revealPanel(c, "tool-detail", p, func() {
+			ui.Column(c.Key("tool-detail")).FillWidth().Padding(2, 8, 10, 30).Gap(6).Children(func() {
+				if r.Kind == "result" {
+					a.chatOutputBody(c, v, r)
+					return
+				}
+				text, ready := v.body(r)
+				switch j := v.bodies[r.ID].json; {
+				case ready && a.chatToolDiff(c, v, r.ID, text):
+				case ready && j != nil:
+					a.jsonView(c, v, r.ID, j, toolKindOf(r.Tool) == kindCommand)
+				default:
+					a.chatCode(c, v, text, ready)
 				}
 				if hasResult {
-					ui.Column(c.Key("output")).FillWidth().Gap(8).Children(func() {
-						text, ready := v.body(result)
-						a.chatCode(c, v, text, ready)
-					})
+					a.chatToolOutput(c, v, r, result, failed)
 				}
 			})
-		}
+		})
 	})
+}
+
+// chatToolOutput is a call's output, folded under a line that says how it
+// went and starts it.
+func (a *App) chatToolOutput(c *ui.Context, v *chatView, call, result agents.ChatRef, failed bool) {
+	key := "out:" + call.ID
+	open := v.open[key]
+	empty := strings.TrimSpace(result.Preview) == "" && !failed
+	ui.Column(c.Key("output")).FillWidth().Children(func() {
+		label := T("Output")
+		if failed {
+			label = T("Error")
+		}
+		head := ui.ButtonBase(c.Key("output-toggle")).Label(label).FillWidth().MinHeight(26).Padding(3, 6).Gap(6).Radius(radiusControl).Disabled(empty)
+		if head.Hovered() && !empty {
+			head.Background(fillHover)
+		}
+		p := head.AnimateTo("open", openness(open), ui.Snappy)
+		head.Transition(fade).Children(func() {
+			chev := icon(c, "chevron").Size(11, 11).TextColor(faint)
+			chev.Rotate(90 * p)
+			tone := muted
+			if failed {
+				tone = red
+			}
+			ui.Text(c, label).FontSize(textSmall).FontWeight(500).TextColor(tone).SingleLine().Shrink(0)
+			preview := result.Preview
+			if empty {
+				preview = T("No output")
+			}
+			ui.Text(c, preview).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0).Opacity(1 - p)
+		}).OnClick(func() { v.list.HoldPlace(); v.open[key] = !open })
+		revealPanel(c, "output-body", p, func() {
+			ui.Column(c).FillWidth().Padding(4, 0, 0, 0).Children(func() { a.chatOutputBody(c, v, result) })
+		})
+	})
+}
+
+// chatOutputBody is an output: fields when it is JSON, text otherwise.
+func (a *App) chatOutputBody(c *ui.Context, v *chatView, result agents.ChatRef) {
+	text, ready := v.body(result)
+	if j := v.bodies[result.ID].json; ready && j != nil {
+		a.jsonView(c, v, result.ID, j, false)
+		return
+	}
+	a.chatCode(c, v, text, ready)
 }
 
 // chatCode is a call's input or output: monospace on a block, its end
@@ -442,5 +492,7 @@ func init() {
 	icons["globe"] = svg(`<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/>`)
 	icons["bot"] = svg(`<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/>`)
 	icons["plug"] = svg(`<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>`)
+	icons["braces"] = svg(`<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>`)
+	icons["brain"] = svg(`<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4M17.6 6.5a3 3 0 0 0 .4-1.5M6 5a3 3 0 0 0 .4 1.5"/>`)
 	icons["wrench"] = svg(`<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>`)
 }

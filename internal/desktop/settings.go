@@ -364,10 +364,10 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm, section settingsSectio
 		})
 		a.paletteSetting(c)
 		a.settingRow(c, T("Interface font"), func() {
-			ui.Combobox(c.Key("ui-font"), &f.uiFont, fontChoices(f.uiFonts, f.uiFont)).Label(T("Interface font")).Grow(1).OnChange(func() { a.applyUIFont(f.uiFont) })
+			combo(c, "ui-font", T("Interface font"), &f.uiFont, fontChoices(f.uiFonts, f.uiFont), func() { a.applyUIFont(f.uiFont) }).Grow(1)
 		})
 		a.settingRow(c, T("Terminal font"), func() {
-			ui.Combobox(c.Key("mono-font"), &f.monoFont, fontChoices(f.monoFonts, f.monoFont)).Label(T("Terminal font")).Grow(1).OnChange(func() { a.applyMonoFont(f.monoFont) })
+			combo(c, "mono-font", T("Terminal font"), &f.monoFont, fontChoices(f.monoFonts, f.monoFont), func() { a.applyMonoFont(f.monoFont) }).Grow(1)
 			ui.NumberInput(c.Key("font-size"), &f.font, 10, 24, 1).Label(T("Terminal font size")).Width(110).OnChange(func() { a.applyFont(float32(f.font)) })
 		})
 		a.settingRow(c, T("Letter spacing"), func() {

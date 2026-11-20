@@ -65,7 +65,7 @@ func TestChatDiffLoadedOnExpansionAndReleased(t *testing.T) {
 		t.Fatal("collapsed tool loaded")
 	}
 	click(t, tt, toolLabel(tool))
-	waitUI(t, tt, func() bool { return len(v.bodies[tool.ID].diffs) == 3 })
+	waitUI(t, tt, func() bool { tt.Advance(100 * time.Millisecond); return len(v.bodies[tool.ID].diffs) == 3 })
 	if !tt.HasText("main.go") {
 		t.Fatal("missing file header")
 	}

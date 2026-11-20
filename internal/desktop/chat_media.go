@@ -26,9 +26,10 @@ func (a *App) modeSwitch(c *ui.Context, v *chatView, inline bool) {
 		track.Background(gray.step(3))
 	}
 	// Over a terminal it is opaque, so no output shows through it, and
-	// small: icons alone, named by their tooltips, in the grid's top
-	// padding as far as it can be. It keeps its size under the pointer, so
-	// a segment does not move from under it.
+	// small, in the grid's top padding as far as it can be; both segments
+	// keep their names, so the switch reads the same over either view. It
+	// keeps its size under the pointer, so a segment does not move from
+	// under it.
 	compact := v.terminal && !inline
 	switch {
 	case inline:
@@ -47,9 +48,7 @@ func (a *App) modeSwitch(c *ui.Context, v *chatView, inline bool) {
 		for i, m := range [...]struct{ icon, label string }{{"terminal", T("Terminal")}, {"chat", T("Chat")}} {
 			on := i == v.mode
 			e := parts.Segment(i).Label(m.label).Tooltip(m.label).Padding(0, 10, 0, 8).Gap(5).Center().Radius(13).TextColor(muted)
-			if compact {
-				e.Padding(0, 7).Radius(11)
-			} else if inline {
+			if small {
 				e.Padding(0, 8, 0, 6).Radius(11)
 			}
 			if on || e.Hovered() {
@@ -66,18 +65,11 @@ func (a *App) modeSwitch(c *ui.Context, v *chatView, inline bool) {
 					}
 				}
 				icon(c, m.icon).Size(13, 13)
-				if !compact {
-					ui.Text(c.Key("name"), m.label).FontSize(textSmall).FontWeight(500).SingleLine().Transition(tabMotion)
-				}
+				ui.Text(c.Key("name"), m.label).FontSize(textSmall).FontWeight(500).SingleLine()
 			})
 		}
 	})
-	if terminal := v.mode == 0; terminal != v.terminal {
-		v.terminal = terminal
-		if terminal {
-			v.inputPending = false
-		}
-	}
+	v.terminal = v.mode == 0
 }
 
 // railStep is the room each of your messages takes on the rail.

@@ -236,7 +236,7 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 					activityMarks(c, a.checkoutActivity[g.Key])
 				}
 			}).OnClick(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) })
-			e.ContextMenu(func(m *ui.Menu) {
+			contextMenu(e, func(m *ui.Menu) {
 				if m.Item(T("New terminal")).Icon(menuIcon("plus")).Disabled(unusable).Chosen() {
 					newTerminal()
 				}

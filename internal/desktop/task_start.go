@@ -281,26 +281,17 @@ func (a *App) taskStartDialog(c *ui.Context) {
 		}
 		ui.Text(c, t.Title).FontSize(textTitle).FontWeight(600).MaxLines(3)
 		field(c, T("Project"), func() {
-			selectProject := ui.SelectBase(c.Key("task-project"), &f.ProjectID)
-			name := T("Choose a project")
-			if p := a.state.Project(f.ProjectID); p != nil {
-				name = p.Name
+			ids := make([]string, len(a.state.Projects))
+			for i, p := range a.state.Projects {
+				ids[i] = p.ID
 			}
-			selectProject.Trigger.Label(T("Task project")).Height(heightControl).FillWidth().Padding(8).Background(bg).Radius(radiusControl).Border(1, border).Disabled(f.Busy || t.Worktree != "").Children(func() { ui.Text(c, name).Grow(1); icon(c, "down") })
-			selectProject.Popup(func(panel ui.Element) {
-				panel.Background(bgCenter).Border(1, border).Radius(radiusControl + 4).Padding(4)
-				ui.Scroll(c.Key("task-project-options")).MaxHeight(240).Children(func() {
-					ui.Column(c).Gap(2).Children(func() {
-						for _, p := range a.state.Projects {
-							item := selectProject.Item(p.ID).Label(p.Name).Tooltip(p.Root).Height(32).Padding(0, 8).Radius(radiusControl)
-							if item.Hovered() || item.Highlighted() {
-								item.Background(fillHover)
-							}
-							item.Children(func() { ui.Text(c, p.Name).SingleLine() })
-						}
-					})
-				})
-			})
+			name := func(id string) string {
+				if p := a.state.Project(id); p != nil {
+					return p.Name
+				}
+				return id
+			}
+			dropdownOf(c, "task-project", &f.ProjectID, ids, name, T("Choose a project")).Label(T("Task project")).FillWidth().Disabled(f.Busy || t.Worktree != "")
 		})
 		if len(a.state.Projects) == 0 {
 			button(c, "add-project-for-task", T("Add project")).OnClick(func() { f.Open = false; a.editProject(""); a.projectForm.TaskID = t.ID })

@@ -37,7 +37,7 @@ func TestChatComposerPasteAndLocation(t *testing.T) {
 	if label, _ := v.contextLabel(); label != "20%" {
 		t.Fatal("context percentage", label)
 	}
-	for _, label := range []string{"test-model · " + Tf("Thinking: %s", "high"), T("Context usage"), "feat/chat", filepath.Base(path)} {
+	for _, label := range []string{"test-model", T("High"), T("Context usage"), "feat/chat", filepath.Base(path)} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatalf("missing composer content %q", label)
 		}
@@ -65,60 +65,85 @@ func TestChatComposerPasteAndLocation(t *testing.T) {
 	}
 }
 
-func TestChatSendWaitsForReceiptAndCancelsAfterPaste(t *testing.T) {
+// outgoing is the one message on its way, failing the test otherwise.
+func outgoing(t *testing.T, v *chatView) *chatOutgoing {
+	t.Helper()
+	if len(v.outbox) != 1 {
+		t.Fatalf("outbox has %d messages", len(v.outbox))
+	}
+	return v.outbox[0]
+}
+
+func TestChatSendFreesComposerAndStopsOnTerminalInput(t *testing.T) {
 	a, id, conn := chatFixture(t, 1)
-	// No transcript acknowledgement: the draft must stay visible throughout.
 	conn.onWrite = nil
 	tt := ui.NewTester(a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
-	v.draft = "keep until accepted"
+	v.draft = "free the composer"
 	if !a.sendChat(id, v, v.draft) {
 		t.Fatal("send refused")
 	}
-	waitUI(t, tt, func() bool {
-		conn.mu.Lock()
-		defer conn.mu.Unlock()
-		return strings.HasSuffix(conn.typed.String(), "\x1b[201~")
-	})
-	if v.draft == "" || !v.sending {
-		t.Fatal("draft cleared before receipt")
+	// The composer is free at once; the message shows as on its way.
+	o := outgoing(t, v)
+	if v.draft != "" || o.state != outSending || o.draft != "free the composer" {
+		t.Fatalf("draft=%q state=%v", v.draft, o.state)
 	}
+	tt.Frame()
+	if _, ok := tt.Find(T("Sending…")); !ok {
+		t.Fatal("no sending state shown")
+	}
+	waitUI(t, tt, func() bool { return strings.HasSuffix(typedInput(conn), "\x1b[201~") })
 	// An external input interrupts before delayed Enter. It must not submit
 	// into a changed question, a new process, or a disconnected terminal.
 	a.live[id].lastInput = time.Now().Add(time.Millisecond)
 	waitUI(t, tt, func() bool { return !v.sending })
-	conn.mu.Lock()
-	got := conn.typed.String()
-	conn.mu.Unlock()
-	if strings.HasSuffix(got, "\r") || v.draft == "" || v.inputErr == "" {
-		t.Fatalf("input=%q draft=%q err=%q", got, v.draft, v.inputErr)
+	if strings.HasSuffix(typedInput(conn), "\r") || o.state != outFailed || o.err == "" || v.paste != nil {
+		t.Fatalf("input=%q state=%v err=%q", typedInput(conn), o.state, o.err)
 	}
-	// The pasted text is no longer known to be the CLI's input.
-	if a.sendChat(id, v, v.draft) {
-		t.Fatal("uncertain send allowed duplicate")
+	// A later message waits behind the failed one rather than pasting into
+	// the CLI's input on top of it.
+	typed := typedInput(conn)
+	if !a.sendChat(id, v, "next message") {
+		t.Fatal("composer locked after a failure")
+	}
+	for range 5 {
+		tt.Frame()
+	}
+	if len(v.outbox) != 2 || v.outbox[1].state != outWaiting || typedInput(conn) != typed {
+		t.Fatalf("queued message went ahead: %q", typedInput(conn))
+	}
+	// Edit returns the failed message to the composer.
+	a.editChat(v, o)
+	if v.draft != "free the composer" || len(v.outbox) != 1 {
+		t.Fatalf("edit draft=%q outbox=%d", v.draft, len(v.outbox))
 	}
 }
 
-func TestChatSendUnconfirmedLocksChat(t *testing.T) {
+func TestChatSendUnconfirmedDoesNotLock(t *testing.T) {
 	a, id, conn := chatFixture(t, 1)
 	conn.onWrite = nil
 	tt := ui.NewTester(a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
-	v.draft = "entered without a receipt"
-	if !a.sendChat(id, v, v.draft) {
+	if !a.sendChat(id, v, "entered without a receipt") {
 		t.Fatal("send refused")
 	}
+	o := outgoing(t, v)
 	waitUI(t, tt, func() bool { return strings.HasSuffix(typedInput(conn), "\r") })
+	waitUI(t, tt, func() bool { return !v.sending })
+	if !a.canChatSend(id, v) {
+		t.Fatal("chat locked while the receipt is awaited")
+	}
 	deadline := time.Now().Add(15 * time.Second)
-	for v.sending && time.Now().Before(deadline) {
+	for o.state == outEntered && time.Now().Before(deadline) {
 		tt.Frame()
 		time.Sleep(50 * time.Millisecond)
 	}
-	if v.sending || !v.inputPending || v.inputErr == "" || v.draft == "" || v.paste != nil {
-		t.Fatalf("sending=%v pending=%v err=%q draft=%q", v.sending, v.inputPending, v.inputErr, v.draft)
+	if o.state != outUnconfirmed || v.paste != nil || !a.canChatSend(id, v) {
+		t.Fatalf("state=%v", o.state)
 	}
-	if a.sendChat(id, v, v.draft) {
-		t.Fatal("unconfirmed send allowed duplicate")
+	tt.Frame()
+	if _, ok := tt.Find(T("Not confirmed by the CLI")); !ok {
+		t.Fatal("unconfirmed state not shown")
 	}
 }
 
@@ -126,6 +151,14 @@ func typedInput(conn *echoConn) string {
 	conn.mu.Lock()
 	defer conn.mu.Unlock()
 	return conn.typed.String()
+}
+
+// waitRecorded waits until the message is recorded or in the conversation.
+func waitRecorded(t *testing.T, tt *ui.Tester, v *chatView) {
+	t.Helper()
+	waitUI(t, tt, func() bool {
+		return len(v.outbox) == 0 || v.outbox[0].state == outRecorded
+	})
 }
 
 func TestChatSendNumberedListWhileHidden(t *testing.T) {
@@ -142,16 +175,19 @@ func TestChatSendNumberedListWhileHidden(t *testing.T) {
 	tt := ui.NewTester(a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	// Once pasted, the list sits in the CLI's input box and looks like a menu.
-	v.draft = "Please do:\n1. Fix X\n2. Add tests"
-	if !a.sendChat(id, v, v.draft) {
+	if !a.sendChat(id, v, "Please do:\n1. Fix X\n2. Add tests") {
 		t.Fatal("send refused")
 	}
 	waitUI(t, tt, func() bool { return strings.HasSuffix(typedInput(conn), "\r") })
+	// Line breaks go as CR inside the paste, as a terminal's paste sends.
+	if got := typedInput(conn); got != "\x1b[200~Please do:\r1. Fix X\r2. Add tests\x1b[201~\r" {
+		t.Fatalf("input=%q", got)
+	}
 	// Hiding the pane stops indexing; the receipt is read by the sender.
 	a.usage.Open = true
-	waitUI(t, tt, func() bool { return !v.sending })
-	if !strings.HasSuffix(typedInput(conn), "\r") || v.draft != "" || v.inputErr != "" || v.inputPending {
-		t.Fatalf("input=%q draft=%q err=%q pending=%v", typedInput(conn), v.draft, v.inputErr, v.inputPending)
+	waitRecorded(t, tt, v)
+	if v.inputErr != "" {
+		t.Fatalf("err=%q", v.inputErr)
 	}
 }
 
@@ -162,13 +198,12 @@ func TestChatSendFirstMessageCreatesTranscript(t *testing.T) {
 	if err := os.Remove(v.path); err != nil {
 		t.Fatal(err)
 	}
-	v.draft = "first message"
-	if !a.sendChat(id, v, v.draft) {
+	if !a.sendChat(id, v, "first message") {
 		t.Fatal("send refused")
 	}
-	waitUI(t, tt, func() bool { return !v.sending })
-	if v.draft != "" || v.inputErr != "" {
-		t.Fatalf("draft=%q err=%q", v.draft, v.inputErr)
+	waitRecorded(t, tt, v)
+	if v.inputErr != "" {
+		t.Fatalf("err=%q", v.inputErr)
 	}
 }
 
@@ -193,46 +228,60 @@ func TestChatSendWhileScreenRedraws(t *testing.T) {
 			}
 		}
 	}()
-	v.draft = "follow-up while working"
-	if !a.sendChat(id, v, v.draft) {
+	if !a.sendChat(id, v, "follow-up while working") {
 		t.Fatal("send refused")
 	}
-	waitUI(t, tt, func() bool { return !v.sending })
-	if v.draft != "" || v.inputPending {
-		t.Fatalf("draft=%q err=%q", v.draft, v.inputErr)
+	waitRecorded(t, tt, v)
+}
+
+func TestChatSendQueuesInOrder(t *testing.T) {
+	a, id, conn := chatFixture(t, 1)
+	tt := ui.NewTester(a.view, 1100, 760)
+	v := waitChat(t, a, id, tt, 1)
+	for _, m := range []string{"first", "second"} {
+		if !a.sendChat(id, v, m) {
+			t.Fatal("send refused")
+		}
 	}
+	if len(v.outbox) != 2 || v.outbox[1].state != outWaiting {
+		t.Fatal("second message did not wait its turn")
+	}
+	waitUI(t, tt, func() bool { return strings.Count(typedInput(conn), "\r") == 2 })
+	if got := typedInput(conn); got != "\x1b[200~first\x1b[201~\r\x1b[200~second\x1b[201~\r" {
+		t.Fatalf("input=%q", got)
+	}
+	// Each leaves once the conversation shows it.
+	waitUI(t, tt, func() bool { return len(v.outbox) == 0 && len(v.users) == 3 })
 }
 
 func TestChatSendTerminalTakeoverAndRebuiltView(t *testing.T) {
 	a, id, conn := chatFixture(t, 1)
 	tt := ui.NewTester(a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
-	v.draft = "taken over"
-	if !a.sendChat(id, v, v.draft) {
+	if !a.sendChat(id, v, "taken over") {
 		t.Fatal("send refused")
 	}
+	o := outgoing(t, v)
 	waitUI(t, tt, func() bool { return strings.HasSuffix(typedInput(conn), "\x1b[201~") })
 	click(t, tt, T("Terminal"))
 	waitUI(t, tt, func() bool { return !v.sending })
-	if v.inputPending || v.paste == nil || v.draft != "taken over" || strings.HasSuffix(typedInput(conn), "\r") {
-		t.Fatalf("terminal takeover: pending=%v err=%q draft=%q", v.inputPending, v.inputErr, v.draft)
+	if o.state != outFailed || v.paste == nil || strings.HasSuffix(typedInput(conn), "\r") {
+		t.Fatalf("terminal takeover: state=%v err=%q", o.state, o.err)
 	}
 	click(t, tt, T("Chat"))
 	if !a.canChatSend(id, v) {
 		t.Fatal("chat stayed locked after terminal takeover")
 	}
 	// Retry submits the text already in the CLI's input box.
-	if !a.sendChat(id, v, v.draft) {
-		t.Fatal("retry refused")
+	click(t, tt, T("Retry"))
+	waitUI(t, tt, func() bool { return strings.HasSuffix(typedInput(conn), "\r") })
+	if got := typedInput(conn); got != "\x1b[200~taken over\x1b[201~\r" || v.inputErr != "" {
+		t.Fatalf("retry=%q err=%q", got, v.inputErr)
 	}
-	waitUI(t, tt, func() bool { return !v.sending })
-	if got := typedInput(conn); got != "\x1b[200~taken over\x1b[201~\r" || v.draft != "" || v.inputErr != "" {
-		t.Fatalf("retry=%q draft=%q err=%q", got, v.draft, v.inputErr)
-	}
+	waitUI(t, tt, func() bool { return len(v.outbox) == 0 })
 
-	// The transcript path changes while a send waits for its receipt.
-	v.draft = "carried over"
-	if !a.sendChat(id, v, v.draft) {
+	// The transcript path changes while a send is on its way.
+	if !a.sendChat(id, v, "carried over") {
 		t.Fatal("send refused")
 	}
 	next := filepath.Join(t.TempDir(), "next.jsonl")
@@ -241,12 +290,12 @@ func TestChatSendTerminalTakeoverAndRebuiltView(t *testing.T) {
 	}
 	a.state.Sessions[0].SourcePath = next
 	nv := a.chatFor(id)
-	if nv == v || !nv.sending || nv.draft != "carried over" {
+	if nv == v || !nv.sending || len(nv.outbox) != 1 {
 		t.Fatal("rebuilt view lost the send in progress")
 	}
-	waitUI(t, tt, func() bool { return !nv.sending })
-	if nv.draft != "" || nv.inputErr != "" || nv.inputPending {
-		t.Fatalf("draft=%q err=%q pending=%v", nv.draft, nv.inputErr, nv.inputPending)
+	waitRecorded(t, tt, nv)
+	if nv.inputErr != "" {
+		t.Fatalf("err=%q", nv.inputErr)
 	}
 }
 

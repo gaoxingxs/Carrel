@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -88,6 +89,15 @@ func primaryButton(c *ui.Context, key, text string) ui.Element {
 // choice and a chevron, over a list in which the pointer's row is a tint
 // and the choice is checked.
 func dropdown(c *ui.Context, key string, selected *string, options []string) ui.Element {
+	return dropdownOf(c, key, selected, options, nil, "")
+}
+
+// dropdownOf is dropdown over values shown by name (nil shows them as
+// they are), with empty in the field while none is chosen.
+func dropdownOf(c *ui.Context, key string, selected *string, values []string, name func(string) string, empty string) ui.Element {
+	if name == nil {
+		name = func(s string) string { return s }
+	}
 	sel := ui.SelectBase(c.Key(key), selected)
 	trigger := sel.Trigger.Height(heightControl).Padding(0, 8, 0, 10).Gap(6).Radius(radiusControl).
 		Background(controlFace).Border(1, controlBorder).TextColor(fg).Justify(ui.SpaceBetween).MinWidth(0)
@@ -98,24 +108,32 @@ func dropdown(c *ui.Context, key string, selected *string, options []string) ui.
 		trigger.Border(1, controlBorderHover)
 	}
 	trigger.Transition(fade).Children(func() {
-		ui.Text(c, *selected).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
+		if slices.Contains(values, *selected) {
+			ui.Text(c, name(*selected)).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
+		} else {
+			ui.Text(c, empty).FontSize(textBody).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
+		}
 		icon(c, "down").Size(14, 14).TextColor(muted)
 	})
 	sel.Popup(func(panel ui.Element) {
 		popoverLook(panel).Margin(4, 0, 0, 0)
-		for _, opt := range options {
-			item := sel.Item(opt).Height(heightRow).Padding(0, 8).Gap(8).Radius(radiusControl).TextColor(fg)
-			if item.Highlighted() {
-				item.Background(fillHover)
-			}
-			item.Children(func() {
-				t := ui.Text(c, opt).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
-				if opt == *selected {
-					t.FontWeight(500)
-					icon(c, "check").Size(14, 14).TextColor(accentInk)
+		ui.Scroll(c.Key("options")).MaxHeight(280).Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Children(func() {
+				for _, opt := range values {
+					item := sel.Item(opt).Label(name(opt)).Height(heightRow).Padding(0, 8).Gap(8).Radius(radiusControl).TextColor(fg)
+					if item.Highlighted() {
+						item.Background(fillHover)
+					}
+					item.Children(func() {
+						t := ui.Text(c, name(opt)).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
+						if opt == *selected {
+							t.FontWeight(500)
+							icon(c, "check").Size(14, 14).TextColor(accentInk)
+						}
+					})
 				}
 			})
-		}
+		})
 	})
 	return trigger
 }
@@ -251,4 +269,87 @@ func dangerButton(c *ui.Context, key, text string) ui.Element {
 	return e.Transition(fade).Children(func() {
 		ui.Text(c, text).FontSize(textBody).FontWeight(500).SingleLine()
 	})
+}
+
+// combo chooses one of options into *selected, as dropdown does, but takes
+// typing to narrow them: a field with dropdown's look over a list with the
+// menus' look. What was typed and matches none goes back to the choice as
+// the field loses the focus. changed runs once a choice is taken.
+func combo(c *ui.Context, key, label string, selected *string, options []string, changed func()) ui.Element {
+	var cb ui.ComboboxParts
+	field := ui.Row(c.Key(key)).Height(heightControl).Padding(0, 4, 0, 10).Gap(4).Radius(radiusControl).
+		Background(controlFace).Border(1, controlBorder).MinWidth(0).Cursor(ui.CursorText)
+	text := ui.Local(field, "text", func() string { return *selected })
+	field.Children(func() {
+		cb = ui.ComboboxBase(c.Key("input"), text)
+		cb.Input.Label(label).Grow(1).MinWidth(0).FontSize(textBody).TextColor(fg)
+		iconButton(c, "toggle", "down", T("Show options")).Size(24, 24).TextColor(muted).OnClick(func() { cb.SetOpen(!cb.Open()) })
+	})
+	switch {
+	case cb.Open() || cb.Input.Focused():
+		field.Border(1, accent)
+	case field.Hovered():
+		field.Border(1, controlBorderHover)
+	}
+	field.Transition(fade)
+	if field.Clicked() && !cb.Input.Focused() {
+		cb.Input.Focus()
+	}
+	shown := options
+	if cb.Filtering() {
+		shown = matchOptions(options, *text)
+	}
+	cb.Popup(func(panel ui.Element) {
+		popoverLook(panel).Margin(4, 0, 0, 0)
+		ui.Scroll(c.Key("options")).MaxHeight(280).Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Children(func() {
+				for _, opt := range shown {
+					item := cb.Item(opt).Height(heightRow).Padding(0, 8).Gap(8).Radius(radiusControl).TextColor(fg)
+					if item.Highlighted() {
+						item.Background(fillHover)
+					}
+					item.Children(func() {
+						t := ui.Text(c, opt).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
+						if opt == *selected {
+							t.FontWeight(500)
+							icon(c, "check").Size(14, 14).TextColor(accentInk)
+						}
+					})
+				}
+				if len(shown) == 0 {
+					ui.Text(c, T("No matches")).FontSize(textBody).TextColor(faint).Padding(6, 8)
+				}
+			})
+		})
+	})
+	if v, ok := cb.Chosen(); ok {
+		*text = v
+		if *selected != v {
+			*selected = v
+			if changed != nil {
+				changed()
+			}
+		}
+	} else if !cb.Input.Focused() && !cb.Open() && *text != *selected {
+		*text = *selected
+	}
+	return field
+}
+
+// matchOptions are the options containing q, those starting with it first.
+func matchOptions(options []string, q string) []string {
+	q = strings.ToLower(strings.TrimSpace(q))
+	if q == "" {
+		return options
+	}
+	var starts, contains []string
+	for _, o := range options {
+		switch l := strings.ToLower(o); {
+		case strings.HasPrefix(l, q):
+			starts = append(starts, o)
+		case strings.Contains(l, q):
+			contains = append(contains, o)
+		}
+	}
+	return append(starts, contains...)
 }

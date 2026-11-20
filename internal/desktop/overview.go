@@ -259,7 +259,7 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 		ui.Column(c.Key("card")).Grow(1).MinWidth(0).Gap(10).Children(func() { a.agentCardBody(c, card, waits) })
 	})
 	e.OnClick(func() { a.reveal(card.ID) })
-	e.ContextMenu(func(m *ui.Menu) {
+	contextMenu(e, func(m *ui.Menu) {
 		if m.Item(T("Open")).Icon(menuIcon("arrow")).Chosen() {
 			a.reveal(card.ID)
 		}

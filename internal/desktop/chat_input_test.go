@@ -19,6 +19,12 @@ func TestChatPasteEchoRequiresNewCompleteInput(t *testing.T) {
 		{"old message\n› old message", "old message\n› ", "old message", true},
 		{"› [Pasted Content 4000 chars]", "› ", strings.Repeat("字", 4000), true},
 		{"› [Pasted Content 3999 chars]", "› ", strings.Repeat("字", 4000), false},
+		// Codex on Windows counts two more per line break.
+		{"› [Pasted Content 4004 chars]", "› ", strings.Repeat("字", 3998) + "\n\n", true},
+		// Claude Code folds a long or multi-line paste.
+		{"> [Pasted text #1 +3 lines]", "> ", "one\ntwo\nthree\nfour", true},
+		{"[Pasted text #1 +3 lines]\n> [Pasted text #1 +3 lines]", "[Pasted text #1 +3 lines]\n> ", "one\ntwo\nthree\nfour", true},
+		{"[Pasted text #1 +3 lines]\n> ", "[Pasted text #1 +3 lines]\n> ", "one\ntwo\nthree\nfour", false},
 	} {
 		if got := chatPasteEcho(c.screen, c.before, c.text); got != c.want {
 			t.Fatalf("echo=%v want %v", got, c.want)
@@ -49,7 +55,7 @@ func TestChatPasteCancelledBeforeEnter(t *testing.T) {
 			conn.mu.Lock()
 			got := conn.typed.String()
 			conn.mu.Unlock()
-			if strings.Contains(got, "\r") || v.draft == "" || v.inputErr == "" {
+			if o := v.outbox[0]; strings.Contains(got, "\r") || o.state != outFailed || o.err == "" {
 				t.Fatalf("unsafe submit: %q", got)
 			}
 		})
@@ -65,11 +71,11 @@ func TestChatRetrySubmitsWithoutPastingAgain(t *testing.T) {
 	a.chatInputCheck = func(agentproc.Agent) bool { checks++; return checks == 1 }
 	a.sendChat(id, v, v.draft)
 	waitUI(t, tt, func() bool { return !v.sending })
-	if v.paste == nil || v.draft == "" {
+	if v.paste == nil || len(v.outbox) != 1 || v.outbox[0].state != outFailed {
 		t.Fatal("lost pending paste")
 	}
 	a.chatInputCheck = func(agentproc.Agent) bool { return true }
-	a.sendChat(id, v, v.draft)
+	a.retryChat(id, v, v.outbox[0])
 	waitUI(t, tt, func() bool { return !v.sending })
 	waitUI(t, tt, func() bool {
 		conn.mu.Lock()
@@ -79,7 +85,7 @@ func TestChatRetrySubmitsWithoutPastingAgain(t *testing.T) {
 	conn.mu.Lock()
 	got := conn.typed.String()
 	conn.mu.Unlock()
-	if got != "\x1b[200~retry the pasted answer\x1b[201~\r" || v.paste != nil || v.draft != "" {
+	if got != "\x1b[200~retry the pasted answer\x1b[201~\r" || v.paste != nil {
 		t.Fatalf("retry=%q", got)
 	}
 }

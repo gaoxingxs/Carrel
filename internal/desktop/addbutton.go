@@ -63,7 +63,7 @@ func (a *App) addButton(c *ui.Context, key, place string, size float32, ready fu
 			shown = &closed
 		}
 		anchor.PopoverMenuButton(func(m *ui.Menu) { a.addMenuItems(m, run) },
-			ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart, Open: shown})
+			menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart, Open: shown}))
 		icon(c, "plus")
 	}).Size(size, size)
 	if a.addMenuShown(key) {

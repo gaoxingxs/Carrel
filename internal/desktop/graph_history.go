@@ -211,7 +211,7 @@ func (a *App) graphToolbar(c *ui.Context) {
 			ui.Box(c).Grow(1)
 			icon(c, "down").Size(12, 12).TextColor(faint)
 		})
-		pick.PopoverMenuButton(func(m *ui.Menu) { a.graphScopeMenu(m) }, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart})
+		pick.PopoverMenuButton(func(m *ui.Menu) { a.graphScopeMenu(m) }, menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart}))
 		iconButton(c, "graph-search-open", "search", T("Search commits")).Size(28, 28).OnClick(func() { g.searching, g.searchFocus = true, true })
 	})
 }

@@ -3,6 +3,7 @@ package desktop
 import (
 	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,32 @@ import (
 	"carrel/internal/agentproc"
 	"carrel/internal/agents"
 	"carrel/internal/remote"
+)
+
+// chatOutgoing is a message sent from the composer. It shows above the
+// composer until the CLI's transcript records it, so the composer is free
+// for the next message at once; messages go to the CLI one at a time.
+type chatOutgoing struct {
+	key         int
+	text, draft string
+	attachments []string
+	state       outState
+	err         string
+	// at: when Enter was sent. want: how many of the person's messages the
+	// conversation has once it holds this one.
+	at   time.Time
+	want int
+}
+
+type outState int
+
+const (
+	outWaiting     outState = iota // behind another message, or the CLI is busy with a prompt
+	outSending                     // being pasted and entered
+	outEntered                     // Enter sent; the CLI has not recorded it yet
+	outRecorded                    // recorded, or queued by the CLI behind its turn
+	outUnconfirmed                 // entered, but the CLI never recorded it
+	outFailed                      // not entered
 )
 
 // A timed-out paste stays pending: retry submits the existing text, instead
@@ -27,7 +54,12 @@ type chatPaste struct {
 	marked  bool
 }
 
-var pastedContent = regexp.MustCompile(`\[Pasted (?:Content|content|text) (\d+) (?:chars|characters)\]`)
+var (
+	// Codex folds a long paste into a counted placeholder; Claude Code into
+	// a numbered one.
+	pastedContent = regexp.MustCompile(`\[Pasted (?:Content|content|text) (\d+) (?:chars|characters)\]`)
+	pastedText    = regexp.MustCompile(`\[Pasted text #\d+(?: \+\d+ lines?)?\]`)
+)
 
 func chatPasteEcho(screen, before, text string) bool {
 	if screen == before {
@@ -40,14 +72,55 @@ func chatPasteEcho(screen, before, text string) bool {
 	if want != "" && strings.Count(questionEcho(screen), want) > strings.Count(questionEcho(beforeTail), want) {
 		return true
 	}
-	// Codex folds long pastes into a counted placeholder.
-	for _, m := range pastedContent.FindAllStringSubmatch(screen, -1) {
-		n, _ := strconv.Atoi(m[1])
-		if n == utf8.RuneCountInString(text) && !strings.Contains(before, m[0]) {
+	fresh := func(m string) int { return strings.Count(screen, m) - strings.Count(beforeTail, m) }
+	seen := map[string]bool{}
+	for _, m := range pastedText.FindAllString(screen, -1) {
+		if !seen[m] && fresh(m) > 0 {
 			return true
 		}
+		seen[m] = true
 	}
-	return false
+	// Codex on Windows reads a paste as key events and counts two more per
+	// line break; a pause in the burst splits it into several placeholders.
+	runes, breaks := utf8.RuneCountInString(text), strings.Count(text, "\n")
+	total := 0
+	for _, m := range pastedContent.FindAllStringSubmatch(screen, -1) {
+		if seen[m[0]] {
+			continue
+		}
+		seen[m[0]] = true
+		if k := fresh(m[0]); k > 0 {
+			n, _ := strconv.Atoi(m[1])
+			total += n * k
+		}
+	}
+	return total >= runes && total <= runes+2*breaks+8
+}
+
+// chatPayload is a message as the CLI's input reads it: a bracketed paste
+// with CR line breaks, as a terminal's own paste sends, since a raw LF can
+// submit in a ConPTY TUI. Codex on Windows reads console input records,
+// not paste frames, so a break there is Alt+Enter, its newline key.
+func chatPayload(agent, wire string) string {
+	if runtime.GOOS == "windows" && agent == "Codex" {
+		return strings.ReplaceAll(wire, "\n", "\x1b\r")
+	}
+	return "\x1b[200~" + strings.ReplaceAll(wire, "\n", "\r") + "\x1b[201~"
+}
+
+// chatSettle is how long a paste takes to reach the CLI before Enter can
+// follow it: ConPTY takes in about 64 bytes a millisecond, and a TUI
+// reading key events (Codex on Windows) about 3 ms a character.
+func chatSettle(agent, payload string) time.Duration {
+	perMS := 4096
+	if runtime.GOOS == "windows" {
+		perMS = 64
+	}
+	ms := 500 + len(payload)/perMS
+	if runtime.GOOS == "windows" && agent == "Codex" {
+		ms += 3 * utf8.RuneCountInString(payload)
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 // chatMenu reports a CLI menu or questionnaire on screen. A numbered list in
@@ -69,37 +142,110 @@ func chatMenu(screen, text string) bool {
 	return false
 }
 
-func (a *App) startChatPaste(id string, v *chatView, text, draft string, attachments []string) bool {
+// pumpChat starts the first waiting message, unless one is on its way or
+// an earlier one failed: messages reach the CLI in the order sent.
+func (a *App) pumpChat(id string, v *chatView) {
+	if v.sending {
+		return
+	}
+	for _, o := range v.outbox {
+		switch o.state {
+		case outFailed, outSending:
+			return
+		case outWaiting:
+			if a.canChatDeliver(id, v) {
+				a.deliverChat(id, v, o)
+			}
+			return
+		}
+	}
+}
+
+// settleOutbox drops the messages the conversation now shows. A message the
+// CLI queued and then merged with another leaves once its turn is over.
+func (v *chatView) settleOutbox() {
+	v.outbox = slices.DeleteFunc(v.outbox, func(o *chatOutgoing) bool {
+		switch o.state {
+		case outEntered, outRecorded, outUnconfirmed:
+			return len(v.users) >= o.want || o.state == outRecorded && !v.working && time.Since(o.at) > 4*time.Second
+		}
+		return false
+	})
+}
+
+// entered marks o as sent to the CLI: the conversation holds it once it has
+// one more of the person's messages than now, after those before it.
+func (v *chatView) entered(o *chatOutgoing) {
+	if chatCommand(o.text) {
+		// A command adds none of the person's messages: entered, it is
+		// done, and counts for none after it.
+		o.state, o.at, o.want = outEntered, time.Now(), 0
+		return
+	}
+	want := len(v.users)
+	for _, p := range v.outbox {
+		if p == o {
+			break
+		}
+		if p.want > 0 {
+			want = max(want, p.want)
+		}
+	}
+	o.state, o.at, o.want = outEntered, time.Now(), want+1
+}
+
+func (v *chatView) outgoing(o *chatOutgoing) bool { return slices.Contains(v.outbox, o) }
+
+// retryChat sends a failed message again; editChat returns it to the
+// composer.
+func (a *App) retryChat(id string, v *chatView, o *chatOutgoing) {
+	o.state, o.err = outWaiting, ""
+	a.pumpChat(id, v)
+}
+
+func (a *App) editChat(v *chatView, o *chatOutgoing) {
+	v.outbox = slices.DeleteFunc(v.outbox, func(p *chatOutgoing) bool { return p == o })
+	if strings.TrimSpace(v.draft) == "" {
+		v.draft = o.draft
+	} else if o.draft != "" {
+		v.draft = strings.TrimRight(v.draft, " \n") + "\n" + o.draft
+	}
+	v.attachFiles(o.attachments)
+}
+
+func (a *App) deliverChat(id string, v *chatView, o *chatOutgoing) {
 	l := a.live[id]
+	text := o.text
 	p := v.paste
 	if p != nil && (p.live != l || p.gen != l.gen || p.detected != l.Detected || p.input != l.lastInput) {
-		v.inputErr = T("The terminal input changed. Review it before sending again.")
-		v.paste = nil
-		return false
+		// The terminal was used since: what its input holds is the person's.
+		v.paste, p = nil, nil
 	}
 	if p != nil && p.text != text {
-		v.inputErr = T("The previous message is already pasted. Submit it or clear it in the terminal first.")
-		return false
+		o.state, o.err = outFailed, T("Another message is still in the CLI's input. Submit or clear it in the terminal.")
+		return
 	}
 	if p == nil {
 		p = &chatPaste{text: text, live: l, gen: l.gen, detected: l.Detected, input: l.lastInput, receipt: agents.ChatReceipt{Agent: v.agent, Path: v.path}}
 	}
 	resume := v.paste != nil
 	term, root := l.Term, l.ShellPID
-	v.sending, v.inputErr = true, ""
+	v.sending, v.inputErr, o.state, o.err = true, "", outSending, ""
 	wire := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	payload := chatPayload(p.detected.Name, wire)
+	settle := chatSettle(p.detected.Name, payload)
 	go func() {
 		// The view may be rebuilt for a new transcript path mid-send; chatFor
 		// carries input state over, so resolve the current view by id.
 		sameProcess := func() bool { return a.live[id] == l && l.gen == p.gen && l.Detected == p.detected }
 		guard := func() bool {
 			cur := a.chats[id]
-			return cur != nil && sameProcess() && l.lastInput == p.input && cur.active && !cur.terminal && a.chatProcessAvailable(id, cur) && cur.question == nil && !l.Status.waits()
+			return cur != nil && sameProcess() && l.lastInput == p.input && cur.active && !cur.terminal && a.chatProcessAvailable(id, cur) && cur.question == nil && l.Status.State != "blocked" && cur.outgoing(o)
 		}
 		alive := func() bool { ok, ran := onMain(a, guard); return ran && ok }
-		entered, confirmed := false, false
+		entered := false
 		openTerminal := T("Open the terminal to continue this interaction")
-		errText := T("Message pasted but not submitted. Retry to submit it, or review the terminal.")
+		errText := T("Pasted but not submitted. Retry to submit it, or review the terminal.")
 		defer func() {
 			a.post(func() {
 				cur := a.chats[id]
@@ -110,29 +256,26 @@ func (a *App) startChatPaste(id string, v *chatView, text, draft string, attachm
 				if entered {
 					// Enter consumed the pasted text; never submit it again.
 					cur.paste = nil
-				}
-				switch {
-				case confirmed:
-					if strings.TrimRight(cur.draft, " \t\r\n") == draft {
-						cur.draft = ""
+					if cur.outgoing(o) {
+						cur.entered(o)
 					}
-					if slices.Equal(cur.attachments, attachments) {
-						cur.attachments = nil
+				} else if o.state == outSending {
+					if l.lastInput != p.input && errText != openTerminal {
+						// Someone typed in the terminal, perhaps sending it
+						// there: the next try pastes anew, once reviewed.
+						cur.paste = nil
+						errText = T("The terminal input changed. Review it before sending again.")
 					}
-					cur.list.ScrollToEnd()
-				case entered && cur.terminal:
-					// The user took over in the terminal; it shows the outcome.
-				case entered:
-					cur.inputPending = true
-					cur.inputErr = T("The CLI did not confirm sending. Your draft is saved; review the terminal before retrying.")
-				default:
-					cur.inputErr = errText
-					cur.questionAfter = time.Time{}
+					o.state, o.err = outFailed, errText
 					if errText == openTerminal {
-						cur.questionUntil = time.Now().Add(3 * time.Second)
+						cur.questionAfter, cur.questionUntil = time.Time{}, time.Now().Add(3*time.Second)
 					}
 				}
+				a.pumpChat(id, cur)
 			})
+			if entered {
+				a.confirmChat(id, p, o, sameProcess, wire)
+			}
 		}()
 		if !alive() || !a.checkChatProcess(p.detected, root) {
 			errText = openTerminal
@@ -158,7 +301,7 @@ func (a *App) startChatPaste(id string, v *chatView, text, draft string, attachm
 				if !guard() || time.Now().After(deadline) {
 					return false
 				}
-				term.Send([]byte("\x1b[200~" + wire + "\x1b[201~"))
+				term.Send([]byte(payload))
 				l.lastInput = time.Now()
 				p.input = l.lastInput
 				if cur := a.chats[id]; cur != nil {
@@ -170,10 +313,14 @@ func (a *App) startChatPaste(id string, v *chatView, text, draft string, attachm
 				return
 			}
 		}
-		// An accepted PTY write is not a consumed paste. Wait for its echo
-		// and an idle interval longer than Codex's 120 ms Enter suppression.
-		deadline, since := time.Now().Add(12*time.Second), time.Time{}
-		for time.Now().Before(deadline) {
+		// An accepted PTY write is not a consumed paste. Enter goes in its own
+		// write once the paste shows in the CLI's input for 300 ms, longer
+		// than Codex's 120 ms Enter suppression, or, when the CLI shows it in
+		// a way not recognized, once the screen changed and the paste had
+		// time to land.
+		start, echoed := time.Now(), time.Time{}
+		changed := resume
+		for time.Since(start) < settle+12*time.Second {
 			select {
 			case <-a.ctx.Done():
 				return
@@ -184,19 +331,24 @@ func (a *App) startChatPaste(id string, v *chatView, text, draft string, attachm
 			}
 			screen = term.Text()
 			if chatMenu(screen, wire) {
+				errText = openTerminal
 				return
 			}
-			if !chatPasteEcho(screen, p.before, wire) {
-				since = time.Time{}
-				continue
+			tail := screen[max(0, len(screen)-(128<<10)):]
+			changed = changed || tail != p.before
+			if chatPasteEcho(screen, p.before, wire) {
+				if echoed.IsZero() {
+					echoed = time.Now()
+				}
+			} else {
+				echoed = time.Time{}
 			}
-			if since.IsZero() {
-				since = time.Now()
-			}
-			if time.Since(since) < 300*time.Millisecond {
+			ready := !echoed.IsZero() && time.Since(echoed) >= 300*time.Millisecond || changed && time.Since(start) >= settle
+			if !ready {
 				continue
 			}
 			if !a.checkChatProcess(p.detected, root) {
+				errText = openTerminal
 				return
 			}
 			dispatchBy := time.Now().Add(time.Second)
@@ -209,19 +361,29 @@ func (a *App) startChatPaste(id string, v *chatView, text, draft string, attachm
 				return true
 			})
 			entered = ran && ok
-			break
-		}
-		if !entered {
 			return
 		}
-		if p.receipt.Path == "" {
-			// No transcript is known yet, so there is no receipt to wait for.
-			confirmed = true
-			return
-		}
-		confirmed = a.awaitChatReceipt(id, p, sameProcess, wire)
 	}()
-	return true
+}
+
+// confirmChat waits for the CLI's own record of an entered message and
+// marks it recorded, or unconfirmed. It never retries, and never holds the
+// composer: the next message can go while this one waits.
+func (a *App) confirmChat(id string, p *chatPaste, o *chatOutgoing, sameProcess func() bool, wire string) {
+	confirmed := true
+	// A command (/compact) is the CLI's, not a message the transcript
+	// records as the person's: once entered, it is sent.
+	if p.receipt.Path != "" && !chatCommand(wire) {
+		confirmed = a.awaitChatReceipt(id, p, sameProcess, wire)
+	}
+	a.post(func() {
+		if cur := a.chats[id]; cur != nil && cur.outgoing(o) && o.state == outEntered {
+			o.state = outUnconfirmed
+			if confirmed {
+				o.state = outRecorded
+			}
+		}
+	})
 }
 
 // A terminal write is not a receipt. Only the CLI's own record of the message
@@ -253,4 +415,16 @@ func (a *App) awaitChatReceipt(id string, p *chatPaste, sameProcess func() bool,
 			tick.Reset(500 * time.Millisecond)
 		}
 	}
+}
+
+// chatCommand: the message is a command of the CLI's, a slash and a name
+// on its first line.
+func chatCommand(text string) bool {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "/") || len(text) < 2 {
+		return false
+	}
+	name, _, _ := strings.Cut(text[1:], " ")
+	name, _, _ = strings.Cut(name, "\n")
+	return name != "" && !strings.ContainsAny(name, `/\.`)
 }
