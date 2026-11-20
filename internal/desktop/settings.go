@@ -68,6 +68,8 @@ type settingsForm struct {
 	lang               int // in i18n.Languages
 	// commands are the agents' command lines as typed, by agent.
 	commands map[string]*string
+	// addAction is what a project's + button starts, as the choice shows.
+	addAction string
 	// phone is phone access; phoneAddress the address chosen, or "Tunnel"
 	// with phoneTunnel the one typed.
 	phone                     bool
@@ -148,6 +150,7 @@ func (a *App) openSettings() {
 		line := a.state.AgentCommands[name]
 		f.commands[name] = &line
 	}
+	f.addAction = cmp.Or(a.addAction(), T("Terminal"))
 	f.shell = f.shells[0].Name
 	for _, s := range f.shells {
 		if slices.Equal(s.Argv, a.state.Shell) {
@@ -238,14 +241,13 @@ func (a *App) openSettingsAt(s settingsSection) {
 }
 
 // settingRow is a setting: its name, then its controls, centered on one
-// line. Settings lie a hairline apart, each with the same room above and
-// below.
+// line. Settings are parted by room alone, the same above and below each.
 // While searching, only those found show.
 func (a *App) settingRow(c *ui.Context, label string, fn func()) {
 	if !a.settingShown(label) {
 		return
 	}
-	ui.Row(c.Key("setting-"+label)).MinHeight(52).Padding(10, 0).Gap(12).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
+	ui.Row(c.Key("setting-"+label)).MinHeight(48).Padding(8, 0).Gap(12).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, label).Width(settingLabel).Shrink(0).FontSize(textBody).TextColor(muted)
 		fn()
 	})
@@ -257,7 +259,7 @@ func (a *App) settingBlock(c *ui.Context, label string, line float32, fn func())
 	if !a.settingShown(label) {
 		return
 	}
-	ui.Row(c.Key("setting-"+label)).Padding(10, 0).Gap(12).AlignItems(ui.Start).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
+	ui.Row(c.Key("setting-"+label)).Padding(8, 0).Gap(12).AlignItems(ui.Start).Children(func() {
 		ui.Row(c).Width(settingLabel).Height(line).Shrink(0).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, label).FontSize(textBody).TextColor(muted)
 		})
@@ -297,7 +299,7 @@ func (a *App) settingsDialog(c *ui.Context) {
 }
 
 func (a *App) settingsNav(c *ui.Context) {
-	ui.Column(c.Key("settings-nav")).Width(196).Shrink(0).Padding(20, 12).Gap(2).Background(bgSide).BorderWidth(0, 1, 0, 0).BorderColor(border).Children(func() {
+	ui.Column(c.Key("settings-nav")).Width(196).Shrink(0).Padding(20, 12).Gap(2).Background(settingsNavGround()).Children(func() {
 		ui.Text(c, T("Settings")).FontSize(textHeading).FontWeight(700).Margin(0, 8, 14, 8)
 		a.settingsSearchField(c)
 		searching := strings.TrimSpace(a.settings.query) != ""
@@ -322,12 +324,18 @@ func (a *App) settingsNav(c *ui.Context) {
 	})
 }
 
-// settingGroup is a section's settings, a hairline between each two: the
-// first one's is clipped off.
+// settingGroup is a section's settings.
 func (a *App) settingGroup(c *ui.Context, s settingsSection) {
-	ui.Column(c.Key(fmt.Sprintf("settings-rows-%d", s))).Clip().Children(func() {
-		ui.Column(c).Margin(-1, 0, 0, 0).Children(func() { a.settingRows(c, &a.settings, s) })
-	})
+	ui.Column(c.Key(fmt.Sprintf("settings-rows-%d", s))).Children(func() { a.settingRows(c, &a.settings, s) })
+}
+
+// settingsNavGround sets the sections apart from the page by its shade
+// alone, with no line between them.
+func settingsNavGround() ui.Color {
+	if dark {
+		return gray.step(1)
+	}
+	return gray.step(3).Mix(gray.step(2), .5)
 }
 
 func (a *App) settingRows(c *ui.Context, f *settingsForm, section settingsSection) {
@@ -354,6 +362,7 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm, section settingsSectio
 				a.save()
 			})
 		})
+		a.paletteSetting(c)
 		a.settingRow(c, T("Interface font"), func() {
 			ui.Combobox(c.Key("ui-font"), &f.uiFont, fontChoices(f.uiFonts, f.uiFont)).Label(T("Interface font")).Grow(1).OnChange(func() { a.applyUIFont(f.uiFont) })
 		})
@@ -406,6 +415,16 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm, section settingsSectio
 		})
 		a.coreSettings(c)
 	case settingsAgents:
+		a.settingRow(c, T("Plus button"), func() {
+			choices := append([]string{T("Terminal")}, defaultAgents...)
+			dropdown(c, "add-action", &f.addAction, choices).Label(T("Plus button")).Width(240).OnChange(func() {
+				a.state.AddAction = ""
+				if slices.Contains(defaultAgents, f.addAction) {
+					a.state.AddAction = f.addAction
+				}
+				a.save()
+			})
+		})
 		a.agentCommandSettings(c, f)
 	case settingsPhone:
 		a.phoneSettings(c)

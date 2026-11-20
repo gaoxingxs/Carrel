@@ -600,12 +600,12 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 		})
 		// One slot at the end: the sessions folded away, or under the
 		// pointer the button that adds one.
-		if row.Hovered() && mark == 0 {
-			iconButton(c, "new-in-project", "plus", Tf("New terminal in %s", p.Name)).Size(24, 24).OnClick(func() {
+		if addKey := "new-in-project-" + p.ID; (row.Hovered() || a.addMenuShown(addKey)) && mark == 0 {
+			a.addButton(c, addKey, p.Name, 24, func() bool {
 				if p.ID != a.state.ActiveProject {
 					a.selectProject(p.ID)
 				}
-				a.createTerminal()
+				return a.state.ActiveProject == p.ID
 			})
 		} else {
 			ui.Box(c.Key("new-in-project-space")).Size(24, 24).Center().Children(func() {

@@ -199,12 +199,16 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 		remove := func() { a.askRemoveWorktree(g.Key.project, g.Key.cwd) }
 		// The checkout is chosen first, so the terminal starts in it; were
 		// it refused, none starts in the wrong one.
-		newTerminal := func() {
+		inCheckout := func() bool {
 			a.chooseWorktree(g.Key.project, g.Key.cwd)
-			if a.state.ActiveProject == g.Key.project && a.selectedWorktree() == g.Key.cwd {
+			return a.state.ActiveProject == g.Key.project && a.selectedWorktree() == g.Key.cwd
+		}
+		newTerminal := func() {
+			if inCheckout() {
 				a.createTerminal()
 			}
 		}
+		addKey := "new-in-checkout-" + g.MoreKey
 		// The row is lit as a whole: its buttons lie in it.
 		item := ui.Row(c.Key("item")).Height(heightRow).Grow(1).MinWidth(0).Padding(0, 2, 0, 0).Radius(radiusControl).Background(fillHover.Alpha(0))
 		// One selection in the sidebar: the checkout only when the session
@@ -245,9 +249,9 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 				}
 			})
 			switch {
-			case item.Hovered():
+			case item.Hovered() || a.addMenuShown(addKey):
 				if !unusable {
-					iconButton(c, "new-in-checkout", "plus", Tf("New terminal in %s", name)).Size(22, 22).OnClick(newTerminal)
+					a.addButton(c, addKey, name, 22, inCheckout)
 				}
 				if removable {
 					iconButton(c, "remove-checkout", "trash", Tf("Remove worktree %s", name)).Size(22, 22).Disabled(a.worktreeLaunchBlocked()).OnClick(remove)

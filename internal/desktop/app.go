@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"path/filepath"
@@ -273,6 +274,11 @@ type App struct {
 	phone                        phoneState
 	palette                      commandPalette
 	paletteList                  ui.ListState
+	// addMenu is the + button whose menu of terminal and agents is open.
+	addMenu struct {
+		key  string
+		open bool
+	}
 }
 
 func newApp(store *workspace.Store, state workspace.State) *App {
@@ -590,6 +596,7 @@ func (a *App) save() {
 	s.Sessions = slices.Clone(s.Sessions)
 	s.Removed = maps.Clone(s.Removed)
 	s.AgentCommands = maps.Clone(s.AgentCommands)
+	s.GitRepos = maps.Clone(s.GitRepos)
 	if l := a.live[s.ActiveSession]; l != nil && !l.History {
 		s.ActiveSession = l.SessionID
 	} else if s.Session(s.ActiveSession) == nil {
@@ -691,7 +698,9 @@ func (a *App) selectProject(id string) {
 			}
 		}
 	}
-	a.root = p.Root
+	// The repository chosen last in this checkout, which loadGit checks
+	// is still one of the project's.
+	a.root = cmp.Or(a.state.GitRepos[workspace.CheckoutKey(id, p.Worktree)], p.Root)
 	a.gitTop = ""
 	a.git = gitrepo.Status{}
 	a.graph = nil
@@ -1024,6 +1033,7 @@ func (a *App) removeProject(id string) {
 		a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.ProjectID == id })
 		a.fileTabs = slices.DeleteFunc(a.fileTabs, func(p *preview) bool { return p.ProjectID == id })
 		a.state.Projects = slices.DeleteFunc(a.state.Projects, func(p workspace.Project) bool { return p.ID == id })
+		maps.DeleteFunc(a.state.GitRepos, func(key, _ string) bool { return key == id || strings.HasPrefix(key, id+"|") })
 		if a.state.ActiveProject == id {
 			a.state.ActiveProject = ""
 			a.state.ActiveSession = ""

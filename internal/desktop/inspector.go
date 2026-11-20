@@ -327,6 +327,7 @@ func (a *App) repoSelect(c *ui.Context, p workspace.Project) {
 	dropdown(c, "git-root", &a.gitChoice, labels).Label(T("Git folder")).Height(heightRow).FontSize(textSmall).Margin(4, 4, 6, 4).OnChange(func() {
 		if i := slices.Index(labels, a.gitChoice); i >= 0 {
 			a.root = a.gitRoots[i]
+			a.rememberRepo(p, a.root)
 			a.gitTop = ""
 			a.reviewRequest++
 			a.review = sessionChanges{}
@@ -335,4 +336,19 @@ func (a *App) repoSelect(c *ui.Context, p workspace.Project) {
 			a.loadGit()
 		}
 	})
+}
+
+// rememberRepo keeps the repository chosen for p's checkout, for when the
+// project shows again, after a restart too; its main folder is the default.
+func (a *App) rememberRepo(p workspace.Project, root string) {
+	key := workspace.CheckoutKey(p.ID, p.Worktree)
+	if workspace.SamePath(root, p.Root) {
+		delete(a.state.GitRepos, key)
+	} else {
+		if a.state.GitRepos == nil {
+			a.state.GitRepos = map[string]string{}
+		}
+		a.state.GitRepos[key] = root
+	}
+	a.save()
 }

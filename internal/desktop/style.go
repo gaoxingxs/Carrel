@@ -57,12 +57,16 @@ type scopeMark struct{}
 
 func init() { usePalette(true) }
 
-func usePalette(isDark bool) {
-	sc := lightScales
-	if isDark {
-		sc = darkScales
-	}
-	dark = isDark
+// paletteID is the preset in use (themePresets).
+var paletteID string
+
+// usePalette uses Carrel's palette, light or dark.
+func usePalette(isDark bool) { usePreset(themePresets[0], isDark) }
+
+// usePreset uses a preset's palette, light or dark.
+func usePreset(p themePreset, isDark bool) {
+	sc := p.scalesFor(isDark)
+	dark, paletteID = isDark, p.ID
 	gray, primary, danger = sc.gray, sc.primary, sc.red
 	g := gray.step
 	// Light, the cards lie a shade off white on a sage ground; dark, a step
@@ -305,11 +309,12 @@ func (a *App) followTheme(c *ui.Context) {
 	case "light":
 		want = false
 	}
-	if want == dark && a.theme != nil {
+	preset := presetFor(a.state.Palette)
+	if want == dark && a.theme != nil && preset.ID == paletteID {
 		return
 	}
 	flipped := want != dark
-	usePalette(want)
+	usePreset(preset, want)
 	a.theme = makeTheme(fontList(a.state.UIFont, uiFont))
 	if flipped {
 		// Not while the frame is built: it makes the terminals' views anew.

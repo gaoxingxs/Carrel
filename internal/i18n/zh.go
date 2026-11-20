@@ -2,6 +2,9 @@ package i18n
 
 // zh is Simplified Chinese.
 var zh = map[string]string{
+	"Palette":                 "配色",
+	"Plus button":             "+ 按钮",
+	"Start %s in %s":          "在 %[2]s 中启动 %[1]s",
 	"The image is over 64 MB": "图片超过 64 MB",
 	"Zoom out":                "缩小",
 	"Zoom in":                 "放大",

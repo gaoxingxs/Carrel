@@ -120,11 +120,20 @@ func tabLook(c *ui.Context, key any, front, beside bool) ui.Element {
 // the one beside it is underlined.
 func tabMarks(c *ui.Context, front, beside bool) {
 	if front {
-		ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(radiusControl).Background(bgCenter).Border(1, edge).
+		ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(radiusControl).Background(tabFront()).Border(1, edge).
 			IgnoreInput(true).ZIndex(-1).Transition(ui.ElementTransition{Animation: &slide, Match: tabMark{}})
 	} else if beside {
 		ui.Box(c.Key("beside-mark")).Absolute().Left(10).Right(10).Bottom(1).Height(2).Radius(1).Background(faint).IgnoreInput(true)
 	}
+}
+
+// tabFront is the card under the tab in front: light, a step above the
+// ground rather than the white of the pane, so it lifts without glaring.
+func tabFront() ui.Color {
+	if dark {
+		return bgCenter
+	}
+	return gray.step(2).Mix(bg, .45)
 }
 
 // showDocument puts a file in front: in the popup, or in its tab, which

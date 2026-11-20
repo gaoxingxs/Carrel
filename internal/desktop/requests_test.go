@@ -120,6 +120,32 @@ func TestChangesFindRepositoriesOneLevelDown(t *testing.T) {
 	if a.root != filepath.Join(p.Root, "web") || len(a.git.Changes) != 1 {
 		t.Fatalf("the repository chosen did not stay: %q %v", a.root, a.git.Changes)
 	}
+	// Chosen, it comes back after another project showed, and from the
+	// saved workspace.
+	a.rememberRepo(p, a.root)
+	other, err := workspace.NormalizeProject(workspace.Project{Root: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.state.Projects = append(a.state.Projects, other)
+	a.selectProject(other.ID)
+	waitUI(t, tt, func() bool { return !a.loading })
+	a.selectProject(p.ID)
+	waitUI(t, tt, func() bool { return !a.loading })
+	if a.root != filepath.Join(p.Root, "web") || len(a.git.Changes) != 1 {
+		t.Fatalf("switching projects lost the repository chosen: %q", a.root)
+	}
+	if got := a.state.GitRepos[p.ID]; got != filepath.Join(p.Root, "web") {
+		t.Fatalf("not kept in the workspace: %q", got)
+	}
+	// One gone falls back to the first found.
+	a.state.GitRepos[p.ID] = filepath.Join(p.Root, "gone")
+	a.selectProject(other.ID)
+	a.selectProject(p.ID)
+	waitUI(t, tt, func() bool { return !a.loading })
+	if a.root != filepath.Join(p.Root, "api") {
+		t.Fatalf("a repository gone shows %q", a.root)
+	}
 }
 
 func TestFilesShowTheMainFolderFirst(t *testing.T) {

@@ -61,6 +61,8 @@ type State struct {
 	FontSize      float32    `json:"fontSize"`
 	// Theme is "dark", "light", or "" to follow the system.
 	Theme string `json:"theme,omitempty"`
+	// Palette is the theme preset's ID; "" is Carrel's own.
+	Palette string `json:"palette,omitempty"`
 	// Shell is the program new terminals run; empty is the system's shell.
 	Shell []string `json:"shell,omitempty"`
 	// Quiet turns off desktop notifications for agents.
@@ -95,6 +97,12 @@ type State struct {
 	MarkdownSource bool `json:"markdownSource,omitempty"`
 	// ChangesTree lists changed files by folder.
 	ChangesTree bool `json:"changesTree,omitempty"`
+	// GitRepos are the repositories chosen in the Git panels, by checkout
+	// (CheckoutKey), for a project of several.
+	GitRepos map[string]string `json:"gitRepos,omitempty"`
+	// AddAction is what a project's + button starts: "" a terminal, else
+	// the agent of that name.
+	AddAction string `json:"addAction,omitempty"`
 	// Language is the interface's: "zh", or "" for English.
 	Language string `json:"language,omitempty"`
 	// Removed are the agent conversations taken off the list, by session
@@ -125,6 +133,15 @@ type Tool struct {
 	Command string   `json:"command"`
 	Args    []string `json:"args,omitempty"`
 	One     bool     `json:"one,omitempty"`
+}
+
+// CheckoutKey names a project's checkout: its main one, or the worktree
+// at worktree.
+func CheckoutKey(projectID, worktree string) string {
+	if worktree == "" {
+		return projectID
+	}
+	return projectID + "|" + worktree
 }
 
 func DefaultState() State {

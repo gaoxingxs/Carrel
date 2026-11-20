@@ -180,11 +180,12 @@ func (a *App) overviewView(c *ui.Context) {
 		return
 	}
 	filter := a.agentFilter - 1 // 0 in the state is all
-	ui.Scroll(c.Key("overview-body")).Grow(1).FillWidth().MinHeight(0).Padding(0, 16, 22, 16).Children(func() {
-		// A queue, not a wall: one row an agent, the longest waiting
-		// first, the name and what it is doing in two columns that line
-		// up from row to row.
-		ui.Column(c.Key("overview-groups")).FillWidth().MaxWidth(1080).Gap(18).Children(func() {
+	body := ui.Scroll(c.Key("overview-body")).Grow(1).FillWidth().MinHeight(0).Padding(0, 22, 22, 22)
+	// As many columns as cards of cardMinWidth fit, from the width the
+	// board had in the frame before.
+	columns := max(1, int((body.Bounds().W-44+cardGap)/(cardMinWidth+cardGap)))
+	body.Children(func() {
+		ui.Column(c.Key("overview-groups")).FillWidth().Gap(22).Children(func() {
 			shown := 0
 			for g := range groupNames {
 				if filter >= 0 && g != filter {
@@ -195,16 +196,18 @@ func (a *App) overviewView(c *ui.Context) {
 					continue
 				}
 				shown++
-				ui.Column(c.Key(groupNames[g])).FillWidth().Gap(1).Children(func() {
+				ui.Column(c.Key(groupNames[g])).FillWidth().Gap(8).Children(func() {
 					if filter < 0 {
-						ui.Row(c).Height(26).Padding(0, 10).Gap(6).Children(func() {
+						ui.Row(c).Height(22).Padding(0, 2).Gap(6).Children(func() {
 							ui.Text(c, T(groupNames[g])).FontSize(textSmall).FontWeight(600).TextColor(muted)
 							ui.Textf(c, "%d", len(group)).FontSize(textSmall).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
 						})
 					}
-					for _, card := range group {
-						a.agentCardView(c, card)
-					}
+					ui.Grid(c.Key("cards")).Columns(columns).Gap(cardGap).FillWidth().Children(func() {
+						for _, card := range group {
+							a.agentCardView(c, card)
+						}
+					})
 				})
 			}
 			if shown == 0 {
@@ -213,6 +216,10 @@ func (a *App) overviewView(c *ui.Context) {
 		})
 	})
 }
+
+// The board's cards: the narrowest a card gets before a column goes, and
+// the room between them.
+const cardMinWidth, cardGap = 260, 12
 
 // agentFilterControl narrows the board to a group, or shows all, each
 // with how many agents it holds: the same segments as every other choice
@@ -234,47 +241,22 @@ func (a *App) agentFilterControl(c *ui.Context, all int, counts [3]int) {
 	}, labels...).Label(T("Show agents"))
 }
 
-// agentCardView is an agent's row on the board: its mark, name and
-// project, what it is doing, since when, and its state; a click brings its
-// terminal forward.
+// agentCardView is an agent's card on the board: its mark, name and
+// project at the top, what it is doing below, and since when with its
+// state at the foot; a click brings its terminal forward.
 func (a *App) agentCardView(c *ui.Context, card agentCard) {
 	waits := card.Status.waits()
-	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).Height(52).Padding(0, 10).Gap(12).Radius(radiusControl).
-		Background(fillHover.Alpha(0))
+	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).Height(118).MinWidth(0).Padding(12, 14).
+		Radius(radiusSurface).Background(cardGround()).Border(1, edge).AlignItems(ui.Stretch)
 	if e.Pressed() {
-		e.Background(fillPressed)
+		e.Background(cardGround().Mix(fg, .06))
 	} else if e.Hovered() {
-		e.Background(fillHover)
+		e.Border(1, controlBorder).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.5))
 	}
 	e.Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond, Animation: &slide, Position: true, Match: agentMatch(card.ID),
-		Enter: &ui.Motion{}, Exit: &ui.Motion{}})
+		Enter: &ui.Motion{Scale: .96}, Exit: &ui.Motion{Scale: .96}})
 	e.Children(func() {
-		agentIcon(c, card.Agent, 28)
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, card.Name).FontSize(textLabel).FontWeight(600).SingleLine().Tooltip(card.Name)
-			ui.Row(c).Gap(10).MinWidth(0).Children(func() {
-				ui.Text(c, card.Agent).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0)
-				if card.Project != "" {
-					ui.Row(c).Gap(4).MinWidth(0).Children(func() {
-						icon(c, "folder").Size(11, 11).TextColor(faint)
-						ui.Text(c, card.Project).FontSize(textSmall).TextColor(faint).SingleLine().MinWidth(0)
-					})
-				}
-			})
-		})
-		line, tone, weight := T("Running"), muted, 400
-		if text := card.Status.describe(); text != "" {
-			line = text
-		}
-		if card.Title != "" && !card.Status.needsYou() {
-			line = card.Title
-		}
-		if waits {
-			tone, weight = fg, 500
-		}
-		ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).SingleLine().Grow(1).Basis(0).MinWidth(0).Tooltip(line)
-		ui.Text(c, humanTime(card.Since)).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0).Width(52).TextAlign(ui.End)
-		ui.Box(c).Size(20, 20).Center().Shrink(0).Children(func() { statusDot(c, card.Status, 8) })
+		ui.Column(c.Key("card")).Grow(1).MinWidth(0).Gap(10).Children(func() { a.agentCardBody(c, card, waits) })
 	})
 	e.OnClick(func() { a.reveal(card.ID) })
 	e.ContextMenu(func(m *ui.Menu) {
@@ -286,4 +268,47 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 			a.ask(T("Close the terminal and stop the agent in it?"), func() { a.closeTerminal(card.ID) })
 		}
 	})
+}
+
+// agentCardBody is what a card shows.
+func (a *App) agentCardBody(c *ui.Context, card agentCard, waits bool) {
+	ui.Row(c.Key("head")).Gap(10).MinWidth(0).Children(func() {
+		agentIcon(c, card.Agent, 30)
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, card.Name).FontSize(textLabel).FontWeight(600).SingleLine().Tooltip(card.Name)
+			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
+				ui.Text(c, card.Agent).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0)
+				if card.Project != "" {
+					ui.Row(c).Gap(4).MinWidth(0).Children(func() {
+						icon(c, "folder").Size(11, 11).TextColor(faint)
+						ui.Text(c, card.Project).FontSize(textSmall).TextColor(faint).SingleLine().MinWidth(0)
+					})
+				}
+			})
+		})
+	})
+	line, tone, weight := T("Running"), muted, 400
+	if text := card.Status.describe(); text != "" {
+		line = text
+	}
+	if card.Title != "" && !card.Status.needsYou() {
+		line = card.Title
+	}
+	if waits {
+		tone, weight = fg, 500
+	}
+	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).MaxLines(2).Grow(1).MinHeight(0).Tooltip(line)
+	ui.Row(c.Key("foot")).Gap(6).Children(func() {
+		ui.Box(c).Size(14, 14).Center().Shrink(0).Children(func() { statusDot(c, card.Status, 8) })
+		ui.Text(c, humanTime(card.Since)).FontSize(textSmall).TextColor(faint).SingleLine()
+	})
+}
+
+// cardGround is a card's face on the board: a step off the pane, so the
+// card reads by its shade as much as by its edge.
+func cardGround() ui.Color {
+	if dark {
+		return gray.step(3)
+	}
+	return gray.step(2)
 }
