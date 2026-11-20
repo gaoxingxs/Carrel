@@ -250,7 +250,7 @@ func TestChatVirtualRowsAndToolResult(t *testing.T) {
 	}
 	v.cache("call", "go test ./...", false)
 	v.cache("result", "All tests passed", false)
-	click(t, tt, Tf("Tool %s", "Bash"))
+	click(t, tt, toolLabel(v.refs[10000]))
 	if _, ok := tt.Find("All tests passed"); !ok {
 		t.Fatal("tool result did not expand")
 	}

@@ -559,17 +559,15 @@ func (a *App) createTerminal() {
 		a.editProject("")
 		return
 	}
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: T("Terminal"), Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
-	if err := a.launch(s, *p); err != nil {
+	s, err := a.spawnShell(*p)
+	if err != nil {
 		a.notify(err.Error())
 		return
 	}
-	a.terminals = append(a.terminals, s)
 	a.state.ActiveSession = s.ID
 	a.overview = false
 	a.preview = nil
 	a.previewRequest++
-	a.syncProcessTargets()
 }
 
 func (a *App) closeTerminal(id string) {

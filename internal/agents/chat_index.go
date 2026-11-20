@@ -18,9 +18,11 @@ const chatRecordLimit = 16 << 20
 // asks for them, so opening a large conversation does not retain its JSONL.
 type ChatRef struct {
 	ID, Kind, Preview, Tool, CallID string
-	At, Offset                      int64
-	Length, Part                    int
-	Error                           bool
+	// Target is what a tool call works on (ToolTarget), read while indexing.
+	Target       string
+	At, Offset   int64
+	Length, Part int
+	Error        bool
 }
 
 // ChatIndex is owned by one reader goroutine, never by the UI thread.
@@ -116,7 +118,11 @@ func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool,
 					preview = cut(preview, 320)
 				}
 				preview = strings.Join(strings.Fields(preview), " ")
-				refs = append(refs, ChatRef{ID: id, Kind: m.Kind, Preview: preview, Tool: m.Tool, CallID: m.CallID, At: m.At, Offset: s.Offset, Length: n, Part: i, Error: m.Error})
+				target := ""
+				if m.Kind == "tool" {
+					target = ToolTarget(m.Text)
+				}
+				refs = append(refs, ChatRef{ID: id, Kind: m.Kind, Preview: preview, Tool: m.Tool, Target: target, CallID: m.CallID, At: m.At, Offset: s.Offset, Length: n, Part: i, Error: m.Error})
 			}
 		}
 		s.Offset += int64(n)

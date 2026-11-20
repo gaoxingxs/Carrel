@@ -3,10 +3,12 @@ package desktop
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"carrel/internal/hc"
 	"carrel/internal/remote"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
 )
 
@@ -150,3 +152,38 @@ func (w *coreWatcher) Next() ([]byte, int, int, error) {
 }
 
 func (w *coreWatcher) Close() error { return w.s.Close() }
+
+// Launch starts a shell, or an agent, in a new terminal of a project, as
+// the desktop's + does, without changing what the desktop shows.
+func (h phoneHost) Launch(project, agent string) (string, error) {
+	type started struct {
+		id  string
+		err error
+	}
+	got, ok := onMain(h.a, func() started {
+		a := h.a
+		p := a.state.Project(project)
+		if p == nil {
+			return started{err: errors.New(T("This project is gone"))}
+		}
+		if agent != "" && !slices.Contains(a.phoneLaunchable(), agent) {
+			return started{err: errors.New(Tf("%s is not installed", agent))}
+		}
+		var s workspace.Session
+		var err error
+		if agent == "" {
+			s, err = a.spawnShell(*p)
+		} else {
+			s, err = a.spawnAgent(*p, agent, "", "", "")
+		}
+		if err != nil {
+			return started{err: err}
+		}
+		a.syncPhone()
+		return started{id: s.ID}
+	})
+	if !ok {
+		return "", errors.New(T("Carrel is busy. Try again."))
+	}
+	return got.id, got.err
+}

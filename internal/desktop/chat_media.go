@@ -150,7 +150,7 @@ func (a *App) chatRail(c *ui.Context, v *chatView) {
 				}
 				mark.Children(func() {
 					// Longer messages, longer marks: the rail reads as a map.
-					w := 6 + min(float32(len(v.refs[v.users[k]].Preview))/24, 8)
+					w := 6 + min(float32(len(v.userRef(k).Preview))/24, 8)
 					col := faint.Alpha(.6)
 					switch {
 					case k == at:
@@ -196,7 +196,7 @@ func (a *App) railCard(c *ui.Context, v *chatView, at, point, center int, pointA
 					col = accentInk
 				}
 				ui.Textf(c, "%d", k+1).FontSize(textMicro).TextColor(col).Width(20).Shrink(0)
-				ui.Text(c, v.refs[v.users[k]].Preview).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
+				ui.Text(c, v.userRef(k).Preview).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
 			}).OnClick(func() { v.jumpUser(k) })
 		}
 		ui.Box(c).Height(1).FillWidth().Margin(3, 4).Background(edge)

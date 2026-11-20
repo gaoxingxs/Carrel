@@ -12,11 +12,12 @@ import (
 )
 
 type fakeHost struct {
-	mu      sync.Mutex
-	path    string
-	typed   []string
-	screen  string
-	watcher *fakeWatcher
+	mu       sync.Mutex
+	path     string
+	typed    []string
+	screen   string
+	watcher  *fakeWatcher
+	launched []string
 }
 
 func (h *fakeHost) Transcript(id string) (string, string) {
@@ -54,6 +55,16 @@ func (h *fakeHost) Screen(string) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.screen, nil
+}
+
+func (h *fakeHost) Launch(project, agent string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if project != "p1" {
+		return "", errors.New("no such project")
+	}
+	h.launched = append(h.launched, project+"|"+agent)
+	return "new-terminal", nil
 }
 
 type fakeWatcher struct {
@@ -193,5 +204,36 @@ func TestTailLines(t *testing.T) {
 	}
 	if got := tailLines("only", 5); got != "only" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestLaunch(t *testing.T) {
+	s, p, h := pairedPhone(t)
+	s.SetBoard(Board{Projects: []Project{{ID: "p1", Name: "Carrel", Path: `D:\dev\carrel`}}, Launch: []string{"Codex"}})
+	if m := until(t, p, "board"); len(m["projects"].([]any)) != 1 || m["launch"].([]any)[0] != "Codex" {
+		t.Fatalf("board %v", m)
+	}
+	p.say(t, map[string]string{"t": "launch", "project": "p1", "agent": "Codex"})
+	if m := until(t, p, "launched"); m["id"] != "new-terminal" || m["agent"] != "Codex" {
+		t.Fatalf("launched %v", m)
+	}
+	p.say(t, map[string]string{"t": "launch", "project": "gone"})
+	if m := until(t, p, "error"); m["error"] != "no such project" {
+		t.Fatalf("error %v", m)
+	}
+	h.mu.Lock()
+	if len(h.launched) != 1 || h.launched[0] != "p1|Codex" {
+		t.Fatalf("launched %v", h.launched)
+	}
+	h.mu.Unlock()
+	// A device that only watches starts nothing.
+	devices := s.Devices()
+	if err := s.SetRole(devices[0].ID, RoleWatch); err != nil {
+		t.Fatal(err)
+	}
+	until(t, p, "role")
+	p.say(t, map[string]string{"t": "launch", "project": "p1"})
+	if m := until(t, p, "error"); m["code"] != "watch_only" {
+		t.Fatalf("watcher launched %v", m)
 	}
 }

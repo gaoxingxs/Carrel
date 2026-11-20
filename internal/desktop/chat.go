@@ -27,15 +27,23 @@ type chatBody struct {
 	pics  []chatPic
 	size  int
 }
+
+// chatSpan is a row of the list: refs first to last.
+type chatSpan struct{ first, last int }
+
 type chatRead struct {
 	ref        agents.ChatRef
 	generation uint64
 }
 type chatView struct {
-	agent, path, cwd, session    string
-	terminal                     bool
-	refs                         []agents.ChatRef
-	ids                          map[string]int
+	agent, path, cwd, session string
+	terminal                  bool
+	refs                      []agents.ChatRef
+	ids                       map[string]int
+	// rows are what the list shows: a message, or a run of tool calls;
+	// rowOf is each ref's row, and users the rows of the person's messages.
+	rows                         []chatSpan
+	rowOf                        []int
 	users                        []int
 	results                      map[string]agents.ChatRef
 	calls                        map[string]bool
@@ -74,6 +82,10 @@ type chatView struct {
 	// mode is the floating switch's choice: 0 Terminal, 1 Chat.
 	mode   int
 	thumbs map[string]*chatThumb
+	// working: the agent is at work, since workingSince, which the
+	// transcript's last line says.
+	working      bool
+	workingSince time.Time
 }
 
 func (a *App) chatSource(id string) *workspace.Session {
@@ -117,7 +129,7 @@ func (a *App) chatFor(id string) *chatView {
 			v.cwd = p.Root
 		}
 	}
-	v.list.Key = func(i int) any { return v.refs[i].ID }
+	v.list.Key = v.rowKey
 	v.list.FollowEnd, v.list.FollowAnimation = true, &ui.Smooth
 	v.md.OnLink = func(url string) {
 		a.followLink(&document{Path: filepath.Join(v.cwd, "conversation.md"), md: &v.md}, url)
@@ -339,7 +351,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 
 func (v *chatView) reset(g uint64) {
 	v.refs = nil
-	v.users = nil
+	v.rows, v.rowOf, v.users = nil, nil, nil
 	v.ids = map[string]int{}
 	v.results = map[string]agents.ChatRef{}
 	v.calls = map[string]bool{}
@@ -348,7 +360,7 @@ func (v *chatView) reset(g uint64) {
 	v.cacheBytes = 0
 	v.generation = g
 	v.filteredCount = -1
-	v.list = ui.ListState{Key: func(i int) any { return v.refs[i].ID }, FollowEnd: true, FollowAnimation: &ui.Smooth}
+	v.list = ui.ListState{Key: v.rowKey, FollowEnd: true, FollowAnimation: &ui.Smooth}
 }
 
 func (v *chatView) append(refs []agents.ChatRef) {
@@ -371,14 +383,36 @@ func (v *chatView) append(refs []agents.ChatRef) {
 		i := len(v.refs)
 		v.ids[r.ID] = i
 		v.refs = append(v.refs, r)
+		// A call goes on the run before it; anything else is a row.
+		if n := len(v.rows); n > 0 && chatCall(r) && v.rows[n-1].last == i-1 && chatCall(v.refs[v.rows[n-1].first]) {
+			v.rows[n-1].last = i
+		} else {
+			v.rows = append(v.rows, chatSpan{i, i})
+		}
+		v.rowOf = append(v.rowOf, len(v.rows)-1)
 		if r.Kind == "user" {
-			v.users = append(v.users, i)
+			v.users = append(v.users, len(v.rows)-1)
 		}
 		if r.Kind == "tool" && r.CallID != "" {
 			v.calls[r.CallID] = true
 		}
 	}
 }
+
+// chatCall: a ref that goes in a run, a call or an output without one.
+func chatCall(r agents.ChatRef) bool { return r.Kind == "tool" || r.Kind == "result" }
+
+// rowKey keeps a row's place as it grows: its first ref's ID. The row
+// after the last is the line that says the agent works.
+func (v *chatView) rowKey(i int) any {
+	if i >= len(v.rows) {
+		return "chat-working"
+	}
+	return v.refs[v.rows[i].first].ID
+}
+
+// userRef is the person's message n.
+func (v *chatView) userRef(n int) agents.ChatRef { return v.refs[v.rows[v.users[n]].first] }
 
 func (v *chatView) cache(id, text string, failed bool, diffs ...chatFileDiff) {
 	if old, ok := v.bodies[id]; ok {
@@ -502,7 +536,7 @@ func (v *chatView) jumpUser(n int) {
 	if n < 0 || n >= len(v.users) {
 		return
 	}
-	v.highlight = v.refs[v.users[n]].ID
+	v.highlight = v.userRef(n).ID
 	v.list.ScrollTo(v.users[n], ui.Start)
 }
 
@@ -517,7 +551,8 @@ func (v *chatView) currentUser() int {
 		return max(0, len(v.users)-1)
 	}
 	first, last := v.list.Visible()
-	if row, ok := v.ids[v.highlight]; ok && row >= first && row <= last {
+	if i, ok := v.ids[v.highlight]; ok && v.rowOf[i] >= first && v.rowOf[i] <= last {
+		row := v.rowOf[i]
 		if n, found := slices.BinarySearch(v.users, row); found {
 			return n
 		}
@@ -536,7 +571,7 @@ func (v *chatView) filterAnchors() {
 	v.filtered = nil
 	q := strings.ToLower(strings.TrimSpace(v.query))
 	for n, i := range v.users {
-		if q == "" || strings.Contains(strings.ToLower(v.refs[i].Preview), q) {
+		if q == "" || strings.Contains(strings.ToLower(v.refs[v.rows[i].first].Preview), q) {
 			v.filtered = append(v.filtered, n)
 		}
 	}
@@ -544,5 +579,5 @@ func (v *chatView) filterAnchors() {
 }
 
 func chatAnchorLabel(v *chatView, n int) string {
-	return fmt.Sprintf("%d  %s", n+1, v.refs[v.users[n]].Preview)
+	return fmt.Sprintf("%d  %s", n+1, v.userRef(n).Preview)
 }
