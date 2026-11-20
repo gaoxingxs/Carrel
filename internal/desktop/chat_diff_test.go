@@ -64,7 +64,7 @@ func TestChatDiffLoadedOnExpansionAndReleased(t *testing.T) {
 	if _, exists := v.bodies[tool.ID]; exists {
 		t.Fatal("collapsed tool loaded")
 	}
-	click(t, tt, Tf("Tool %s", "apply_patch"))
+	click(t, tt, toolLabel(tool))
 	waitUI(t, tt, func() bool { return len(v.bodies[tool.ID].diffs) == 3 })
 	if !tt.HasText("main.go") {
 		t.Fatal("missing file header")

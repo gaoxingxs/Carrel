@@ -114,6 +114,15 @@ func TestTasksNativeScreens(t *testing.T) {
 		}
 		saveTaskShot(t, tt, "tasks-"+mode+".png")
 	}
+	if r, ok := tt.Find("Fix reconnect after the laptop wakes"); ok {
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.Advance(time.Second)
+		if !tt.HasText("Open workspace") && func() bool { _, ok := tt.AccessByRole(ui.RoleButton, "Open workspace"); return !ok }() {
+			t.Fatal("hovered card shows no actions")
+		}
+		saveTaskShot(t, tt, "tasks-hover.png")
+		tt.Move(0, 0)
+	}
 	a.state.Theme = "dark"
 	a.state.SidebarWidth = 440
 	tt.SetSize(1000, 640)
@@ -254,6 +263,13 @@ func TestTaskStartNativeAgentOnce(t *testing.T) {
 	t.Setenv("CARREL_TASK_TEST_OUTPUT", out)
 	id := a.addTask("--help is task text", "中文\n'quoted' $(nothing) `literal`\nsecond line", 1)
 	a.showTasks()
+	tt.Frame()
+	// A card shows its actions under the pointer.
+	r, ok := tt.Find("--help is task text")
+	if !ok {
+		t.Fatal("task card missing")
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	click(t, tt, "Start")
 	click(t, tt, "Create worktree & start")

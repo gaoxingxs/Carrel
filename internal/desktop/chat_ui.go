@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -50,7 +51,13 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		}
 		v.md.Theme.CodeFont = a.monoFont()
 		// The top leaves room for the floating switch, the right for the rail.
-		list := ui.List(c.Key("chat-messages"), &v.list, len(v.refs), func(i int) { a.chatRow(c, v, i) }).Grow(1).FillWidth().MinHeight(0).Padding(52, 36, 24, 20)
+		v.working = l.Running && !l.History && l.Status.State == "working" && len(v.rows) > 0
+		v.workingSince = l.Status.Since
+		n := len(v.rows)
+		if v.working {
+			n++
+		}
+		list := ui.List(c.Key("chat-messages"), &v.list, n, func(i int) { a.chatRow(c, v, i) }).Grow(1).FillWidth().MinHeight(0).Padding(52, 36, 24, 20)
 		// Messages scrolled up fade out under the switch rather than pass
 		// behind it.
 		if h := v.list.Bounds(c).H; h > 120 {
@@ -73,12 +80,23 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 }
 
 func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
-	r := v.refs[i]
-	ui.Row(c.Key(r.ID)).FillWidth().Justify(ui.Center).Padding(0, 0, 20, 0).Children(func() {
-		box := ui.Column(c.Key("message")).FillWidth().MaxWidth(820).MinWidth(0).Gap(8)
+	if i >= len(v.rows) {
+		a.chatWorking(c, v)
+		return
+	}
+	span := v.rows[i]
+	r := v.refs[span.first]
+	// A turn reads as one: the person's message opens it, and the agent's
+	// prose and runs sit close under it.
+	below := float32(14)
+	if i+1 < len(v.rows) && v.refs[v.rows[i+1].first].Kind == "user" {
+		below = 32
+	}
+	ui.Row(c.Key(r.ID)).FillWidth().Justify(ui.Center).Padding(0, 0, below, 0).Children(func() {
+		box := ui.Column(c.Key("message")).FillWidth().MaxWidth(820).MinWidth(0).Gap(6)
 		box.Children(func() {
-			if r.Kind == "tool" || r.Kind == "result" {
-				a.chatTool(c, v, r)
+			if chatCall(r) {
+				a.chatRun(c, v, i, span)
 				return
 			}
 			if r.Kind == "large" {
@@ -94,37 +112,89 @@ func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
 				}
 				return
 			}
+			hot := box.Hovered()
 			if r.Kind == "user" {
-				bubble := ui.Column(c.Key("user")).FillWidth().Padding(14, 18).Gap(8).Radius(radiusSurface).Background(primary.step(3)).Border(1, primary.step(5))
-				if v.highlight == r.ID {
-					bubble.Border(1, primary.step(8)).Background(primary.step(4))
+				a.chatUser(c, v, r, text, ready, hot)
+				return
+			}
+			a.chatText(c, v, text, ready, true)
+			a.chatPicturesRow(c, v, v.pics(r))
+			a.chatMessageActions(c, r, text, ready, hot, false)
+		})
+	})
+}
+
+// chatUserFold is how much of a long message of the person's shows until
+// it is opened.
+const chatUserFold, chatUserFoldLines = 900, 12
+
+// chatUser is the person's message: a bubble to the right, a long one
+// folded.
+func (a *App) chatUser(c *ui.Context, v *chatView, r agents.ChatRef, text string, ready, hot bool) {
+	ui.Row(c.Key("user-row")).FillWidth().Justify(ui.End).AlignItems(ui.End).Gap(6).Children(func() {
+		a.chatMessageActions(c, r, text, ready, hot, true)
+		bubble := ui.Column(c.Key("user")).MaxWidthPercent(82).MinWidth(0).Padding(10, 14).Gap(8).Radius(radiusSurface+2).
+			Background(primary.step(3)).Border(1, primary.step(4))
+		if v.highlight == r.ID {
+			bubble.Border(1, primary.step(8)).Background(primary.step(4))
+		}
+		bubble.Transition(fade).Children(func() {
+			shown, folded := text, false
+			if ready && !v.open[r.ID] {
+				shown, folded = foldText(text, chatUserFold, chatUserFoldLines)
+			}
+			a.chatText(c, v, shown, ready, false)
+			a.chatPicturesRow(c, v, v.pics(r))
+			if folded || ready && v.open[r.ID] {
+				label := T("Show more")
+				if !folded {
+					label = T("Show less")
 				}
-				bubble.Children(func() {
-					a.chatText(c, v, text, ready, false)
-					a.chatPicturesRow(c, v, v.pics(r))
-					a.chatMessageActions(c, r, text, ready)
-				})
-			} else {
-				ui.Row(c).Height(22).Gap(8).Children(func() {
-					agentIcon(c, v.agent, 17)
-					ui.Text(c, v.agent).FontSize(textSmall).TextColor(muted)
-					ui.Box(c).Grow(1)
-					a.chatMessageActions(c, r, text, ready)
-				})
-				a.chatText(c, v, text, ready, true)
-				a.chatPicturesRow(c, v, v.pics(r))
+				ui.ButtonBase(c.Key("fold")).Label(label).Height(20).Children(func() {
+					ui.Text(c, label).FontSize(textSmall).TextColor(accentInk)
+				}).OnClick(func() { v.list.HoldPlace(); v.open[r.ID] = folded })
 			}
 		})
 	})
 }
 
-func (a *App) chatMessageActions(c *ui.Context, r agents.ChatRef, text string, ready bool) {
-	ui.Row(c.Key("message-actions")).Height(20).Gap(8).Children(func() {
+// foldText is text's first lines, at most n bytes of them, and whether it
+// is cut.
+func foldText(text string, n, lines int) (string, bool) {
+	cut := len(text)
+	for i, k := 0, 0; i < len(text); i++ {
+		if text[i] == '\n' {
+			if k++; k == lines {
+				cut = i
+				break
+			}
+		}
+	}
+	if cut > n {
+		cut = n
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+	}
+	if cut >= len(text) {
+		return text, false
+	}
+	return strings.TrimRight(text[:cut], " \n") + "…", true
+}
+
+// chatMessageActions are a message's time and copy, shown under the
+// pointer and taking no room: beside the person's bubble (beside), over the
+// top corner of the agent's prose.
+func (a *App) chatMessageActions(c *ui.Context, r agents.ChatRef, text string, ready, hot, beside bool) {
+	row := ui.Row(c.Key("message-actions")).Height(24).Gap(4).Shrink(0)
+	if !beside {
+		row.Absolute().Right(0).Top(-4).Padding(0, 2, 0, 8).Radius(radiusControl).Background(bgCenter)
+	}
+	row.Opacity(row.Animate("shown", map[bool]float32{true: 1, false: 0}[hot], 120*time.Millisecond)).Children(func() {
 		if r.At > 0 {
 			ui.Text(c, time.UnixMilli(r.At).Format("15:04")).FontSize(textMicro).TextColor(faint)
 		}
-		ui.Box(c).Grow(1)
-		iconButton(c, "copy-message", "copy", T("Copy message")).Size(20, 20).Disabled(!ready).OnClick(func() { c.WriteClipboard(text) })
+		iconButton(c, "copy-message", "copy", T("Copy message")).Size(22, 22).Disabled(!ready).OnClick(func() { c.WriteClipboard(text) })
 	})
 }
 
@@ -156,49 +226,6 @@ func (a *App) chatText(c *ui.Context, v *chatView, text string, ready, md bool) 
 	}
 }
 
-func (a *App) chatTool(c *ui.Context, v *chatView, r agents.ChatRef) {
-	name := r.Tool
-	if name == "" {
-		name = T("Tool output")
-	}
-	result, hasResult := v.results[r.CallID]
-	ui.Column(c.Key("tool")).FillWidth().Radius(radiusSurface).Border(1, edge).Background(bgSide.Alpha(.6)).Children(func() {
-		ui.ButtonBase(c.Key("tool-toggle")).Label(Tf("Tool %s", name)).FillWidth().Height(36).Padding(0, 12).Gap(8).Children(func() {
-			ic := "chevron"
-			if v.open[r.ID] {
-				ic = "down"
-			}
-			icon(c, ic).Size(12, 12).TextColor(faint)
-			ui.Text(c, name).Font(a.monoFont()).FontSize(textSmall).TextColor(muted).Shrink(0)
-			ui.Text(c, r.Preview).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
-			if hasResult {
-				col := green
-				if result.Error {
-					col = red
-				}
-				icon(c, "check").Size(12, 12).TextColor(col)
-			}
-		}).OnClick(func() { v.list.HoldPlace(); v.open[r.ID] = !v.open[r.ID] })
-		if v.open[r.ID] {
-			ui.Column(c.Key("tool-detail")).Padding(0, 14, 12, 14).Gap(10).Children(func() {
-				ui.Column(c.Key("input")).FillWidth().Gap(8).Children(func() {
-					text, ready := v.body(r)
-					if !ready || !a.chatToolDiff(c, v, r.ID, text) {
-						a.chatText(c, v, text, ready, false)
-					}
-				})
-				if hasResult {
-					ui.Box(c).Height(1).FillWidth().Background(border)
-					ui.Column(c.Key("output")).FillWidth().Gap(8).Children(func() {
-						text, ready := v.body(result)
-						a.chatText(c, v, text, ready, false)
-					})
-				}
-			})
-		}
-	})
-}
-
 func (a *App) chatAnchors(c *ui.Context, v *chatView) {
 	if !v.outline {
 		return
@@ -225,7 +252,7 @@ func (a *App) chatAnchors(c *ui.Context, v *chatView) {
 			}
 			b.Children(func() {
 				ui.Text(c, fmt.Sprint(n+1)).FontSize(textSmall).TextColor(faint).Width(28)
-				ui.Text(c, v.refs[v.users[n]].Preview).FontSize(textBody).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+				ui.Text(c, v.userRef(n).Preview).FontSize(textBody).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 			}).
 				OnClick(func() { v.jumpUser(n); v.outline = false })
 		}).Height(float32(max(1, min(8, len(v.filtered))))*50 + 12).Padding(6).Children(func() {

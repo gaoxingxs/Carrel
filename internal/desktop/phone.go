@@ -56,6 +56,9 @@ func (a *App) startPhone() {
 		return
 	}
 	p.err = ""
+	if a.agentsFound == nil {
+		a.findAgents()
+	}
 	a.syncPhone()
 	a.findPhoneAddresses()
 }
@@ -78,12 +81,51 @@ func (a *App) syncPhone() {
 		return
 	}
 	cards := a.agentCards()
-	b := remote.Board{Agents: make([]remote.Agent, len(cards))}
+	b := remote.Board{Agents: make([]remote.Agent, len(cards)), Launch: a.phoneLaunchable()}
 	for i, card := range cards {
-		b.Agents[i] = remote.Agent{ID: card.ID, Name: card.Name, Agent: card.Agent, Project: card.Project, Group: card.group,
+		b.Agents[i] = remote.Agent{ID: card.ID, Name: card.Name, Agent: card.Agent, Project: card.Project, ProjectID: a.terminalProject(card.ID), Group: card.group,
 			State: card.Status.State, Kind: card.Status.Kind, Status: card.Status.describe(), Title: card.Title, Since: card.Since.UnixMilli()}
 	}
+	// Terminals with no agent in them, which the board of agents leaves
+	// out, a phone opens from their project.
+	for _, t := range a.terminals {
+		l := a.live[t.ID]
+		if l == nil || !l.Running || l.History || l.Detected.Name != "" || t.Agent != "Shell" {
+			continue
+		}
+		s := remote.Agent{ID: t.ID, Name: a.terminalTitle(t.ID, t.Name), ProjectID: t.ProjectID, Shell: true, Group: 2, Since: l.Created.UnixMilli()}
+		if s.Name == "" {
+			s.Name = T("Terminal")
+		}
+		if p := a.state.Project(t.ProjectID); p != nil {
+			s.Project = p.Name
+		}
+		b.Agents = append(b.Agents, s)
+	}
+	for _, p := range a.state.Projects {
+		b.Projects = append(b.Projects, remote.Project{ID: p.ID, Name: p.Name, Path: p.Root, Branch: a.mainBranches[p.ID]})
+	}
 	a.phone.srv.SetBoard(b)
+}
+
+// terminalProject is the project terminal id works in.
+func (a *App) terminalProject(id string) string {
+	if t := a.terminalInfo(id); t != nil {
+		return t.ProjectID
+	}
+	return ""
+}
+
+// phoneLaunchable are the agents a phone may start: those found
+// installed, all of them before the search ends.
+func (a *App) phoneLaunchable() []string {
+	var names []string
+	for _, name := range defaultAgents {
+		if found, known := a.agentsFound[name]; found || !known && a.agentsFound == nil {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func hostName() string {

@@ -26,6 +26,9 @@ type Host interface {
 	Watch(id string) (Watcher, error)
 	// Screen is the text at the end of a terminal this app runs.
 	Screen(id string) (string, error)
+	// Launch starts a terminal in a project, with agent in it, or a shell
+	// for "": the id of the terminal, which the board then lists.
+	Launch(project, agent string) (string, error)
 }
 
 // Watcher is a terminal's output as it comes, at the terminal's own size.
@@ -54,6 +57,10 @@ const (
 	chatEntries = 300     // entries sent when it opens
 	chatPoll    = time.Second
 	screenPoll  = 2 * time.Second
+	// screenFast is how often the screen is read for screenBurst after the
+	// phone types, while the program answers.
+	screenFast  = 250 * time.Millisecond
+	screenBurst = 3 * time.Second
 	screenLines = 60
 	outBatch    = 30 * time.Millisecond
 	outMax      = 48 << 10
@@ -112,6 +119,9 @@ type request struct {
 	// alert, in the page's words, that says they arrive.
 	Sub   *PushSub `json:"sub"`
 	Hello Alert    `json:"hello"`
+	// Project and Agent: what to launch.
+	Project string `json:"project"`
+	Agent   string `json:"agent"`
 }
 
 // handle answers a phone's request beyond a ping.
@@ -144,6 +154,12 @@ func (p *peer) handle(r request) {
 		}
 	case "prompt":
 		go p.sendPrompt(host, r.ID)
+	case "launch":
+		if !p.answers() {
+			p.deliver(p.ctx, map[string]string{"t": "error", "code": "watch_only"})
+			return
+		}
+		go p.launch(host, r)
 	case "answer":
 		if !p.answers() {
 			p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "code": "watch_only"})
@@ -320,11 +336,11 @@ func (p *peer) followTerm(ctx context.Context, host Host, id string) {
 }
 
 // followScreen sends the last lines of a local terminal's text, again when
-// they change, and soon after the phone types.
+// they change: every few seconds, and often for a moment after the phone
+// types, so that what it typed shows as it would in a terminal.
 func (p *peer) followScreen(ctx context.Context, host Host, id string) {
-	tick := time.NewTicker(screenPoll)
-	defer tick.Stop()
 	last := ""
+	var fast time.Time
 	for first := true; ; first = false {
 		text, err := host.Screen(id)
 		if err == nil && (first || text != last) {
@@ -333,16 +349,24 @@ func (p *peer) followScreen(ctx context.Context, host Host, id string) {
 				return
 			}
 		}
+		wait := screenPoll
+		if time.Now().Before(fast) {
+			wait = screenFast
+		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-tick.C:
+		case <-timer.C:
 		case <-p.views.typed:
+			timer.Stop()
+			fast = time.Now().Add(screenBurst)
 			// The program answers the keys a moment later.
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(400 * time.Millisecond):
+			case <-time.After(120 * time.Millisecond):
 			}
 		}
 	}
@@ -362,6 +386,17 @@ func tailLines(text string, n int) string {
 		}
 	}
 	return text[start:end]
+}
+
+// launch starts what the phone asked for and tells it the terminal, which
+// it opens; an error says why not.
+func (p *peer) launch(host Host, r request) {
+	id, err := host.Launch(r.Project, r.Agent)
+	if err != nil {
+		p.deliver(p.ctx, map[string]string{"t": "error", "error": err.Error()})
+		return
+	}
+	p.deliver(p.ctx, map[string]string{"t": "launched", "id": id, "agent": r.Agent})
 }
 
 // sendPrompt tells the phone the menu the agent shows now, if any.

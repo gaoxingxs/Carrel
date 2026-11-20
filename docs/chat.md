@@ -9,7 +9,7 @@ Carrel 的桌面 Chat 使用 MyGo v0.9.2 Native UI。Agent 仍由原有 CLI 命�
 - Claude Code、Codex、Pi、CodeBuddy Code 的持久化记录支持 Chat / Terminal 切换；切换不会启动第二个 Agent。尚未绑定记录时显示原终端。
 - 右上角提问计数打开可搜索的用户消息目录，点击摘要定位原消息；上下箭头定位相邻提问。Windows/Linux 使用 Ctrl+Shift+F，macOS 使用 ⌘F。
 - 上翻阅读时，新消息不会抢滚动位置；“Jump to latest”恢复跟随。分屏分别保存阅读位置和草稿。
-- 支持 Markdown、代码复制、折叠工具调用及对应结果。超过 12,000 字节的正文可在原生只读编辑器查看全文。
+- 支持 Markdown 与代码复制。参考 [Orca](https://github.com/stablyai/orca) 的 Chat UI：连续的工具调用合成一行（“读取了 2 个文件，运行了 1 条命令”），失败数单独标出，展开后每次调用一行（动作 + 文件/命令/模式），再展开看输入、diff 和输出；读写文件的调用可直接打开文件。目标在增量索引时从工具输入中取出，不额外读取正文。用户消息为右侧气泡，过长时折叠；时间与复制在悬停时出现，不占行高；Agent 工作中时末行显示已用时间。超过 12,000 字节的正文可在原生只读编辑器查看全文。
 - Enter 发送，Shift+Enter 换行；中文输入法组词时不发送。普通消息最多 64 KiB。
 - 输入区显示会话记录中的模型、思考等级和当前上下文占用，下方显示该对话的项目与分支。Codex 使用 `last_token_usage` 和 `model_context_window`；Claude/Pi 显示最近请求包含缓存与输出的 token 数。源未提供总容量时不推算百分比，未提供思考等级时显示 `—`。子代理（sidechain）、meta 记录和 Claude 的 `<synthetic>` 错误占位不计入。元数据在增量索引解析消息的同一次 JSON 解码中读取，不另加文件轮询或二次解码。
 - 支持粘贴剪贴板图片、文件以及添加附件。图片保存为本地 PNG，附件在草稿内可移除，切换 Chat/Terminal 后保留；发送时以 `Attached file: <path>` 提交给原 CLI 读取，不上传到另一服务，也不通过私有协议注入模型图片。保存文件在后台完成，发送前等待保存结束。

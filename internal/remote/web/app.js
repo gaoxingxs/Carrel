@@ -27,6 +27,7 @@ const hostEl = document.getElementById("host");
 const linkEl = document.getElementById("link");
 const bellEl = document.getElementById("bell");
 const toastEl = document.getElementById("toast");
+const tabbarEl = document.getElementById("tabbar");
 
 // The link carries Carrel's key and a pairing code in its fragment, which
 // the browser never sends; an alert's link, the agent to open and maybe the
@@ -92,6 +93,13 @@ function toast(text) {
 
 let board = null;
 let notice = null;
+// view is the board's list in front: "agents", or "projects"; project the
+// project opened from it, null for the list.
+let view = store.get("carrel.view") === "projects" ? "projects" : "agents";
+let project = null;
+// launching is what the phone asked to start, { project, agent }, until
+// Carrel says it started or why not.
+let launching = null;
 // detail is the agent shown, null for the board.
 let detail = null;
 // role is this device's: "" answers agents, "watch" only watches them.
@@ -118,14 +126,17 @@ function answer(id, key, fp) {
   send({ t: "answer", id, key, fp });
 }
 
-function openAgent(id) {
+function openAgent(id, { tab, fresh } = {}) {
   closeAgent();
-  detail = new Detail({ id, words, send, answer, onBack: () => history.back() });
+  const a = board && board.agents.find((x) => x.id === id);
+  if (a && a.shell) tab = "term";
+  detail = new Detail({ id, words, send, answer, tab, fresh, onBack: () => history.back() });
   detail.setRole(canAnswer());
   detail.setPrompt(prompts.get(id) || null);
   document.body.classList.add("in-detail");
+  tabbarEl.hidden = true;
   main.replaceChildren(detail.element);
-  detail.update(board && board.agents.find((a) => a.id === id), linkEl.dataset.state);
+  detail.update(a, linkEl.dataset.state);
   if (link) detail.reopen();
   history.pushState({ agent: id }, "");
 }
@@ -137,11 +148,11 @@ function closeAgent() {
   document.body.classList.remove("in-detail");
 }
 
-addEventListener("popstate", () => {
-  if (detail) {
-    closeAgent();
-    render();
-  }
+addEventListener("popstate", (ev) => {
+  const st = ev.state || {};
+  if (detail && !st.agent) closeAgent();
+  project = st.project || null;
+  render();
 });
 
 // openPending opens the agent an alert named, once the board shows it, and
@@ -163,7 +174,11 @@ function render() {
     detail.update(board && board.agents.find((a) => a.id === detail.id), linkEl.dataset.state);
     return;
   }
-  if (board) renderBoard();
+  if (!board) return;
+  if (project) renderProject();
+  else if (view === "projects") renderProjects();
+  else renderBoard();
+  renderTabbar();
 }
 
 // askPrompts asks for the menus of the agents that newly need the person.
@@ -198,49 +213,186 @@ function choices(a) {
   return list;
 }
 
+// agentCard is an agent, or a terminal, on a list: its state, its name,
+// what it does or asks, where; a tap opens it.
+function agentCard(a) {
+  // A card is no button: its menu's choices are buttons inside it.
+  const card = el("article", "card");
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.dataset.state = a.shell ? "shell" : a.state || "idle";
+  card.onclick = () => openAgent(a.id);
+  card.onkeydown = (ev) => ev.key === "Enter" && ev.target === card && openAgent(a.id);
+  const text = el("div", "text");
+  text.append(el("div", "name", a.name));
+  if (a.group === 0 && a.status) text.append(el("div", "status", a.status));
+  else if (a.title) text.append(el("div", "doing", a.title));
+  const where = project ? (a.agent !== a.name ? a.agent : "") : [a.project, a.agent !== a.name ? a.agent : ""].filter(Boolean).join(" · ");
+  if (where) text.append(el("div", "where", where));
+  const c = a.group === 0 && choices(a);
+  if (c) text.append(c);
+  const time = el("time", "", ago(a.since));
+  time.dateTime = new Date(a.since).toISOString();
+  card.append(el("span", "state"), text, time);
+  return card;
+}
+
+function section(title, list, group) {
+  const s = el("section", "group");
+  if (group != null) s.dataset.group = group;
+  const h = el("h2");
+  h.append(el("span", "", title), el("span", "count", String(list.length)));
+  s.append(h);
+  for (const a of list) s.append(agentCard(a));
+  return s;
+}
+
 function renderBoard() {
   main.replaceChildren();
   if (notice) main.append(el("div", "notice", notice));
-  const agents = board.agents;
-  if (!agents.length) {
-    main.append(el("div", "empty", words.none));
+  const agents = board.agents.filter((a) => !a.shell);
+  const shells = board.agents.filter((a) => a.shell);
+  if (!agents.length && !shells.length) {
+    const empty = el("div", "empty", words.none);
+    if (board.projects.length && canAnswer()) {
+      const b = el("button", "", words.projectsTab);
+      b.onclick = () => setView("projects");
+      empty.append(b);
+    }
+    main.append(empty);
     return;
   }
   for (let g = 0; g < 3; g++) {
     const list = agents.filter((a) => a.group === g);
-    if (!list.length) continue;
-    const section = el("section", "group");
-    section.dataset.group = g;
-    const h = el("h2");
-    h.append(el("span", "", words.groups[g]), el("span", "count", String(list.length)));
-    section.append(h);
-    for (const a of list) {
-      // A card is no button: its menu's choices are buttons inside it.
-      const card = el("article", "card");
-      card.tabIndex = 0;
-      card.setAttribute("role", "button");
-      card.dataset.state = a.state || "idle";
-      card.onclick = () => openAgent(a.id);
-      card.onkeydown = (ev) => ev.key === "Enter" && ev.target === card && openAgent(a.id);
-      const text = el("div", "text");
-      text.append(el("div", "name", a.name));
-      if (g === 0 && a.status) text.append(el("div", "status", a.status));
-      else if (a.title) text.append(el("div", "doing", a.title));
-      text.append(el("div", "where", [a.project, a.agent !== a.name ? a.agent : ""].filter(Boolean).join(" · ")));
-      const c = g === 0 && choices(a);
-      if (c) text.append(c);
-      const time = el("time", "", ago(a.since));
-      time.dateTime = new Date(a.since).toISOString();
-      card.append(el("span", "state"), text, time);
-      section.append(card);
-    }
-    main.append(section);
+    if (list.length) main.append(section(words.groups[g], list, g));
   }
+  if (shells.length) main.append(section(words.terminals, shells));
 }
+
+// renderProjects lists the projects: each with what runs in it.
+function renderProjects() {
+  main.replaceChildren();
+  if (notice) main.append(el("div", "notice", notice));
+  if (!board.projects.length) {
+    main.append(el("div", "empty", words.noProjects));
+    return;
+  }
+  const list = el("section", "group projects");
+  for (const p of board.projects) {
+    const running = board.agents.filter((a) => a.projectId === p.id);
+    const row = el("button", "project");
+    const text = el("div", "text");
+    text.append(el("div", "name", p.name));
+    text.append(el("div", "where", [p.branch, shortPath(p.path)].filter(Boolean).join(" · ")));
+    const marks = el("div", "marks");
+    for (const a of running.slice(0, 5)) {
+      const m = el("span", "mark-dot");
+      m.dataset.state = a.shell ? "shell" : a.state || "idle";
+      marks.append(m);
+    }
+    if (running.length > 5) marks.append(el("span", "more", "+" + (running.length - 5)));
+    row.append(text, marks, el("span", "chev", "›"));
+    row.onclick = () => openProject(p.id);
+    list.append(row);
+  }
+  main.append(list);
+}
+
+// shortPath is a folder by its last two names.
+function shortPath(path) {
+  const parts = String(path || "").split(/[\/]/).filter(Boolean);
+  return parts.length > 2 ? "…/" + parts.slice(-2).join("/") : parts.join("/");
+}
+
+function openProject(id) {
+  project = id;
+  history.pushState({ project: id }, "");
+  render();
+  scrollTo(0, 0);
+}
+
+// renderProject is one project: what to start in it, then what runs there.
+function renderProject() {
+  const p = board.projects.find((x) => x.id === project);
+  if (!p) {
+    project = null;
+    render();
+    return;
+  }
+  main.replaceChildren();
+  const head = el("header", "phead");
+  const back = el("button", "back", "‹");
+  back.setAttribute("aria-label", words.back);
+  back.onclick = () => history.back();
+  const title = el("div", "ptitle");
+  title.append(el("div", "name", p.name), el("div", "where", [p.branch, p.path].filter(Boolean).join(" · ")));
+  head.append(back, title);
+  main.append(head);
+  if (canAnswer()) {
+    const start = el("section", "group");
+    start.append(el("h2", "", words.start));
+    const grid = el("div", "launch");
+    for (const agent of ["", ...board.launch]) {
+      const b = el("button", "launcher");
+      const busy = launching && launching.project === p.id && launching.agent === agent;
+      b.disabled = !!launching || linkEl.dataset.state !== "on";
+      b.classList.toggle("busy", busy);
+      const glyph = el("span", "glyph", agent ? agent[0] : ">_");
+      if (!agent) glyph.classList.add("shell");
+      b.append(glyph, el("span", "label", busy ? words.starting : agent || words.shell));
+      b.onclick = () => launch(p.id, agent);
+      grid.append(b);
+    }
+    start.append(grid);
+    main.append(start);
+  }
+  const running = board.agents.filter((a) => a.projectId === p.id);
+  if (running.length) main.append(section(words.running, running));
+  else main.append(el("div", "hint", words.nothingRunning));
+}
+
+// launch asks Carrel to start a terminal, with agent in it or a shell, in
+// a project; the terminal opens once Carrel says it started.
+function launch(projectID, agent) {
+  if (launching || !send({ t: "launch", project: projectID, agent })) return;
+  launching = { project: projectID, agent };
+  render();
+  // An answer that never comes frees the buttons.
+  setTimeout(() => {
+    if (launching && launching.project === projectID && launching.agent === agent) {
+      launching = null;
+      render();
+    }
+  }, 15000);
+}
+
+function setView(v) {
+  view = v;
+  project = null;
+  store.set("carrel.view", v);
+  render();
+  scrollTo(0, 0);
+}
+
+function renderTabbar() {
+  tabbarEl.hidden = !board || !!detail || !!project;
+  for (const b of tabbarEl.querySelectorAll("button")) {
+    const on = b.dataset.view === view;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-current", on ? "page" : "false");
+    b.querySelector(".label").textContent = b.dataset.view === "projects" ? words.projectsTab : words.agentsTab;
+  }
+  const need = board ? board.agents.filter((a) => a.group === 0).length : 0;
+  const badge = tabbarEl.querySelector(".badge");
+  badge.hidden = !need;
+  badge.textContent = String(need);
+}
+for (const b of tabbarEl.querySelectorAll("button")) b.onclick = () => setView(b.dataset.view);
 
 function screen(text, { spinner = false, retry = false } = {}) {
   board = null;
   closeAgent();
+  tabbarEl.hidden = true;
   const box = el("div", "screen");
   if (spinner) box.append(el("div", "spinner"));
   box.append(el("p", "", text));
@@ -289,12 +441,22 @@ function onMessage(m) {
       if (detail && detail.id === m.id) detail.setPrompt(null);
       else render();
       return;
+    case "launched":
+      launching = null;
+      if (!m.id) return;
+      // Back from the terminal comes to the project it started in.
+      openAgent(m.id, { tab: "term", fresh: true });
+      return;
     case "role":
       role = m.role || "";
       if (detail) detail.setRole(canAnswer());
       render();
       return;
     case "error":
+      if (launching) {
+        launching = null;
+        render();
+      }
       if (m.code === "changed") toast(words.changed);
       else if (m.code === "watch_only") toast(words.watchOnly);
       else if (m.error) toast(m.error);
@@ -449,7 +611,7 @@ addEventListener("online", () => {
   }
 });
 addEventListener("resize", () => detail && detail.fit());
-setInterval(() => !detail && board && renderBoard(), 30000);
+setInterval(() => !detail && board && render(), 30000);
 
 if (pushable) navigator.serviceWorker.register("sw.js").catch(() => {});
 open();

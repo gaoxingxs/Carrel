@@ -126,36 +126,58 @@ func (a *App) startAgent(agent, name, program, args string) error {
 	if p == nil {
 		return nil
 	}
-	if agent != agentCustom {
-		program = a.state.AgentCommands[agent]
-	}
-	if d, ok := findAgentDef(agent); ok {
-		args = newSessionArgs(d, a.agentLaunch(agent), args)
-	}
-	command, err := commandFor(agent, program, args, *p)
+	s, err := a.spawnAgent(*p, agent, name, program, args)
 	if err != nil {
 		return err
 	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = agentLabel(agent) + " · " + time.Now().Format("15:04")
-	}
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Name: name, Agent: agent, Command: command, Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
-	if err = a.launch(s, *p); err != nil {
-		return err
-	}
-	a.terminals = append(a.terminals, s)
 	a.state.ActiveSession = s.ID
-	a.state.LastAgent = agent
-	a.releaseHistories()
 	a.overview = false
 	a.hideUsage()
 	a.tasks.Open = false
 	a.preview = nil
 	a.previewRequest++
 	a.save()
-	a.syncProcessTargets()
 	return nil
+}
+
+// spawnAgent starts an agent in a new terminal of project p, leaving in
+// front what is: the desktop puts it there, a phone does not.
+func (a *App) spawnAgent(p workspace.Project, agent, name, program, args string) (workspace.Session, error) {
+	if agent != agentCustom {
+		program = a.state.AgentCommands[agent]
+	}
+	if d, ok := findAgentDef(agent); ok {
+		args = newSessionArgs(d, a.agentLaunch(agent), args)
+	}
+	command, err := commandFor(agent, program, args, p)
+	if err != nil {
+		return workspace.Session{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = agentLabel(agent) + " · " + time.Now().Format("15:04")
+	}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Name: name, Agent: agent, Command: command, Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
+	if err = a.launch(s, p); err != nil {
+		return workspace.Session{}, err
+	}
+	a.terminals = append(a.terminals, s)
+	a.state.LastAgent = agent
+	a.releaseHistories()
+	a.save()
+	a.syncProcessTargets()
+	return s, nil
+}
+
+// spawnShell starts a shell in a new terminal of project p, as spawnAgent.
+func (a *App) spawnShell(p workspace.Project) (workspace.Session, error) {
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: T("Terminal"), Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
+	if err := a.launch(s, p); err != nil {
+		return workspace.Session{}, err
+	}
+	a.terminals = append(a.terminals, s)
+	a.syncProcessTargets()
+	return s, nil
 }
 
 func (a *App) launch(s workspace.Session, p workspace.Project) error {
