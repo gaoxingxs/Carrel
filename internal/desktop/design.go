@@ -115,6 +115,13 @@ func dropdownOf(c *ui.Context, key string, selected *string, values []string, na
 		}
 		icon(c, "down").Size(14, 14).TextColor(muted)
 	})
+	selectOptions(c, sel, *selected, values, name)
+	return trigger
+}
+
+// selectOptions is the list of a select: a row for each value, the
+// pointer's tinted and the choice checked.
+func selectOptions(c *ui.Context, sel ui.SelectParts[string], selected string, values []string, name func(string) string) {
 	sel.Popup(func(panel ui.Element) {
 		popoverLook(panel).Margin(4, 0, 0, 0)
 		ui.Scroll(c.Key("options")).MaxHeight(280).Children(func() {
@@ -126,7 +133,7 @@ func dropdownOf(c *ui.Context, key string, selected *string, values []string, na
 					}
 					item.Children(func() {
 						t := ui.Text(c, name(opt)).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
-						if opt == *selected {
+						if opt == selected {
 							t.FontWeight(500)
 							icon(c, "check").Size(14, 14).TextColor(accentInk)
 						}
@@ -135,7 +142,6 @@ func dropdownOf(c *ui.Context, key string, selected *string, values []string, na
 			})
 		})
 	})
-	return trigger
 }
 
 // popoverLook is a panel that floats over the window: a menu, a list of

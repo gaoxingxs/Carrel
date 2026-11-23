@@ -885,23 +885,19 @@ func (a *App) stage(c *ui.Context, s *workspace.Session) {
 }
 
 func (a *App) welcome(c *ui.Context) {
-	col := ui.Column(c.Key("welcome")).Grow(1).FillWidth().Center().Gap(16)
+	col := ui.Column(c.Key("welcome")).Grow(1).FillWidth().Center().Padding(24, 16).Gap(14)
 	appear(c, col, ui.Pose{Y: 10, Fade: 1})
 	col.Children(func() {
-		ui.Image(c, carrelMark).Size(60, 60).Shrink(0)
-		ui.Text(c, T("Every agent in its place.")).FontSize(textDisplay).FontWeight(700).Margin(8, 0, 10, 0)
-		a.setupCard(c)
-		if a.state.Project(a.state.ActiveProject) != nil {
-			primaryButton(c, "open-terminal", T("Open terminal")).PaddingX(22).Margin(6, 0, 0, 0).OnClick(a.createTerminal)
-		}
-		ui.Row(c).Gap(24).Margin(18, 0, 0, 0).Children(func() {
+		ui.Image(c, carrelMark).Size(52, 52).Shrink(0)
+		ui.Text(c, T("Every agent in its place.")).FontSize(textDisplay).FontWeight(700).Margin(4, 0, 10, 0)
+		a.launcher(c)
+		ui.Row(c).Gap(24).Margin(14, 0, 0, 0).Children(func() {
 			hint := func(keys, text string) {
 				ui.Row(c).Gap(8).Children(func() {
 					kbd(c, keys)
 					ui.Text(c, text).FontSize(textSmall).TextColor(faint)
 				})
 			}
-			hint(shortcut("T"), T("New terminal"))
 			hint(map[bool]string{true: "⌘K", false: "Ctrl+Shift+P"}[mac], T("Command palette"))
 			hint(shortcut("B"), T("Focus mode"))
 		})

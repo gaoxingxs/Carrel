@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"carrel/internal/hc"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -252,63 +253,123 @@ func humanDuration(d time.Duration) string {
 	return Tf("%d d", int(d.Hours()/24))
 }
 
-// setupCard is the first screen's checklist: a project, the agents found,
-// and the terminal backend.
-func (a *App) setupCard(c *ui.Context) {
-	ui.Column(c.Key("setup")).Width(460).Padding(6, 18).Radius(radiusDialog).Background(bgSide).Border(1, border).Children(func() {
-		first := true
-		step := func(label string, done bool, fn func()) {
-			row := ui.Row(c).Height(48).Gap(12)
-			if !first {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(border)
-			}
-			first = false
-			row.Children(func() {
-				mark := ui.Box(c).Size(18, 18).Radius(9).Center().Shrink(0)
-				if done {
-					mark.Background(green.Alpha(.16)).Children(func() { icon(c, "check").Size(11, 11).TextColor(green) })
-				} else {
-					mark.Border(1.5, faint)
+// addProjectChoice is the project picker's last choice: adding one.
+const addProjectChoice = "+add-project"
+
+// launcher is what the first screen starts things with: the project they
+// start in, picked at its head, then a terminal and each agent, a click
+// away; the agents not installed last, unusable. Without herdr-core, its
+// foot says where terminals run and installs it.
+func (a *App) launcher(c *ui.Context) {
+	p := a.state.Project(a.state.ActiveProject)
+	ui.Column(c.Key("launcher")).FillWidth().MaxWidth(440).Padding(6).Gap(2).Radius(radiusDialog).Background(bgSide).Border(1, border).Children(func() {
+		if p == nil {
+			ui.Column(c).FillWidth().Padding(18, 0).Center().Children(func() {
+				primaryButton(c, "add-first-project", T("Add your first project")).OnClick(func() { a.editProject("") })
+			})
+		} else {
+			a.launchProject(c, p)
+			ui.Box(c).Height(1).FillWidth().Background(border).Margin(4, 6)
+			a.launchRow(c, "", T("New terminal"), true, shortcut("T"))
+			var missing []string
+			for _, name := range defaultAgents {
+				if found, known := a.agentsFound[name]; known && !found {
+					missing = append(missing, name)
+					continue
 				}
-				ui.Text(c, label).Width(76).FontSize(textBody).TextColor(muted)
-				ui.Row(c).Grow(1).Gap(8).Children(fn)
+				a.launchRow(c, name, name, true, "")
+			}
+			for _, name := range missing {
+				a.launchRow(c, name, name, false, T("Not installed"))
+			}
+		}
+		if a.core == nil {
+			ui.Row(c.Key("core")).FillWidth().Height(44).Padding(0, 10).Gap(8).Margin(4, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
+				a.coreSetup(c)
 			})
 		}
-		p := a.state.Project(a.state.ActiveProject)
-		step(T("Project"), p != nil, func() {
-			if p != nil {
-				ui.Text(c, p.Name).FontSize(textBody).SingleLine()
-				return
-			}
-			button(c, "add-first-project", T("Add your first project")).OnClick(func() { a.editProject("") })
-		})
-		installed := 0
-		for _, ok := range a.agentsFound {
-			if ok {
-				installed++
-			}
-		}
-		step("Agent", installed > 0, func() {
-			// An agent installed starts in the project at a click.
-			for _, name := range defaultAgents {
-				found := a.agentsFound[name]
-				label := Tf("Start %s", name)
-				if !found {
-					label = name + " · " + T("Not installed")
-				}
-				e := ui.ButtonBase(c.Key(name)).Label(label).Tooltip(label).Size(32, 32).Center().Radius(radiusControl).Background(fillHover.Alpha(0)).Disabled(!found || p == nil)
-				if !found {
-					e.Opacity(.4)
-				} else if e.Hovered() && p != nil {
-					e.Background(fillHover)
-				}
-				e.Transition(fade).Children(func() { agentIcon(c, name, 26) }).OnClick(func() {
-					if err := a.startAgent(name, "", "", ""); err != nil {
-						a.notify(err.Error())
-					}
-				})
-			}
-		})
-		step(T("Terminal"), a.core != nil, func() { a.coreSetup(c) })
 	})
+}
+
+// launchProject picks the project the launcher starts in: its name, large,
+// over the projects to choose from and adding one. Choosing keeps the
+// first screen, now in that project.
+func (a *App) launchProject(c *ui.Context, p *workspace.Project) {
+	if a.launchBase != a.state.ActiveProject {
+		a.launchPick, a.launchBase = a.state.ActiveProject, a.state.ActiveProject
+	}
+	ids := make([]string, 0, len(a.state.Projects)+1)
+	for _, q := range a.state.Projects {
+		ids = append(ids, q.ID)
+	}
+	ids = append(ids, addProjectChoice)
+	name := func(id string) string {
+		if id == addProjectChoice {
+			return T("Add project") + "…"
+		}
+		if q := a.state.Project(id); q != nil {
+			return q.Name
+		}
+		return id
+	}
+	sel := ui.SelectBase(c.Key("launch-project"), &a.launchPick)
+	trigger := sel.Trigger.Label(T("Project")).Height(44).FillWidth().Padding(0, 10).Gap(10).Radius(radiusControl).Background(fillHover.Alpha(0)).TextColor(fg)
+	switch {
+	case sel.Open():
+		trigger.Background(fillPressed)
+	case trigger.Hovered():
+		trigger.Background(fillHover)
+	}
+	trigger.Transition(fade).Children(func() {
+		icon(c, "folder").Size(16, 16).TextColor(muted)
+		ui.Text(c, p.Name).FontSize(textTitle).FontWeight(600).SingleLine().Grow(1).MinWidth(0)
+		icon(c, "down").Size(14, 14).TextColor(muted)
+	})
+	selectOptions(c, sel, a.launchBase, ids, name)
+	if pick := a.launchPick; pick != a.launchBase {
+		a.launchPick = a.launchBase
+		if pick == addProjectChoice {
+			a.editProject("")
+			return
+		}
+		a.selectProject(pick)
+		// The person chose where to start, not to leave this screen.
+		a.state.ActiveSession = ""
+		a.launchPick, a.launchBase = a.state.ActiveProject, a.state.ActiveProject
+	}
+}
+
+// launchRow starts a terminal ("") or an agent in the project in front:
+// its mark, its name, and its shortcut or why it cannot.
+func (a *App) launchRow(c *ui.Context, agent, label string, usable bool, trailing string) {
+	name := label
+	switch {
+	case !usable:
+		name = label + " · " + trailing
+	case agent != "":
+		name = Tf("Start %s", label)
+	}
+	e := ui.ButtonBase(c.Key("launch-"+label)).Label(name).Height(36).FillWidth().Padding(0, 10).Gap(10).Radius(radiusControl).
+		Background(fillHover.Alpha(0)).Disabled(!usable)
+	switch {
+	case !usable:
+	case e.Pressed():
+		e.Background(fillPressed)
+	case e.Hovered():
+		e.Background(fillHover)
+	}
+	e.Transition(fade).Children(func() {
+		ui.Box(c).Shrink(0).Opacity(map[bool]float32{true: 1, false: .4}[usable]).Children(func() { agentIcon(c, agent, 22) })
+		t := ui.Text(c, label).FontSize(textLabel).SingleLine().Grow(1).MinWidth(0)
+		if !usable {
+			t.TextColor(faint)
+		}
+		switch {
+		case trailing == "":
+		case usable:
+			kbd(c, trailing)
+		default:
+			ui.Text(c, trailing).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0)
+		}
+	}).OnClick(func() { a.startHere(agent) })
 }

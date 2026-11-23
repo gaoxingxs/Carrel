@@ -84,8 +84,12 @@ type chatView struct {
 	questionDrafts               map[string]*chatQuestionDraft
 	paste                        *chatPaste
 	// mode is the floating switch's choice: 0 Terminal, 1 Chat.
-	mode   int
-	thumbs map[string]*chatThumb
+	mode int
+	// pickerTerminal: the terminal is in front for a screen of the CLI's
+	// that a command opened (followCommand), and the chat comes back once
+	// the CLI leaves it.
+	pickerTerminal bool
+	thumbs         map[string]*chatThumb
 	// working: the agent is at work, since workingSince, which the
 	// transcript's last line says.
 	working      bool
@@ -126,6 +130,7 @@ func (a *App) chatFor(id string) *chatView {
 		// A transcript can attach or change mid-send (first message, /clear).
 		// Input state continues here; workers resolve the current view by id.
 		v.draft, v.terminal, v.attachments = prev.draft, prev.terminal, prev.attachments
+		v.pickerTerminal = prev.pickerTerminal
 		v.inputErr, v.pasting, v.sending, v.paste = prev.inputErr, prev.pasting, prev.sending, prev.paste
 		v.outbox, v.outKey = prev.outbox, prev.outKey
 		// The new transcript counts the person's messages afresh.

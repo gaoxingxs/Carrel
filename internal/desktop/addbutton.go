@@ -4,7 +4,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -101,36 +100,39 @@ func (a *App) addButton(c *ui.Context, key, place string, size float32, ready fu
 }
 
 // addMenuItems are the + button's choices: a terminal, then each agent,
-// those not installed unusable.
+// those not installed unusable. Their marks draw as vectors in the item, as
+// a bitmap scaled down to a menu's icon blurs the fine ones (Codex's knot).
 func (a *App) addMenuItems(m *ui.Menu, run func(string)) {
-	if m.Item(T("New terminal")).Icon(menuIcon("terminal")).Chosen() {
+	if markedItem(m, T("New terminal"), "").Chosen() {
 		run("")
 	}
 	m.Separator()
 	for _, name := range defaultAgents {
-		item := m.Item(name).Icon(agentMenuIcon(name))
-		if _, col := brand(name); col != fg && col != muted {
-			item.IconColor(col)
-		}
 		found, known := a.agentsFound[name]
-		if item.Disabled(known && !found).Chosen() {
+		if markedItem(m, name, name).Disabled(known && !found).Chosen() {
 			run(name)
 		}
 	}
 }
 
-// agentMenuIcon is an agent's mark for a menu, in the menu's text color
-// unless the item gives it the agent's.
-func agentMenuIcon(name string) *mygo.MenuIcon {
-	key := "agent:" + name
-	if icon, ok := menuIcons.Load(key); ok {
-		return icon.(*mygo.MenuIcon)
-	}
-	mark, _ := brand(name)
-	pic, err := mygo.NewMenuIconSVG(mark, true)
-	if err != nil {
-		return nil
-	}
-	icon, _ := menuIcons.LoadOrStore(key, pic)
-	return icon.(*mygo.MenuIcon)
+// markedItem is a menu item led by an agent's mark, or by the terminal's
+// for none, in the agent's color, the label's while it is unusable.
+func markedItem(m *ui.Menu, label, agent string) *ui.MenuItem {
+	return m.Item(label).Content(func(x ui.MenuItemContent) {
+		c := x.Context
+		mark, col := brand(agent)
+		if agent == "" || col == fg || col == muted {
+			col = x.Text
+			if agent == "" {
+				col = x.Muted
+			}
+		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			pic := ui.Icon(c, mark).Size(16, 16).Shrink(0).TextColor(col)
+			if x.Disabled {
+				pic.TextColor(x.Text).Opacity(.5)
+			}
+			ui.Text(c, label).SingleLine()
+		})
+	})
 }

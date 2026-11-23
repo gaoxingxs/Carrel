@@ -25,9 +25,6 @@ func TestFirstRunSetup(t *testing.T) {
 			t.Fatalf("first screen lacks %q", want)
 		}
 	}
-	if _, ok := tt.Find("Codex · 未安装"); !ok {
-		t.Fatal("missing agent not marked")
-	}
 	click(t, tt, "添加第一个项目")
 	if !a.projectForm.Open {
 		t.Fatal("add project did not open")

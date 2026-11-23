@@ -204,7 +204,9 @@ func TestWelcomeAgentsStartAtAClick(t *testing.T) {
 	if e.Disabled {
 		t.Fatal("installed agent disabled")
 	}
-	if e, ok = tt.Access("OpenCode · 未安装"); !ok || !e.Disabled {
+	a.agentsFound["Codex"] = false
+	tt.Frame()
+	if e, ok = tt.Access("Codex · 未安装"); !ok || !e.Disabled {
 		t.Fatal("an agent not installed should be shown, and not start")
 	}
 }

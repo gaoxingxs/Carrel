@@ -373,7 +373,8 @@ func (a *App) confirmChat(id string, p *chatPaste, o *chatOutgoing, sameProcess 
 	confirmed := true
 	// A command (/compact) is the CLI's, not a message the transcript
 	// records as the person's: once entered, it is sent.
-	if p.receipt.Path != "" && !chatCommand(wire) {
+	command := chatCommand(wire)
+	if p.receipt.Path != "" && !command {
 		confirmed = a.awaitChatReceipt(id, p, sameProcess, wire)
 	}
 	a.post(func() {
@@ -384,6 +385,99 @@ func (a *App) confirmChat(id string, p *chatPaste, o *chatOutgoing, sameProcess 
 			}
 		}
 	})
+	if command {
+		a.followCommand(id, p.live, sameProcess)
+	}
+}
+
+// followCommand brings the terminal in front when an entered command opens
+// a screen of the CLI's own that the chat does not show as a question, as
+// /model's picker, so it can be used where it is; once the CLI leaves it,
+// the chat comes back. A command that opens none leaves the chat as it is.
+func (a *App) followCommand(id string, l *liveSession, sameProcess func() bool) {
+	term := l.Term
+	if term == nil {
+		return
+	}
+	wait := func(d time.Duration) bool {
+		select {
+		case <-a.ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
+	for start := time.Now(); ; {
+		if time.Since(start) > 3*time.Second || !wait(150*time.Millisecond) {
+			return
+		}
+		screen := term.Text()
+		if remote.ParseQuestion(screen) != nil {
+			return // the chat shows it as a question
+		}
+		if cliScreen(screen) {
+			break
+		}
+	}
+	opened, ran := onMain(a, func() bool {
+		v := a.chats[id]
+		if v == nil || !sameProcess() || v.terminal || !v.active {
+			return false
+		}
+		v.terminal, v.pickerTerminal = true, true
+		return true
+	})
+	if !ran || !opened {
+		return
+	}
+	for gone := 0; gone < 2; {
+		if !wait(300 * time.Millisecond) {
+			return
+		}
+		still, ran := onMain(a, func() bool {
+			v := a.chats[id]
+			return v != nil && v.pickerTerminal && v.terminal && sameProcess()
+		})
+		if !ran || !still {
+			return
+		}
+		if cliScreen(term.Text()) {
+			gone = 0
+		} else {
+			gone++
+		}
+	}
+	a.post(func() {
+		if v := a.chats[id]; v != nil && v.pickerTerminal && v.terminal {
+			v.terminal, v.pickerTerminal = false, false
+		}
+	})
+}
+
+// cliScreen reports a screen of the CLI's own at the foot of the terminal:
+// a picker or a panel, which says how to leave it with Escape ("Esc to
+// cancel", "esc back"). A turn at work ("esc to interrupt") is not one.
+func cliScreen(screen string) bool {
+	lines := strings.Split(strings.ReplaceAll(screen[max(0, len(screen)-4096):], "\r", ""), "\n")
+	seen := 0
+	for i := len(lines) - 1; i >= 0 && seen < 3; i-- {
+		l := strings.ToLower(strings.TrimSpace(lines[i]))
+		if l == "" {
+			continue
+		}
+		seen++
+		at := strings.Index(l, "esc")
+		if at < 0 || strings.Contains(l, "interrupt") {
+			continue
+		}
+		after := l[at:]
+		for _, w := range []string{"cancel", "back", "exit", "close", "dismiss", "go back"} {
+			if strings.Contains(after, w) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // A terminal write is not a receipt. Only the CLI's own record of the message

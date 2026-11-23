@@ -70,6 +70,9 @@ func (a *App) modeSwitch(c *ui.Context, v *chatView, inline bool) {
 		}
 	})
 	v.terminal = v.mode == 0
+	if !v.terminal {
+		v.pickerTerminal = false
+	}
 }
 
 // railStep is the room each of your messages takes on the rail.

@@ -100,30 +100,34 @@ type App struct {
 	usage usagePanel
 	chats map[string]*chatView
 	// chatIndexes are what the composer completes from (chatIndexFor).
-	chatIndexes          map[string]*chatIndex
-	chatInputCheck       func(agentproc.Agent) bool // nil uses the live process identity
-	tasks                taskBoard
-	taskEdit             taskEditor
-	taskStart            taskStartForm
-	dataDirectory        dataDirectoryForm
-	worktrees            worktreeForm
-	worktreeProject      *workspace.Project
-	worktreeDiscovery    map[string]string
-	worktreeContexts     map[checkoutKey]string
-	checkoutGroups       map[string][]*checkoutGroup
-	checkoutGroupIndex   map[checkoutKey]*checkoutGroup
-	checkoutGroupCount   int
-	checkoutProjectCount int
-	checkoutCollapsed    map[checkoutKey]bool
-	checkoutActivity     map[checkoutKey]activity
-	lightbox             *lightbox
-	checkoutViews        map[checkoutKey]checkoutView
-	viewCheckout         checkoutKey
-	mainBranches         map[string]string
-	branchChecks         map[string]branchCheck
-	branchesLoading      bool
-	coreStarting         int
-	coreRetiring         map[string]bool
+	chatIndexes    map[string]*chatIndex
+	chatInputCheck func(agentproc.Agent) bool // nil uses the live process identity
+	tasks          taskBoard
+	// launchPick is the project the first screen's picker holds, and
+	// launchBase the one it held as it was built: they differ once the
+	// person chose another.
+	launchPick, launchBase string
+	taskEdit               taskEditor
+	taskStart              taskStartForm
+	dataDirectory          dataDirectoryForm
+	worktrees              worktreeForm
+	worktreeProject        *workspace.Project
+	worktreeDiscovery      map[string]string
+	worktreeContexts       map[checkoutKey]string
+	checkoutGroups         map[string][]*checkoutGroup
+	checkoutGroupIndex     map[checkoutKey]*checkoutGroup
+	checkoutGroupCount     int
+	checkoutProjectCount   int
+	checkoutCollapsed      map[checkoutKey]bool
+	checkoutActivity       map[checkoutKey]activity
+	lightbox               *lightbox
+	checkoutViews          map[checkoutKey]checkoutView
+	viewCheckout           checkoutKey
+	mainBranches           map[string]string
+	branchChecks           map[string]branchCheck
+	branchesLoading        bool
+	coreStarting           int
+	coreRetiring           map[string]bool
 
 	state           workspace.State
 	store           *workspace.Store
