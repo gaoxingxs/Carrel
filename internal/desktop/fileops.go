@@ -110,7 +110,7 @@ func (a *App) fileRow(c *ui.Context, p workspace.Project, n treeNode) {
 			name.TextColor(muted)
 		}
 		if a.fileLoading[k] {
-			ui.Spinner(c).Size(10, 10)
+			spinner(c, 10)
 		}
 		if a.fileErrors[k] != "" {
 			ui.Text(c, "!").TextColor(red).Tooltip(a.fileErrors[k])

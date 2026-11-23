@@ -194,6 +194,9 @@ func RemoveWorktree(ctx context.Context, root, path, expectedCommon string, dele
 			break
 		}
 	}
+	if index != 0 && folderGone(path) && (index < 0 || trees[index].Prunable) {
+		return "", ErrWorktreeGone
+	}
 	if index <= 0 {
 		return "", errors.New(i18n.T("This is not a removable linked worktree"))
 	}
@@ -240,6 +243,22 @@ func RemoveWorktree(ctx context.Context, root, path, expectedCommon string, dele
 		return "", err
 	}
 	return trees[index].Branch, nil
+}
+
+// ErrWorktreeGone: the worktree's folder is gone, and Git lists it no
+// more or only as prunable, as when another tool removed it. Nothing is
+// left of it but Git's record, which PruneWorktrees drops.
+var ErrWorktreeGone = errors.New("worktree gone")
+
+func folderGone(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// PruneWorktrees drops Git's records of worktrees whose folders are gone.
+func PruneWorktrees(ctx context.Context, root string) error {
+	_, err := runTimed(ctx, time.Minute, root, nil, "worktree", "prune")
+	return err
 }
 
 // UnmergedCommits counts the commits of a local branch that the HEAD of the

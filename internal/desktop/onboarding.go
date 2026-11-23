@@ -168,7 +168,7 @@ func (a *App) readCoreStatus() {
 func (a *App) coreSetup(c *ui.Context) {
 	switch {
 	case a.install.Running:
-		ui.Spinner(c).Size(12, 12)
+		spinner(c, 12)
 		ui.Text(c, T(a.install.Task)).FontSize(textBody).TextColor(muted)
 	case a.core != nil:
 		ui.Box(c).Size(6, 6).Radius(3).Background(green)
@@ -214,7 +214,7 @@ func (a *App) coreSettings(c *ui.Context) {
 			ui.Row(c).Height(20).Gap(8).Children(func() {
 				switch {
 				case a.install.Running:
-					ui.Spinner(c).Size(12, 12)
+					spinner(c, 12)
 					ui.Text(c, T(a.install.Task)).FontSize(textBody).TextColor(muted)
 				case srv.PID != 0:
 					ui.Box(c).Size(6, 6).Radius(3).Background(green)

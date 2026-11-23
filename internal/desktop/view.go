@@ -30,13 +30,15 @@ func (a *App) view(c *ui.Context) {
 		ui.Themed(c.Key("body"), a.gapTheme()).Background(ui.Transparent).Grow(1).MinHeight(0).Padding(0, gutter, gutter, gutter).Children(func() {
 			if a.focusMode {
 				a.pane(c, "center-pane", 0, 0, func() {
-					if a.usage.Open {
-						a.usageView(c)
-					} else if a.tasks.Open {
-						a.tasksView(c)
-					} else {
-						a.center(c)
-					}
+					ui.Column(c.Key("focus")).Fill().Transition(paneEnter).Children(func() {
+						if a.usage.Open {
+							a.usageView(c)
+						} else if a.tasks.Open {
+							a.tasksView(c)
+						} else {
+							a.center(c)
+						}
+					})
 				})
 				return
 			}
@@ -46,17 +48,11 @@ func (a *App) view(c *ui.Context) {
 				a.pane(c, "sidebar-pane", 0, seam, func() { a.sidebar(c) })
 			}, func() {
 				if a.usage.Open {
-					a.pane(c, "usage-pane", seam, 0, func() { a.usageView(c) })
+					a.pane(c, "usage-pane", seam, 0, func() { ui.Column(c.Key("usage-in")).Fill().Transition(paneEnter).Children(func() { a.usageView(c) }) })
 				} else if a.tasks.Open {
-					a.pane(c, "tasks-pane", seam, 0, func() { a.tasksView(c) })
-				} else if a.showRight {
-					ui.SplitPercent(c.Key("inspector-split"), &a.state.CenterPercent, func() {
-						a.pane(c, "center-pane", seam, seam, func() { a.center(c) })
-					}, func() {
-						a.pane(c, "inspector-pane", seam, 0, func() { a.inspector(c) })
-					}).Fill().SplitReset(70)
+					a.pane(c, "tasks-pane", seam, 0, func() { ui.Column(c.Key("tasks-in")).Fill().Transition(paneEnter).Children(func() { a.tasksView(c) }) })
 				} else {
-					a.pane(c, "center-pane", seam, 0, func() { a.center(c) })
+					a.centerAndInspector(c)
 				}
 			}).Fill().SplitReset(252)
 			if left != a.state.SidebarWidth || right != a.state.CenterPercent {
@@ -66,6 +62,40 @@ func (a *App) view(c *ui.Context) {
 	})
 	a.dialogs(c)
 	a.lightboxView(c)
+}
+
+// panelSlide is how the inspector comes and goes.
+var panelSlide = ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}
+
+// centerAndInspector: the center, and the inspector beside it when shown.
+// The inspector slides in and out over the center, which keeps one width
+// while it does: a terminal resized every frame would have its program
+// draw itself again each time. The split comes back once it is open.
+func (a *App) centerAndInspector(c *ui.Context) {
+	host := ui.Box(c.Key("center-host")).Fill()
+	t := min(1, max(0, host.AnimateTo("inspector", openness(a.showRight), panelSlide)))
+	host.Children(func() {
+		switch {
+		case a.showRight && t >= .999:
+			ui.SplitPercent(c.Key("inspector-split"), &a.state.CenterPercent, func() {
+				a.pane(c, "center-pane", seam, seam, func() { a.center(c) })
+			}, func() {
+				a.pane(c, "inspector-pane", seam, 0, func() { a.inspector(c) })
+			}).Fill().SplitReset(70)
+		case !a.showRight && t <= .001:
+			a.pane(c, "center-pane", seam, 0, func() { a.center(c) })
+		default:
+			a.pane(c, "center-pane", seam, 0, func() { a.center(c) })
+			// As wide as the split will give it, held by its left edge, so
+			// that it moves in whole rather than unfolding.
+			w := host.Bounds().W * (100 - a.state.CenterPercent) / 100
+			ui.Box(c.Key("inspector-slide")).Absolute().Top(0).Bottom(0).Right(0).Width(w * t).ClipX().IgnoreInput(!a.showRight).Children(func() {
+				ui.Themed(c.Key("inspector-pane"), a.theme).Absolute().Top(0).Bottom(0).Left(0).Width(w).Background(bg).Padding(0, 0, 0, 2*seam+1).Children(func() {
+					a.inspector(c)
+				})
+			})
+		}
+	})
 }
 
 // titleBarHeight is the title bar's, which the window's own buttons fill:

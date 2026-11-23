@@ -287,7 +287,7 @@ func (a *App) chatOutState(c *ui.Context, id string, v *chatView, o *chatOutgoin
 		note(T("Waiting to send"), faint)
 		remove(T("Cancel message"))
 	case outSending, outEntered:
-		ui.Spinner(c).Size(11, 11)
+		spinner(c, 11)
 		note(T("Sending…"), faint)
 	case outRecorded:
 		if v.working {

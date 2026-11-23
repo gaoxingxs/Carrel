@@ -13,6 +13,7 @@ import (
 	"carrel/internal/agentproc"
 	"carrel/internal/agents"
 	"carrel/internal/remote"
+	"github.com/egoist/mygo/plugins/terminal"
 )
 
 // chatOutgoing is a message sent from the composer. It shows above the
@@ -399,23 +400,15 @@ func (a *App) followCommand(id string, l *liveSession, sameProcess func() bool) 
 	if term == nil {
 		return
 	}
-	wait := func(d time.Duration) bool {
-		select {
-		case <-a.ctx.Done():
-			return false
-		case <-time.After(d):
-			return true
-		}
-	}
 	for start := time.Now(); ; {
-		if time.Since(start) > 3*time.Second || !wait(150*time.Millisecond) {
+		if time.Since(start) > 3*time.Second || !a.wait(150*time.Millisecond) {
 			return
 		}
 		screen := term.Text()
-		if remote.ParseQuestion(screen) != nil {
+		if q := remote.ParseQuestion(screen); q != nil && !q.Blind {
 			return // the chat shows it as a question
 		}
-		if cliScreen(screen) {
+		if unshownScreen(screen) {
 			break
 		}
 	}
@@ -427,9 +420,33 @@ func (a *App) followCommand(id string, l *liveSession, sameProcess func() bool) 
 		v.terminal, v.pickerTerminal = true, true
 		return true
 	})
-	if !ran || !opened {
-		return
+	if ran && opened {
+		a.followScreen(id, term, sameProcess)
 	}
+}
+
+// unshownScreen: the CLI shows a screen of its own the chat cannot answer.
+func unshownScreen(screen string) bool {
+	if q := remote.ParseQuestion(screen); q != nil {
+		return q.Blind
+	}
+	return cliScreen(screen)
+}
+
+func (a *App) wait(d time.Duration) bool {
+	select {
+	case <-a.ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// followScreen keeps the terminal a screen brought forward in front until
+// the CLI leaves it, then brings the chat back, unless the person changed
+// the view meanwhile.
+func (a *App) followScreen(id string, term *terminal.Terminal, sameProcess func() bool) {
+	wait := a.wait
 	for gone := 0; gone < 2; {
 		if !wait(300 * time.Millisecond) {
 			return
@@ -441,7 +458,7 @@ func (a *App) followCommand(id string, l *liveSession, sameProcess func() bool) 
 		if !ran || !still {
 			return
 		}
-		if cliScreen(term.Text()) {
+		if unshownScreen(term.Text()) {
 			gone = 0
 		} else {
 			gone++

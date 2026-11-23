@@ -73,8 +73,11 @@ var (
 
 // Motion shared by the whole window: hovers fade, things that move spring.
 var (
-	fade      = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond}
-	slide     = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12}}
+	fade  = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond}
+	slide = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12}}
+	// paneEnter: a view taking a pane's place fades up rather than
+	// replacing the one before at once.
+	paneEnter = ui.ElementTransition{Duration: 140 * time.Millisecond, Enter: &ui.Motion{}}
 	tabMotion = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond,
 		Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}
 )

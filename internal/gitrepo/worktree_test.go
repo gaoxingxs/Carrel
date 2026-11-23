@@ -244,3 +244,44 @@ func TestWorktreeCreationDoesNotRunCheckoutHook(t *testing.T) {
 		t.Fatalf("hook ran: %v", err)
 	}
 }
+
+// A worktree another tool removed, or whose folder was deleted, leaves
+// only Git's record: removing it prunes that, and never a folder Git does
+// not list.
+func TestWorktreeAlreadyGone(t *testing.T) {
+	root, run := worktreeRepo(t)
+	ctx := context.Background()
+	_, common, err := GitDirs(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(filepath.Dir(root), "gone")
+	if _, err := AddWorktree(ctx, root, path, "tool/gone", "HEAD", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RemoveWorktree(ctx, root, path, common, nil); !errors.Is(err, ErrWorktreeGone) {
+		t.Fatalf("prunable: %v", err)
+	}
+	if err := PruneWorktrees(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if trees, _ := Worktrees(ctx, root); len(trees) != 1 {
+		t.Fatalf("not pruned: %+v", trees)
+	}
+	if _, err := RemoveWorktree(ctx, root, path, common, nil); !errors.Is(err, ErrWorktreeGone) {
+		t.Fatalf("unlisted: %v", err)
+	}
+	stray := filepath.Join(filepath.Dir(root), "stray")
+	if err := os.Mkdir(stray, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RemoveWorktree(ctx, root, stray, common, nil); err == nil || errors.Is(err, ErrWorktreeGone) {
+		t.Fatalf("stray folder: %v", err)
+	}
+	if run("branch", "--list", "tool/gone") == "" {
+		t.Fatal("branch removed")
+	}
+}

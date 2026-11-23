@@ -141,12 +141,11 @@ func (a *App) terminalPaneWith(c *ui.Context, id string, l *liveSession, focus, 
 		// Chat and the terminal show the same CLI; a switch floating over
 		// them changes which, and the one coming in fades up.
 		v := a.chatFor(id)
-		enter := ui.ElementTransition{Duration: 140 * time.Millisecond, Enter: &ui.Motion{}}
 		ui.Box(c.Key("pane-body")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 			if v != nil && !v.terminal {
-				ui.Column(c.Key("chat-view")).Absolute().Fill().Transition(enter).Children(func() { a.conversationPane(c, id, l, v, focus) })
+				ui.Column(c.Key("chat-view")).Absolute().Fill().Transition(paneEnter).Children(func() { a.conversationPane(c, id, l, v, focus) })
 			} else {
-				ui.Column(c.Key("terminal-view")).Absolute().Fill().Transition(enter).Children(func() {
+				ui.Column(c.Key("terminal-view")).Absolute().Fill().Transition(paneEnter).Children(func() {
 					tv := terminal.View(c.Key("term-"+id), l.Term).Grow(1).FillWidth().MinHeight(0)
 					if focus {
 						tv.AutoFocus()

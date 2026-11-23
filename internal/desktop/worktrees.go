@@ -329,9 +329,15 @@ func (a *App) worktreeFailed(message string) {
 	}
 }
 
+// removableWorktree: a linked worktree of the project's repository that is
+// there, Carrel's own or another tool's, as WorkBuddy's.
+func removableWorktree(w *workspace.Worktree) bool {
+	return w != nil && !w.Missing && (w.Managed || w.Common != "")
+}
+
 func (a *App) askRemoveWorktree(project, path string) {
 	w := a.state.Worktree(project, path)
-	if w == nil || !w.Managed || a.worktreeLaunchBlocked() {
+	if !removableWorktree(w) || a.worktreeLaunchBlocked() {
 		return
 	}
 	if a.worktreeInUse(path) {
@@ -340,6 +346,11 @@ func (a *App) askRemoveWorktree(project, path string) {
 	}
 	copy := *w
 	remove := func() { a.removeWorktree(copy, nil) }
+	// Another tool's branch is that tool's: only the folder goes.
+	if !w.Managed && w.Branch != "" {
+		a.ask(Tf("Remove this worktree folder? Branch %s stays, as does its conversation history.", w.Branch), remove)
+		return
+	}
 	if w.Branch == "" {
 		a.ask(T("Remove this worktree folder? Its conversation history stays."), remove)
 		return
@@ -375,15 +386,25 @@ func (a *App) removeWorktree(w workspace.Worktree, deleteIgnored []string) {
 	a.worktrees.Busy, a.worktrees.Loading, a.worktrees.Error = true, false, ""
 	a.worktrees.Request++
 	go func() {
-		// Only paths allocated by Carrel may be removed here. A replaced
+		// A path Carrel allocated must still be where it was: a replaced
 		// parent junction or symlink must not turn this into another path.
+		// Any other must be a linked worktree Git lists for the repository,
+		// which RemoveWorktree checks for both, and its branch stays.
 		var branch, note string
 		var branchErr error
-		err := checkManagedWorktree(w)
+		var err error
+		if w.Managed {
+			err = checkManagedWorktree(w)
+		}
 		if err == nil {
 			branch, err = gitrepo.RemoveWorktree(a.ctx, w.Source, w.Path, w.Common, deleteIgnored)
 		}
-		if err == nil && branch != "" {
+		// Already gone: drop Git's record of it, and the row.
+		if errors.Is(err, gitrepo.ErrWorktreeGone) {
+			branch, err = w.Branch, gitrepo.PruneWorktrees(a.ctx, w.Source)
+			note = T("The worktree folder was already gone")
+		}
+		if err == nil && branch != "" && w.Managed {
 			note, branchErr = gitrepo.DeleteBranch(a.ctx, w.Source, branch)
 		}
 		a.post(func() {
@@ -448,7 +469,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 			dialogTitle(c, T("Worktrees"))
 			ui.Box(c).Grow(1)
 			if f.Loading {
-				ui.Spinner(c).Size(14, 14).Margin(0, 7, 4, 0)
+				spinner(c, 14).Margin(0, 7, 4, 0)
 			} else {
 				iconButton(c, "refresh-worktrees", "refresh", T("Refresh")).Disabled(f.Busy).Margin(0, 0, 4, 0).OnClick(a.readWorktrees)
 			}
@@ -586,7 +607,7 @@ func (a *App) worktreeList(c *ui.Context) {
 				if current {
 					icon(c, "check").Size(15, 15).TextColor(accentInk).Shrink(0)
 				}
-				if record := a.state.Worktree(f.ProjectID, w.Path); record != nil && record.Managed {
+				if record := a.state.Worktree(f.ProjectID, w.Path); removableWorktree(record) {
 					iconButton(c, "remove", "trash", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
 				}
 			}).OnClick(func() { a.chooseWorktree(f.ProjectID, w.Path); f.Open = false })
@@ -631,8 +652,31 @@ func homeShort(path string) string {
 	return path
 }
 
+// rediscoverWorktrees reads again which worktrees Git lists, for only the
+// project, or else for each that has any: one another tool removed leaves
+// the sidebar, and one it added joins it.
+func (a *App) rediscoverWorktrees(only string) {
+	if only != "" {
+		if time.Since(a.worktreesChecked) < 15*time.Second {
+			return
+		}
+		a.worktreesChecked = time.Now()
+	}
+	for _, p := range a.state.Projects {
+		if only != "" && p.ID != only {
+			continue
+		}
+		if only == "" && !slices.ContainsFunc(a.state.Worktrees, func(w workspace.Worktree) bool { return w.ProjectID == p.ID && !w.Missing }) {
+			continue
+		}
+		delete(a.worktreeDiscovery, p.ID)
+		a.discoverWorktrees(p)
+	}
+}
+
 // Worktrees are discovered once per project root, not per redraw or
-// file-watch event. This also recovers checkouts created before a crash.
+// file-watch event, and again on a refresh or when the window comes back
+// to the front. This also recovers checkouts created before a crash.
 func (a *App) discoverWorktrees(p workspace.Project) {
 	if a.worktreeDiscovery == nil {
 		a.worktreeDiscovery = map[string]string{}

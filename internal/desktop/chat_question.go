@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"carrel/internal/remote"
 )
@@ -72,13 +73,18 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 	}
 	v.questionReading = true
 	interval := 1200 * time.Millisecond
-	if v.question != nil || l.Status.waits() || time.Now().Before(v.questionUntil) {
+	if v.question != nil || v.unshown > 0 || l.Status.waits() || time.Now().Before(v.questionUntil) {
 		interval = 500 * time.Millisecond
 	}
 	v.questionAfter = time.Now().Add(interval)
 	term, gen, detected, input := l.Term, l.gen, l.Detected, l.lastInput
 	go func() {
-		q := remote.ParseQuestion(term.Text())
+		text := term.Text()
+		q := remote.ParseQuestion(text)
+		unshown := q == nil && cliScreen(text) || q != nil && q.Blind
+		if unshown {
+			q = nil
+		}
 		a.post(func() {
 			v.questionReading = false
 			if a.chats[id] != v || a.live[id] != l || l.gen != gen || l.Detected != detected || !v.active || v.terminal || v.sending {
@@ -98,6 +104,7 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 				if q != nil {
 					v.inputErr = ""
 				}
+				a.showUnshown(id, v, l, unshown)
 			}
 			time.AfterFunc(time.Until(v.questionAfter), func() {
 				a.post(func() {
@@ -108,6 +115,24 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 			})
 		})
 	}()
+}
+
+// showUnshown brings the terminal in front when the CLI waits on a screen
+// the chat cannot answer, seen on two reads in a row, and the chat back
+// once the CLI leaves it. Once the person returns to the chat while the
+// screen stays, it stays with them.
+func (a *App) showUnshown(id string, v *chatView, l *liveSession, unshown bool) {
+	if !unshown {
+		v.unshown, v.unshownBack = 0, false
+		return
+	}
+	if v.unshown++; v.unshown < 2 || v.unshownBack || l.Term == nil {
+		return
+	}
+	v.unshownBack = true
+	v.terminal, v.pickerTerminal = true, true
+	gen, detected, term := l.gen, l.Detected, l.Term
+	go a.followScreen(id, term, func() bool { return a.live[id] == l && l.gen == gen && l.Detected == detected })
 }
 
 type chatQuestionAnswer struct {
@@ -160,11 +185,15 @@ func questionEcho(s string) string {
 // deadline so a timed-out operation cannot type later.
 func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer) bool {
 	shown := v.question
-	if shown == nil || !v.active || v.terminal || !a.chatProcessAvailable(id, v) || v.sending || v.questionSent == shown.FP {
+	if shown == nil || shown.Blind || !v.active || v.terminal || !a.chatProcessAvailable(id, v) || v.sending || v.questionSent == shown.FP {
 		return false
 	}
 	if !validQuestionText(answer.Text) {
 		v.questionErr = T("The answer is too long or contains terminal control characters")
+		return false
+	}
+	if shown.Editor == "codebuddy" && strings.ContainsAny(answer.Text, "\n\t") {
+		v.questionErr = T("Use a single line for this answer")
 		return false
 	}
 	for _, f := range answer.Fields {
@@ -275,6 +304,14 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 				return nil
 			}
 			if current.Input != "" {
+				if current.Editor == "codebuddy" {
+					// Its field is one line, its cursor at the end.
+					keys := strings.Repeat("\x7f", utf8.RuneCountInString(current.Input)+1)
+					if err := exchange([]byte(keys), func(q *remote.Question) bool { return q.InputActive && q.Input == "" }); err != nil {
+						return err
+					}
+					return exchange([]byte("\x1b[200~"+want+"\x1b[201~"), func(q *remote.Question) bool { return q.InputActive && questionEcho(q.Input) == questionEcho(want) })
+				}
 				if current.Editor != "codex" && current.Editor != "pi" {
 					return errors.New(T("The CLI editor already contains different text. Clear it before replacing the answer."))
 				}
@@ -397,7 +434,9 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 					finished = true
 					return nil
 				}
-				if current.InputActive && (current.Input != answer.Text || current.Selected != answer.Choice || !custom && !answer.Notes) {
+				// CodeBuddy's field holds the input only while the cursor is
+				// on it; arrows leave it, and Escape would cancel the question.
+				if current.InputActive && current.Editor != "codebuddy" && (current.Input != answer.Text || current.Selected != answer.Choice || !custom && !answer.Notes) {
 					// Leave the editor before moving the option cursor. Reentry
 					// and paste independently check any retained editor content.
 					if current.Notes {

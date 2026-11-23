@@ -71,15 +71,17 @@ func (a *App) inspector(c *ui.Context) {
 		if a.panel != panelFiles && len(a.gitRoots) > 1 {
 			a.repoSelect(c, *p)
 		}
-		ui.Column(c.Key("panel")).Grow(1).MinHeight(0).Children(func() {
-			switch a.panel {
-			case panelChanges:
-				a.changesView(c)
-			case panelGraph:
-				a.graphView(c)
-			default:
-				a.filesView(c)
-			}
+		ui.Box(c.Key("panel")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			ui.Column(c.Key("panel-" + a.panel)).Absolute().Fill().Transition(paneEnter).Children(func() {
+				switch a.panel {
+				case panelChanges:
+					a.changesView(c)
+				case panelGraph:
+					a.graphView(c)
+				default:
+					a.filesView(c)
+				}
+			})
 		})
 		a.branchLine(c)
 	})

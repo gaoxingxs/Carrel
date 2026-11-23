@@ -194,7 +194,7 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 			a.checkoutCollapsed[g.Key] = !a.checkoutCollapsed[g.Key]
 		})
 		w := a.state.Worktree(g.Key.project, g.Key.cwd)
-		removable := w != nil && w.Managed
+		removable := removableWorktree(w)
 		unusable := a.worktrees.Busy
 		remove := func() { a.askRemoveWorktree(g.Key.project, g.Key.cwd) }
 		// The checkout is chosen first, so the terminal starts in it; were

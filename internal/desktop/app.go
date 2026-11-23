@@ -222,9 +222,12 @@ type App struct {
 	watchReady  bool
 	gitCancel   context.CancelFunc
 	lastRefresh time.Time
-	git         gitrepo.Status
-	gitTop      string
-	graph       []gitrepo.GraphRow
+	// worktreesChecked: when a refresh last read the project's worktrees;
+	// file changes refresh often, and Git's list seldom changes.
+	worktreesChecked time.Time
+	git              gitrepo.Status
+	gitTop           string
+	graph            []gitrepo.GraphRow
 	// gitRoots are the repositories the Git panels can show; gitChoice the
 	// one chosen, as the list names it.
 	gitRoots   []string
@@ -509,6 +512,7 @@ func Run(data, legacy, project, smoke string) error {
 				a.findOpeners()
 				a.refresh()
 				a.refreshCatalog()
+				a.rediscoverWorktrees("")
 			}
 		})
 		if a.state.Project(a.state.ActiveProject) == nil && len(a.state.Projects) > 0 {
@@ -741,6 +745,7 @@ func (a *App) refresh() {
 		return
 	}
 	a.lastRefresh = time.Now()
+	a.rediscoverWorktrees(a.state.ActiveProject)
 	a.checkDocuments()
 	a.request++
 	a.loading = true

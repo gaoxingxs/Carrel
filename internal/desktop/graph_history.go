@@ -110,7 +110,7 @@ func (a *App) syncButton(c *ui.Context, id, glyph, label string, count int, usab
 	}
 	e.Transition(fade).Children(func() {
 		if running {
-			ui.Spinner(c).Size(13, 13)
+			spinner(c, 13)
 		} else {
 			icon(c, glyph).Size(15, 15)
 		}

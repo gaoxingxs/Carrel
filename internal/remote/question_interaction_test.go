@@ -108,3 +108,41 @@ func BenchmarkQuestionParse(b *testing.B) {
 		}
 	}
 }
+
+// CodeBuddy Code's AskUserQuestion: a tab bar, the question, numbered
+// options with the last one its own answer, then its step and exit rows.
+const codeBuddyQuestion = "────────────────────────\n←  Approach  ✓ Submit  →\n\nWhich approach?\n\n❯ 1. Native\n     Same terminal process.\n  2. Web\n  3. Type something\n  Submit\n\n  Chat about this\n\nEnter to select · ↑/↓ to navigate · Esc to cancel"
+
+func TestQuestionCodeBuddy(t *testing.T) {
+	q := ParseQuestion(codeBuddyQuestion)
+	if q == nil || q.Blind || q.Multi || q.Editor != "codebuddy" || len(q.Options) != 3 || q.Selected != 0 || !q.Custom[2] || q.InputActive || q.Context != "Which approach?" || !strings.Contains(q.Options[0].Label, "Same terminal") {
+		t.Fatalf("%+v", q)
+	}
+	if k := string(q.Keys("2")); k != "\x1b[B\r" {
+		t.Fatalf("keys %q", k)
+	}
+	at := strings.Replace(strings.Replace(codeBuddyQuestion, "❯ 1.", "  1.", 1), "  Chat about this", "❯ Chat about this", 1)
+	if q2 := ParseQuestion(at); q2 == nil || q2.Selected != 4 || q2.FP != q.FP || string(q2.Move(0)) != strings.Repeat("\x1b[A", 4) {
+		t.Fatalf("cursor on a row %+v", q2)
+	}
+	typing := strings.Replace(strings.Replace(codeBuddyQuestion, "❯ 1.", "  1.", 1), "  3. Type something", "❯ 3. 中文回答", 1)
+	in := ParseQuestion(typing)
+	if in == nil || !in.InputActive || in.Input != "中文回答" || in.Selected != 2 || in.FP != q.FP {
+		t.Fatalf("input %+v", in)
+	}
+	empty := ParseQuestion(strings.Replace(typing, "中文回答", "Type something", 1))
+	if empty == nil || !empty.InputActive || empty.Input != "" {
+		t.Fatalf("empty input %+v", empty)
+	}
+	if kept := ParseQuestion(strings.Replace(codeBuddyQuestion, "3. Type something", "3. 中文回答", 1)); kept == nil || kept.InputActive || kept.CustomValue != "中文回答" || kept.FP != q.FP {
+		t.Fatalf("kept %+v", kept)
+	}
+	multi := "←  Tests  ✓ Submit  →\n\nWhich tests?\n\n☒ 1. Unit\n☐ 2. E2E\n☐ 3. Type something\n  Next\n\nEnter to select · ↑/↓ to navigate · Esc to cancel"
+	if m := ParseQuestion(multi); m == nil || !m.Blind || !m.Multi || !m.Checked[0] {
+		t.Fatalf("multi %+v", m)
+	}
+	review := "←  Approach  ✓ Submit  →\n\nReview your answers\n●  Which approach?\n  → Native\nReady to submit your answers?\n❯ 1. Submit answers\n  2. Cancel\nEnter to select · Tab/Arrow keys to navigate"
+	if r := ParseQuestion(review); r == nil || len(r.Options) != 2 || r.Selected != 0 || r.Editor == "codebuddy" {
+		t.Fatalf("review %+v", r)
+	}
+}

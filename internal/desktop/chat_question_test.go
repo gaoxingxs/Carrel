@@ -223,3 +223,53 @@ func TestChatQuestionHiddenAndExited(t *testing.T) {
 		t.Fatal("hidden view probes terminal")
 	}
 }
+
+const codeBuddyChoice = "────────────────────────\r\n←  Approach  ✓ Submit  →\r\n\r\nWhich approach?\r\n\r\n❯ 1. Native\r\n  2. Web\r\n  3. Type something\r\n  Submit\r\n\r\n  Chat about this\r\n\r\nEnter to select · ↑/↓ to navigate · Esc to cancel"
+
+func TestChatQuestionCodeBuddy(t *testing.T) {
+	a, id, conn := chatFixture(t, 1)
+	tt := ui.NewTester(a.view, 1200, 900)
+	v := waitChat(t, a, id, tt, 1)
+	a.live[id].Term.Feed([]byte("\x1b[2J\x1b[H" + codeBuddyChoice))
+	waitUI(t, tt, func() bool { return v.question != nil })
+	if v.terminal || v.question.Editor != "codebuddy" {
+		t.Fatalf("question %+v terminal=%v", v.question, v.terminal)
+	}
+	v.questionDraft().Choice = 1
+	click(t, tt, T("Submit answer"))
+	waitUI(t, tt, func() bool { conn.mu.Lock(); defer conn.mu.Unlock(); return conn.typed.Len() > 0 })
+	conn.mu.Lock()
+	got := conn.typed.String()
+	conn.mu.Unlock()
+	if got != "\x1b[B\r" {
+		t.Fatalf("answer=%q", got)
+	}
+}
+
+// A screen the chat cannot answer brings the terminal forward, and the chat
+// back once the CLI leaves it; after the person returns to the chat it stays.
+func TestChatUnshownScreenFollowsTerminal(t *testing.T) {
+	a, id, _ := chatFixture(t, 1)
+	tt := ui.NewTester(a.view, 1200, 900)
+	v := waitChat(t, a, id, tt, 1)
+	term := a.live[id].Term
+	blind := "Which tests?\r\n\r\n☒ 1. Unit\r\n☐ 2. E2E\r\n☐ 3. Type something\r\n  Next\r\n\r\nEnter to select · ↑/↓ to navigate · Esc to cancel"
+	term.Feed([]byte("\x1b[2J\x1b[H" + blind))
+	waitUI(t, tt, func() bool { return v.terminal })
+	if v.question != nil {
+		t.Fatalf("blind question shown %+v", v.question)
+	}
+	term.Feed([]byte("\x1b[2J\x1b[HWorking on it"))
+	waitUI(t, tt, func() bool { return !v.terminal })
+	term.Feed([]byte("\x1b[2J\x1b[H" + blind))
+	waitUI(t, tt, func() bool { return v.terminal })
+	v.terminal, v.pickerTerminal = false, false
+	deadline := time.Now().Add(2500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if v.terminal {
+			t.Fatal("took the person away from the chat again")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

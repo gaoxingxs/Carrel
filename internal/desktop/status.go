@@ -453,3 +453,23 @@ func stepped(p *ui.Painter, ms, steps int64) float32 {
 	p.After(time.Duration(step-now%step) * time.Millisecond)
 	return float32(now/step*step) / float32(ms)
 }
+
+// spinner is the app's busy mark, size wide: an arc turning round a faint
+// ring, as the mark of an agent at work, in muted ink. A spoked wheel's
+// hairline spokes break up at the sizes the app shows it.
+func spinner(c *ui.Context, size float32) ui.Element {
+	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		at := stepped(p, 900, 36)
+		w := max(1.5, size*.13)
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
+		ring := min(r.W, r.H)/2 - w/2 - .25
+		p.StrokePath((&ui.Path{}).Circle(cx, cy, ring), w, muted.Alpha(.22))
+		const sweep, n = 1.8, 14 // radians, and points along the arc
+		points := make([][2]float32, n+1)
+		for i := range points {
+			a := float64(at)*2*math.Pi + sweep*float64(i)/n - math.Pi/2
+			points[i] = [2]float32{cx + ring*float32(math.Cos(a)), cy + ring*float32(math.Sin(a))}
+		}
+		p.StrokePolyline(points, w, muted)
+	})
+}

@@ -234,6 +234,8 @@ var zh = map[string]string{
 	"Remove worktree %s": "移除工作树 %s",
 	"Extra folders outside this repository stay shared.":                                "仓库之外的附加目录仍然共享。",
 	"Stop this worktree's terminals and save its edits first":                           "请先停止此工作树的终端并保存修改",
+	"Remove this worktree folder? Branch %s stays, as does its conversation history.":   "移除此工作树目录？分支 %s 和会话历史都会保留。",
+	"The worktree folder was already gone":                                              "工作树目录已不存在，已从列表移除",
 	"Remove this worktree folder? Its conversation history stays.":                      "移除此工作树目录？会话历史会保留。",
 	"Remove this worktree folder and delete branch %s? Its conversation history stays.": "移除此工作树目录并删除分支 %s？会话历史会保留。",
 	"Choose the repository root as the project's main folder":                           "请将仓库根目录设为项目的主目录",

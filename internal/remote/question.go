@@ -27,6 +27,20 @@ type Question struct {
 	Fields                []QuestionField
 	Field                 int
 	Clear                 string // Only set when the CLI explicitly advertises the binding.
+	// Blind: a question only the terminal can answer, as CodeBuddy's
+	// checkboxes, which mark the cursor by color alone. It still needs
+	// the person.
+	Blind bool
+}
+
+// questionAction is a row CodeBuddy Code draws after a question's options:
+// its step button and its ways out of the questionnaire.
+func questionAction(s string) bool {
+	switch s {
+	case "Next", "Submit", "Chat about this", "Skip interview and plan immediately":
+		return true
+	}
+	return false
 }
 
 type QuestionField struct{ Label, Value string }
@@ -52,7 +66,7 @@ func questionPointer(s string) (string, bool) {
 }
 
 func questionCheck(s string) (string, bool, bool) {
-	for _, p := range []string{"[ ]", "[x]", "[X]", "[✓]", "☐", "☑", "□", "■", "◯", "○", "◉"} {
+	for _, p := range []string{"[ ]", "[x]", "[X]", "[✓]", "[×]", "☐", "☑", "☒", "□", "■", "◯", "○", "◉"} {
 		if strings.HasPrefix(s, p) {
 			return strings.TrimSpace(strings.TrimPrefix(s, p)), true, p != "[ ]" && p != "☐" && p != "□" && p != "◯" && p != "○"
 		}
@@ -152,7 +166,7 @@ func ParseQuestion(text string) *Question {
 		}
 	}
 	var context []string
-	checks, radios, editor := 0, 0, false
+	checks, radios, editor, actions := 0, 0, false, 0
 	for i := begin; i < hintStart; i++ {
 		line := lines[i]
 		if line == "" || questionFrame(line) {
@@ -209,8 +223,19 @@ func ParseQuestion(text string) *Question {
 				label, hasCheck, checked = questionCheck(label)
 			}
 		}
+		if len(q.Options) > 0 && !hasCheck && num == "" && questionAction(s) {
+			// The rows go on below the options, so the cursor counts on.
+			if pointer {
+				if q.Selected >= 0 {
+					return nil
+				}
+				q.Selected = len(q.Options) + actions
+			}
+			actions++
+			continue
+		}
 		if num != "" || hasCheck {
-			if num != "" && num != strconv.Itoa(len(q.Options)+1) || len(q.Options) >= 32 {
+			if actions > 0 || num != "" && num != strconv.Itoa(len(q.Options)+1) || len(q.Options) >= 32 {
 				return nil
 			}
 			if pointer {
@@ -263,13 +288,34 @@ func ParseQuestion(text string) *Question {
 	if strings.Contains(hints, "go back") {
 		q.Editor = "pi"
 	}
+	// CodeBuddy Code: the last option is always its own answer, a field
+	// that has the input while the cursor is on it and shows what was
+	// typed when it is not. Its checkboxes do not show the cursor, and
+	// Enter toggles them: the terminal answers those.
+	if actions > 0 && len(q.Options) > 0 {
+		q.Editor = "codebuddy"
+		last := len(q.Options) - 1
+		typed := strings.TrimSpace(strings.SplitN(q.Options[last].Label, "\n", 2)[0])
+		if typed == "Type something" {
+			typed = ""
+		}
+		q.Options[last].Label, q.Custom[last] = "Type something", true
+		if q.Selected == last {
+			q.InputActive, q.Input = true, typed
+		} else {
+			q.CustomValue = typed
+		}
+		if checks > 0 && checks == len(q.Options) {
+			q.Multi, q.Blind = true, true
+		}
+	}
 	if q.Context == "" || len(q.Context) > 8192 {
 		return nil
 	}
 	if q.Multi && (checks != len(q.Options) || checks == 0) || !q.Multi && checks > 0 && radios != checks {
 		return nil
 	}
-	if len(q.Options) > 0 && q.Selected < 0 {
+	if len(q.Options) > 0 && q.Selected < 0 && !q.Blind {
 		return nil
 	}
 	if len(q.Fields) > 0 && (q.Field < 0 || len(q.Options) > 0) {

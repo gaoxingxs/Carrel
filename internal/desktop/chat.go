@@ -89,7 +89,12 @@ type chatView struct {
 	// that a command opened (followCommand), and the chat comes back once
 	// the CLI leaves it.
 	pickerTerminal bool
-	thumbs         map[string]*chatThumb
+	// unshown counts reads in a row that found a screen of the CLI's the
+	// chat cannot answer; unshownBack: the person came back to the chat
+	// while it stayed, so it does not take them away again.
+	unshown     int
+	unshownBack bool
+	thumbs      map[string]*chatThumb
 	// working: the agent is at work, since workingSince, which the
 	// transcript's last line says.
 	working      bool

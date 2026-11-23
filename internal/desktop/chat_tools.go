@@ -258,7 +258,7 @@ func (a *App) chatRun(c *ui.Context, v *chatView, row int, span chatSpan) {
 		}
 		head.Transition(fade).Children(func() {
 			if live {
-				ui.Spinner(c).Size(13, 13)
+				spinner(c, 13)
 			} else {
 				icon(c, toolKindOf(refs[len(refs)-1].Tool).icon()).Size(14, 14).TextColor(faint)
 			}
@@ -315,7 +315,7 @@ func (a *App) chatToolLine(c *ui.Context, v *chatView, r agents.ChatRef, live bo
 			ui.ButtonBase(c.Key("tool-toggle")).Label(toolLabel(r)).Grow(1).MinWidth(0).MinHeight(28).Padding(4, 8).Gap(8).Children(func() {
 				switch {
 				case live && !hasResult:
-					ui.Spinner(c).Size(13, 13)
+					spinner(c, 13)
 				case failed:
 					icon(c, "alert").Size(14, 14).TextColor(red)
 				default:
@@ -462,7 +462,7 @@ func (a *App) chatWorking(c *ui.Context, v *chatView) {
 			if last := v.rows[len(v.rows)-1]; chatCall(v.refs[last.last]) && !v.answered(v.refs[last.last]) {
 				ui.Box(c).Size(13, 13)
 			} else {
-				ui.Spinner(c).Size(13, 13)
+				spinner(c, 13)
 			}
 			label := T("Working")
 			if !v.workingSince.IsZero() {

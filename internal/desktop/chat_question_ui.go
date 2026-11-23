@@ -77,7 +77,7 @@ func (a *App) chatQuestion(c *ui.Context, id string, v *chatView) {
 				ui.Spacer(c).Grow(1)
 				if q.Cancel {
 					label := T("Cancel")
-					if q.InputActive && len(q.Options) > 0 {
+					if q.InputActive && len(q.Options) > 0 && q.Editor != "codebuddy" {
 						label = T("Back to choices")
 					}
 					button(c, "question-cancel", label).FontSize(textSmall).Disabled(busy).OnClick(func() { a.runChatQuestion(id, v, chatQuestionAnswer{Navigate: "\x1b"}) })
