@@ -129,6 +129,12 @@ func card(e ui.Element, ground ui.Color) ui.Element {
 	return e.Background(ground).Radius(cardRadius).Border(1, edge).Padding(cardInset, 0)
 }
 
+// flat is a pane lying on the ground itself, as Lody's sidebar: no face,
+// no edge, its content as far in as a card's.
+func flat(e ui.Element) ui.Element {
+	return e.Background(ui.Transparent).Padding(cardInset, 0)
+}
+
 // The corners of the cards, and how far their content keeps from the edge
 // to stay inside them.
 const cardRadius, cardInset = radiusSurface, 3
@@ -187,7 +193,7 @@ func (a *App) branch() string {
 }
 
 func (a *App) sidebar(c *ui.Context) {
-	card(ui.Column(c.Key("sidebar")).Fill(), bgSide).Children(func() {
+	flat(ui.Column(c.Key("sidebar")).Fill()).Children(func() {
 		ui.Column(c.Key("sidebar-nav")).Shrink(0).Padding(6, 6, 4, 6).Gap(2).Children(func() {
 			a.searchEntry(c)
 			a.tasksButton(c)

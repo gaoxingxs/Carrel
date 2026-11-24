@@ -52,11 +52,13 @@ func menuLook(o ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
 	return o
 }
 
-// Surfaces: the window is a ground on which the panels lie as cards, each
-// edged with a hairline and rounded; one primary marks only what is in front
-// or needs the person. Every color is a step of a scale (colors.go).
+// Surfaces, as Lody lays them: the sidebar lies flat on the window's
+// ground, and the center and the inspector are panels on it, a shade apart
+// and edged with a hairline; dialogs and menus are raised above. One
+// primary marks only what is in front or needs the person. Every color is
+// a step of a scale (colors.go).
 var (
-	bg, bgSide, bgCenter, bgRaised, border, fg, muted, faint ui.Color
+	bg, bgSide, bgCenter, bgRaised, bgElevated, border, fg, muted, faint ui.Color
 	// accent fills (step 9); accentInk is text and icons in the primary
 	// (step 11), which reads on every ground; onAccent is text on a fill.
 	accent, accentHover, accentPressed, accentInk, onAccent ui.Color
@@ -101,15 +103,22 @@ func usePreset(p themePreset, isDark bool) {
 	dark, paletteID = isDark, p.ID
 	gray, primary, danger = sc.gray, sc.primary, sc.red
 	g := gray.step
-	// Light, the cards lie a shade off white on a sage ground; dark, a step
-	// above the darkest.
-	bg, bgSide, bgCenter = g(4), g(2), g(1)
+	// Light, the window and the sidebar are step 3, the panels the canvas
+	// of step 2 and what is raised white; dark, the window and the sidebar
+	// step 2, the panels the deeper canvas of step 1, raised step 2.
+	bg, bgSide, bgCenter, bgElevated, bgRaised = g(3), g(3), g(2), g(1), g(4)
 	if isDark {
-		bg, bgSide, bgCenter = g(1), g(2), g(2)
+		bg, bgSide, bgCenter, bgElevated, bgRaised = g(2), g(2), g(1), g(2), g(4)
 	}
-	bgRaised, border = g(3), g(6)
+	border = g(6)
 	fg, muted, faint = g(12), g(11), g(9)
-	accent, accentHover, accentInk, onAccent = primary.step(9), primary.step(10), primary.step(11), ui.Hex("#ffffff")
+	accent, accentHover, accentInk = primary.step(9), primary.step(10), primary.step(11)
+	// Text on the primary is white, or near black on a light one, as on
+	// Lody's cyan.
+	onAccent = ui.Hex("#ffffff")
+	if 0.2126*float64(accent.R)+0.7152*float64(accent.G)+0.0722*float64(accent.B) > 160 {
+		onAccent = ui.Hex("#0b0c0d")
+	}
 	accentPressed = primary.step(11)
 	if isDark {
 		accentPressed = primary.step(8)
@@ -149,11 +158,12 @@ func makeTheme(font string) *ui.Theme {
 	t.AccentText = onAccent
 	t.InactiveAccent = accent
 	// Text selection must stand out from both the input and panel surfaces.
-	t.Selection = accent.Alpha(.32)
+	t.Selection = accent.Alpha(.28)
 	if dark {
-		t.Selection = accent.Alpha(.5)
+		t.Selection = accent.Alpha(.38)
 	}
-	t.Focus = primary.step(8)
+	// The focus ring is the primary itself, as Lody's.
+	t.Focus = accent
 	t.FocusRingWidth = 2
 	t.Danger = red
 	t.Warning = yellow
@@ -163,7 +173,7 @@ func makeTheme(font string) *ui.Theme {
 	t.ScrollbarWidth = scrollbarWidth
 	t.Scrollbar = fg.Alpha(.18)
 	t.Radius = radiusControl
-	t.FontSize = 13
+	t.FontSize = textLabel
 	t.Font = font
 	t.Spacing = 4
 	return t
@@ -349,10 +359,12 @@ func (a *App) followTheme(c *ui.Context) {
 		want = false
 	}
 	preset := presetFor(a.state.Palette)
-	if want == dark && a.theme != nil && preset.ID == paletteID {
+	size := snapTextSize(a.state.UIFontSize)
+	if want == dark && a.theme != nil && preset.ID == paletteID && size == textBase {
 		return
 	}
 	flipped := want != dark
+	useTextSize(size)
 	usePreset(preset, want)
 	a.theme = makeTheme(fontList(a.state.UIFont, uiFont))
 	if flipped {

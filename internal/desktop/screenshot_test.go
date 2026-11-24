@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -49,7 +50,10 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	a.setStatus(busy, a.live[busy], agentStatus{State: "working"})
 	a.setStatus(asking, a.live[asking], agentStatus{State: "blocked", Kind: "question"})
 	a.state.Theme = os.Getenv("CARREL_SCREENSHOT_THEME")
-	t.Cleanup(func() { usePalette(true) })
+	if size, err := strconv.ParseFloat(os.Getenv("CARREL_SCREENSHOT_TEXT_SIZE"), 32); err == nil {
+		a.state.UIFontSize = float32(size)
+	}
+	t.Cleanup(func() { usePalette(true); useTextSize(defaultTextSize) })
 	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder"}, {ID: "vscode", Name: "VS Code", Icon: "vscode"}, {ID: "terminal", Name: "Windows Terminal", Icon: "terminal"}, {ID: "winc", Name: "Winc", Argv: []string{"winc.exe"}}, {ID: "tool", Name: "Zed", Tool: true}}
 	for _, name := range []string{"README.md", "go.mod", "main.go"} {
 		if err := os.WriteFile(filepath.Join(p.Root, name), []byte("package main\n\nfunc main() {\n\tprintln(\"Carrel\")\n}\n"), 0600); err != nil {
@@ -75,8 +79,11 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 		a.openFile(p.Root, name)
 		waitUI(t, tt, func() bool { return a.frontDocument() != nil })
 	}
-	if os.Getenv("CARREL_SCREENSHOT_SETTINGS") != "" {
+	if section := os.Getenv("CARREL_SCREENSHOT_SETTINGS"); section != "" {
 		a.openSettings()
+		if section == "appearance" {
+			a.settingsSection = settingsAppearance
+		}
 	}
 	if q, ok := os.LookupEnv("CARREL_SCREENSHOT_PALETTE"); ok {
 		a.openPalette()

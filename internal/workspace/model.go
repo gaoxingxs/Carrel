@@ -59,6 +59,9 @@ type State struct {
 	SidebarWidth  float32    `json:"sidebarWidth"`
 	CenterPercent float32    `json:"centerPercent"`
 	FontSize      float32    `json:"fontSize"`
+	// UIFontSize is the interface's text size, a baseline of 12 to 16;
+	// the terminal keeps FontSize.
+	UIFontSize float32 `json:"uiFontSize,omitempty"`
 	// Theme is "dark", "light", or "" to follow the system.
 	Theme string `json:"theme,omitempty"`
 	// Palette is the theme preset's ID; "" is Carrel's own.
@@ -145,7 +148,7 @@ func CheckoutKey(projectID, worktree string) string {
 }
 
 func DefaultState() State {
-	return State{Version: 1, SidebarWidth: 252, CenterPercent: 70, FontSize: 14}
+	return State{Version: 1, SidebarWidth: 252, CenterPercent: 70, FontSize: 14, UIFontSize: 14}
 }
 
 func ID() string {

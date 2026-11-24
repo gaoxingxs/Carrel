@@ -48,8 +48,8 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 				}
 			})
 		}
-		if v.md.Theme == nil {
-			v.md.Theme = &markdown.Theme{FontSize: 14, LineHeight: 1.55}
+		if v.md.Theme == nil || v.md.Theme.FontSize != textTitle {
+			v.md.Theme = &markdown.Theme{FontSize: textTitle, LineHeight: 1.55}
 		}
 		v.md.Theme.CodeFont = a.monoFont()
 		// The top leaves room for the floating switch, the right for the rail.
@@ -138,10 +138,10 @@ func (a *App) chatUser(c *ui.Context, v *chatView, r agents.ChatRef, text string
 	ui.Row(c.Key("user-row")).FillWidth().Justify(ui.End).AlignItems(ui.End).Gap(6).Children(func() {
 		a.chatMessageActions(c, r, text, ready, hot, true)
 		face, edge := bubbleFace()
-		bubble := ui.Column(c.Key("user")).MaxWidthPercent(82).MinWidth(0).Padding(10, 14).Gap(8).Radius(radiusSurface+4).
+		bubble := ui.Column(c.Key("user")).MaxWidthPercent(82).MinWidth(0).Padding(10, 16).Gap(8).Radius(radiusDialog+4).
 			Background(face).Border(1, edge)
 		if v.highlight == r.ID {
-			bubble.Border(1, primary.step(8)).Background(fillActive)
+			bubble.Border(1, accent)
 		}
 		bubble.Transition(fade).Children(func() {
 			shown, folded := text, false
@@ -302,7 +302,7 @@ func (a *App) chatDetail(c *ui.Context, v *chatView) {
 			iconButton(c, "close-full-message", "close", T("Close")).OnClick(func() { v.detailOpen = false })
 		})
 		if v.detail != nil {
-			v.detail.Font = ui.Font{Family: a.monoFont(), Size: 13}
+			v.detail.Font = ui.Font{Family: a.monoFont(), Size: textLabel}
 			v.detail.Theme = a.codeTheme()
 			editor.View(c, v.detail).Grow(1).FillWidth().MinHeight(0)
 		}

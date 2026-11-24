@@ -51,13 +51,15 @@ func shellChoices() []shellChoice {
 }
 
 type settingsForm struct {
-	theme   int
-	font    float64
-	spacing float64 // letter spacing, in percent
-	shells  []shellChoice
-	shell   string
-	notify  bool
-	backend int // 0 herdr-core, 1 this app
+	theme int
+	// textSize is the interface text size, as its tier in uiTextSizes.
+	textSize int
+	font     float64
+	spacing  float64 // letter spacing, in percent
+	shells   []shellChoice
+	shell    string
+	notify   bool
+	backend  int // 0 herdr-core, 1 this app
 	// The installed families, proportional and monospaced, each after
 	// the platform's own; uiFont and monoFont are the choices shown.
 	uiFonts, monoFonts []string
@@ -126,6 +128,14 @@ func (a *App) applyUIFont(family string) {
 	a.save()
 }
 
+// setTextSize sizes the interface's text: the theme is made again with
+// it as the next frame starts.
+func (a *App) setTextSize(size float32) {
+	a.state.UIFontSize = snapTextSize(size)
+	a.theme = nil
+	a.save()
+}
+
 func (a *App) applyMonoFont(family string) {
 	if family == defaultFont() {
 		family = ""
@@ -138,6 +148,7 @@ func (a *App) openSettings() {
 	f := settingsForm{theme: max(0, slices.Index(themeValues, a.state.Theme)), font: float64(a.state.FontSize), spacing: a.letterSpacing(), shells: shellChoices(), notify: !a.state.Quiet,
 		uiFont: cmp.Or(a.state.UIFont, defaultFont()), monoFont: cmp.Or(a.state.TerminalFont, defaultFont()),
 		autoSave: a.state.AutoSave, wordWrap: a.state.WordWrap}
+	f.textSize = max(0, slices.Index(uiTextSizes, snapTextSize(a.state.UIFontSize)))
 	if a.state.FilePopup {
 		f.fileOpen = 1
 	}
@@ -335,7 +346,7 @@ func settingsNavGround() ui.Color {
 	if dark {
 		return gray.step(1)
 	}
-	return gray.step(3).Mix(gray.step(2), .5)
+	return gray.step(2)
 }
 
 func (a *App) settingRows(c *ui.Context, f *settingsForm, section settingsSection) {
@@ -363,6 +374,11 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm, section settingsSectio
 			})
 		})
 		a.paletteSetting(c)
+		a.settingRow(c, T("Text size"), func() {
+			segmented(c.Key("text-size"), &f.textSize, T("Smaller"), T("Small"), T("Default"), T("Large"), T("Larger")).Label(T("Text size")).OnChange(func() {
+				a.setTextSize(uiTextSizes[f.textSize])
+			})
+		})
 		a.settingRow(c, T("Interface font"), func() {
 			combo(c, "ui-font", T("Interface font"), &f.uiFont, fontChoices(f.uiFonts, f.uiFont), func() { a.applyUIFont(f.uiFont) }).Grow(1)
 		})

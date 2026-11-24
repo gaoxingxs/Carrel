@@ -220,7 +220,7 @@ func (a *App) chatToolDiff(c *ui.Context, v *chatView, id, text string) bool {
 				}
 			})
 			if f.lines > 0 {
-				f.state.Font = ui.Font{Family: a.monoFont(), Size: 12}
+				f.state.Font = ui.Font{Family: a.monoFont(), Size: textBody}
 				f.state.Theme = a.codeTheme()
 				editor.DiffView(c.Key("chat-file-diff"), f.state).Label(Tf("Changes in %s", f.name)).FillWidth().Height(float32(min(340, max(90, f.lines*20+38))))
 			}

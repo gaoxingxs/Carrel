@@ -127,13 +127,10 @@ func tabMarks(c *ui.Context, front, beside bool) {
 	}
 }
 
-// tabFront is the card under the tab in front: light, a step above the
-// ground rather than the white of the pane, so it lifts without glaring.
+// tabFront is the card under the tab in front: the panes' canvas, a
+// shade off the ground, as the pane it opens.
 func tabFront() ui.Color {
-	if dark {
-		return bgCenter
-	}
-	return gray.step(2).Mix(bg, .45)
+	return bgCenter
 }
 
 // showDocument puts a file in front: in the popup, or in its tab, which

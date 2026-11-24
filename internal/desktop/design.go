@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -11,25 +12,65 @@ import (
 // spacing, and one fill for each state, shared by every part of the window.
 // A value off these scales is geometry (a dot, a bar, a pill), not style.
 
-// Type scale.
-const (
-	textMicro   = 10 // counts, badges, key caps
-	textSmall   = 11 // metadata and secondary lines
-	textBody    = 12 // rows, fields, buttons
-	textLabel   = 13 // navigation and primary labels
-	textTitle   = 14 // section titles
-	textHeading = 16 // dialog and panel titles
-	textDisplay = 22 // page titles and headline figures
-	textHero    = 38 // the one figure a page is about
+// Type scale. Every role follows the text size chosen in Settings, as
+// Lody's do: one baseline, each role its nominal size times baseline/13,
+// to the half DIP. At 13 the roles are their nominal sizes; at the default
+// 14 they are Lody's caption, footnote, subheadline and body (11, 12, 13,
+// 14). Heights and spacing stay put.
+var (
+	textMicro   float32 // counts, badges, key caps (10 at 13)
+	textSmall   float32 // metadata and secondary lines (11)
+	textBody    float32 // rows, fields, buttons (12)
+	textLabel   float32 // navigation and primary labels (13)
+	textTitle   float32 // section titles and reading prose (14)
+	textHeading float32 // dialog and panel titles (16)
+	textDisplay float32 // page titles and headline figures (22)
+	textHero    float32 // the one figure a page is about (38)
 )
 
-// Corner radii. A control inside a padded track takes the track's radius
-// less its padding, so the two curves stay concentric.
+// uiTextSizes are the baselines Settings offers, Lody's five tiers;
+// defaultTextSize is the one a new workspace starts with.
+var uiTextSizes = []float32{12, 13, 14, 15, 16}
+
+const defaultTextSize = 14
+
+// textBase is the baseline the roles are sized for.
+var textBase float32
+
+func init() { useTextSize(defaultTextSize) }
+
+// useTextSize sizes the roles for a baseline, a tier of uiTextSizes.
+func useTextSize(base float32) {
+	base = snapTextSize(base)
+	textBase = base
+	role := func(nominal float32) float32 {
+		return float32(math.Round(float64(nominal*base/13)*2)) / 2
+	}
+	textMicro, textSmall, textBody, textLabel = role(10), role(11), role(12), role(13)
+	textTitle, textHeading, textDisplay, textHero = role(14), role(16), role(22), role(38)
+}
+
+// snapTextSize is the tier nearest size, ties up; none is the default.
+func snapTextSize(size float32) float32 {
+	if size <= 0 || math.IsNaN(float64(size)) {
+		return defaultTextSize
+	}
+	best := uiTextSizes[0]
+	for _, t := range uiTextSizes {
+		if math.Abs(float64(size-t)) <= math.Abs(float64(size-best)) {
+			best = t
+		}
+	}
+	return best
+}
+
+// Corner radii, Lody's: a control inside a padded track takes the track's
+// radius less its padding, so the two curves stay concentric.
 const (
-	radiusSmall   = 4  // badges, chips, key caps
-	radiusControl = 6  // buttons, rows, fields, tabs
+	radiusSmall   = 5  // badges, chips, key caps
+	radiusControl = 8  // buttons, rows, fields, tabs
 	radiusSurface = 10 // panes, cards, blocks of content
-	radiusDialog  = 12 // dialogs and headline tiles
+	radiusDialog  = 14 // dialogs and headline tiles
 )
 
 // Heights.
@@ -43,26 +84,32 @@ const (
 
 // Spacing, for gaps and padding: 2, 4, 6, 8, 10, 12, 16, 20, 24.
 
-// State fills: a tint of the text, so that they read alike on every ground,
-// as Radix's alpha steps 3 to 5. Hover and pressed answer the pointer;
-// selected marks the current item of a list; active, in the primary, marks
-// the place that is open.
+// State fills: a tint of the text, so that they read alike on every ground.
+// As Lody's, they are neutral: hover answers the pointer, pressed a step
+// deeper; selected marks the current item of a list, a step above hover;
+// active marks the place that is open, the same gray, its text in the
+// primary. Hue is kept for what reports an outcome.
 var fillHover, fillPressed, fillSelected, fillActive ui.Color
 
-// Controls: a face (step 1 light, as a field white on its card; step 3
-// dark), edged with step 7, step 8 under the pointer.
+// Controls: a raised face (white light; step 3 dark), edged with step 6,
+// step 7 under the pointer.
 var controlFace, controlBorder, controlBorderHover ui.Color
 
+// Ink: the fill of the primary button, the text's color, and the ground's
+// on it.
+var inkFill, inkHover, inkPressed, onInk ui.Color
+
 func useFills(isDark bool) {
-	fillHover, fillPressed, fillSelected = fg.Alpha(.05), fg.Alpha(.09), fg.Alpha(.07)
-	fillActive = accent.Alpha(.13)
+	fillHover, fillPressed, fillSelected = fg.Alpha(.055), fg.Alpha(.1), fg.Alpha(.085)
 	controlFace = gray.step(1)
 	if isDark {
-		fillHover, fillPressed, fillSelected = fg.Alpha(.05), fg.Alpha(.09), fg.Alpha(.07)
-		fillActive = accent.Alpha(.24)
+		fillHover, fillPressed, fillSelected = fg.Alpha(.06), fg.Alpha(.1), fg.Alpha(.08)
 		controlFace = gray.step(3)
 	}
-	controlBorder, controlBorderHover = gray.step(7), gray.step(8)
+	fillActive = fillSelected
+	controlBorder, controlBorderHover = gray.step(6), gray.step(7)
+	inkFill, onInk = fg, bgCenter
+	inkHover, inkPressed = fg.Mix(bgCenter, .14), fg.Mix(bgCenter, .26)
 }
 
 // paneBar is the footer of a pane: a bar of heightBar under a hairline,
@@ -80,9 +127,20 @@ func button(c *ui.Context, key, text string) ui.Element {
 	return ui.Button(c.Key(key), text).Height(heightControl).PaddingX(12).FontSize(textBody).NoShadow()
 }
 
-// primaryButton is the one main action of a place, filled with the primary.
+// primaryButton is the one main action of a place, filled with ink, as
+// Lody's: the text's color, near black on light and near white on dark.
+// The primary hue is kept for focus, links and what is checked.
 func primaryButton(c *ui.Context, key, text string) ui.Element {
-	return ui.PrimaryButton(c.Key(key), text).Height(heightControl).PaddingX(14).FontSize(textBody).FontWeight(500).NoShadow()
+	e := ui.ButtonBase(c.Key(key)).Label(text).Height(heightControl).PaddingX(14).Center().Radius(radiusControl).
+		Background(inkFill).TextColor(onInk)
+	if e.Pressed() {
+		e.Background(inkPressed)
+	} else if e.Hovered() {
+		e.Background(inkHover)
+	}
+	return e.Transition(fade).Children(func() {
+		ui.Text(c, text).FontSize(textBody).FontWeight(500).SingleLine()
+	})
 }
 
 // dropdown chooses one of options into *selected: a field showing the
@@ -151,15 +209,15 @@ func popoverLook(panel ui.Element) ui.Element {
 	if dark {
 		ground = gray.step(3)
 	}
-	return panel.Padding(4).Gap(1).Radius(radiusSurface).Background(ground).Border(1, edge).
-		Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, shadowAlpha()))
+	return panel.Padding(4).Gap(1).Radius(radiusControl+4).Background(ground).Border(1, edge).
+		Shadow(0, 12, 32, -6, ui.RGBA(0, 0, 0, shadowAlpha()))
 }
 
 func shadowAlpha() float32 {
 	if dark {
-		return .45
+		return .6
 	}
-	return .12
+	return .16
 }
 
 // segmented chooses one of labels: segments in a recessed track, the
@@ -174,10 +232,8 @@ func segmented(c *ui.Context, selected *int, labels ...string) ui.Element {
 // name and a count; labels name them to assistive technology.
 func segments(c *ui.Context, selected *int, n int, content func(i int, on bool), labels ...string) ui.Element {
 	parts := ui.SegmentedBase(c, selected, n)
-	track := parts.Track.Height(heightControl).Padding(2).Gap(2).Radius(radiusControl+2).Background(gray.step(3)).Border(1, edge).AlignItems(ui.Stretch)
-	if dark {
-		track.Background(gray.step(1))
-	}
+	// A tray a tint off whatever it lies on, and the choice raised on it.
+	track := parts.Track.Height(heightControl).Padding(2).Gap(2).Radius(radiusControl + 2).Background(fg.Alpha(.06)).AlignItems(ui.Stretch)
 	track.Children(func() {
 		for i := range n {
 			on := i == *selected
@@ -196,7 +252,7 @@ func segments(c *ui.Context, selected *int, n int, content func(i int, on bool),
 						Background(gray.step(1)).Border(1, edge).IgnoreInput(true).ZIndex(-1).
 						Transition(ui.ElementTransition{Animation: &slide, Match: segmentMark(track.ID())})
 					if dark {
-						thumb.Background(gray.step(4))
+						thumb.Background(gray.step(7))
 					} else {
 						thumb.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .08))
 					}
@@ -266,7 +322,7 @@ func pageHeader(c *ui.Context, key, title string, fn func()) {
 // filled with red (danger steps 9 and 10).
 func dangerButton(c *ui.Context, key, text string) ui.Element {
 	e := ui.ButtonBase(c.Key(key)).Label(text).Height(heightControl).PaddingX(14).Center().Radius(radiusControl).
-		Background(danger.step(9)).TextColor(onAccent)
+		Background(danger.step(9)).TextColor(ui.Hex("#ffffff"))
 	if e.Pressed() {
 		e.Background(danger.step(10).Mix(danger.step(11), .3))
 	} else if e.Hovered() {

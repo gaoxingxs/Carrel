@@ -93,19 +93,21 @@ func (a *App) chatLocation(id string, v *chatView) (name, branch, path string) {
 }
 
 // The composer and the person's messages sit on the pane in a tint of its
-// text, not the primary: one hairline and a soft shadow lift the composer.
+// text, not the primary, as Lody's: the composer raised white (dark, a
+// step up) on a hairline and a soft shadow; a message a gray pill with no
+// edge.
 func composerFace() (face, edge ui.Color) {
 	if dark {
-		return gray.step(3), fg.Alpha(.09)
+		return gray.step(3), fg.Alpha(.08)
 	}
-	return bgCenter, fg.Alpha(.11)
+	return gray.step(1), fg.Alpha(.1)
 }
 
 func bubbleFace() (face, edge ui.Color) {
 	if dark {
-		return fg.Alpha(.07), fg.Alpha(.06)
+		return fg.Alpha(.08), ui.Transparent
 	}
-	return fg.Alpha(.045), fg.Alpha(.07)
+	return fg.Alpha(.06), ui.Transparent
 }
 
 func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
@@ -187,12 +189,12 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 						iconButton(c, "chat-input-terminal", "terminal", T("Open terminal")).Size(30, 30).Radius(15).OnClick(func() { v.terminal = true })
 					}
 					empty := strings.TrimSpace(v.draft) == "" && len(v.attachments) == 0
-					send := iconButton(c, "chat-send", "send", T("Send message")).Size(30, 30).Radius(15).Background(accent).TextColor(onAccent).
+					send := iconButton(c, "chat-send", "send", T("Send message")).Size(30, 30).Radius(15).Background(inkFill).TextColor(onInk).
 						Disabled(!can || empty).Tooltip(T("Enter to send · Shift+Enter for a new line")).OnClick(func() { a.sendChat(id, v, v.draft) })
 					if !can || empty {
 						send.Background(fillPressed).TextColor(faint)
 					} else if send.Hovered() {
-						send.Background(accentHover)
+						send.Background(inkHover)
 					}
 					send.Transition(fade)
 				})

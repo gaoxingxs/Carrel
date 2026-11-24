@@ -3,6 +3,11 @@ package i18n
 // zh is Simplified Chinese.
 var zh = map[string]string{
 	"Palette":                 "配色",
+	"Text size":               "文字大小",
+	"Smaller":                 "较小",
+	"Small":                   "小",
+	"Large":                   "大",
+	"Larger":                  "较大",
 	"Plus button":             "+ 按钮",
 	"Start %s in %s":          "在 %[2]s 中启动 %[1]s",
 	"The image is over 64 MB": "图片超过 64 MB",

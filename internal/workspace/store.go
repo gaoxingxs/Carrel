@@ -55,6 +55,10 @@ func OpenStore(dir string) (*Store, State, error) {
 	state.SidebarWidth = max(200, min(state.SidebarWidth, 440))
 	state.CenterPercent = max(45, min(state.CenterPercent, 82))
 	state.FontSize = max(10, min(state.FontSize, 24))
+	if state.UIFontSize == 0 {
+		state.UIFontSize = 14
+	}
+	state.UIFontSize = max(12, min(state.UIFontSize, 16))
 	return s, state, nil
 }
 
