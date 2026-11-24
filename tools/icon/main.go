@@ -1,8 +1,8 @@
 // Builds the application's icon using the same native vector renderer as the UI.
 //
-// The mark is the carrel itself: an alcove lit late, the desk across it and
-// books on the desk. Its ground is dark, so the tile reads the same in either
-// theme, and its corners bend as iOS's do.
+// The mark is a folded C and a terminal's cursor (fold.go), on a softly tinted
+// ground that darkens toward its foot; fold-dark is the same for a dark
+// appearance. Its corners bend as iOS's do. The earlier marks stay as variants.
 package main
 
 import (
@@ -36,7 +36,7 @@ const (
 
 func main() {
 	out := flag.String("out", "resources/icon.png", "the PNG written")
-	variant := flag.String("variant", "niche", "the mark: niche, c, bird, owl or cat")
+	variant := flag.String("variant", "fold", "the mark: fold, fold-dark, niche, c, bird, owl or cat")
 	size := flag.Int("size", grid, "its width and height in pixels")
 	flag.Parse()
 
@@ -57,8 +57,14 @@ func main() {
 // draw renders the icon at size pixels square, at any size from its vectors.
 func draw(size int, variant string) *image.RGBA {
 	paint, ok := marks[variant]
-	if !ok {
+	if _, l := layered[variant]; !ok && !l {
 		log.Fatalf("no mark %q", variant)
+	}
+	if l, ok := layered[variant]; ok {
+		img := l.render(size)
+		s := float32(size) / grid
+		clip(img, inset*s, radius*s)
+		return img
 	}
 	img := ui.Render(func(c *ui.Context) {
 		ui.Box(c).Fill().Draw(paint)
