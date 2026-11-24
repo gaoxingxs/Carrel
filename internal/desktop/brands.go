@@ -8,16 +8,59 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// carrelMark is the app's icon as tools/icon draws it, in its own colors:
-// the dark tile with continuous corners, the alcove lit in it, the desk
-// across it and the books on the desk.
+// carrelMark is the app's icon as tools/icon draws it (fold.go): a folded
+// indigo C and a terminal's cursor on a softly tinted tile with continuous
+// corners. In the dark theme it is fold-dark: the tile at night, the C lit.
+// The icon's soft shadows are left out; at the sizes it shows here they
+// would not be seen.
 var carrelMark = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="52 52 920 920">` +
-	`<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232a52"/><stop offset=".6" stop-color="#141833"/><stop offset="1" stop-color="#0c0e1d"/></linearGradient>` +
-	`<radialGradient id="glow" cx="512" cy="560" r="470" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffb560" stop-opacity=".3"/><stop offset="1" stop-color="#ffb560" stop-opacity="0"/></radialGradient>` +
-	`<linearGradient id="lit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe4a8"/><stop offset=".62" stop-color="#ffb35f"/><stop offset="1" stop-color="#f2804a"/></linearGradient></defs>` +
-	`<path d="` + tileOutline() + `" fill="url(#sky)"/><path d="` + tileOutline() + `" fill="url(#glow)"/>` +
-	`<path d="M348 716V372A164 164 0 0 1 676 372V716Z" fill="url(#lit)"/>` +
-	`<g fill="#141833"><rect x="286" y="706" width="452" height="40" rx="20"/><rect x="398" y="670" width="150" height="36" rx="8"/><rect x="414" y="630" width="116" height="34" rx="8"/></g></svg>`))
+	`<style>.g{fill:url(#g)}.i{fill:url(#i)}.f{fill:url(#f)}.e{fill:none;stroke:#5b5e80;stroke-opacity:.18;stroke-width:2}` +
+	`@media (prefers-color-scheme: dark){.g{fill:url(#gd)}.i{fill:url(#id)}.f{fill:url(#fd)}.e{stroke:#ffffff;stroke-opacity:.12;stroke-width:3}}</style>` +
+	`<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f5f5fa"/><stop offset=".5" stop-color="#eeeff7"/><stop offset=".82" stop-color="#e6e7f1"/><stop offset="1" stop-color="#d8dae8"/></linearGradient>` +
+	`<linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2d45"/><stop offset=".55" stop-color="#1b1c2e"/><stop offset="1" stop-color="#08080f"/></linearGradient>` +
+	`<linearGradient id="i" gradientUnits="userSpaceOnUse" x1="400" y1="230" x2="620" y2="790"><stop offset="0" stop-color="#2f27ad"/><stop offset="1" stop-color="#1c1670"/></linearGradient>` +
+	`<linearGradient id="id" gradientUnits="userSpaceOnUse" x1="400" y1="230" x2="620" y2="790"><stop offset="0" stop-color="#8f96ff"/><stop offset="1" stop-color="#5a5ff0"/></linearGradient>` +
+	`<linearGradient id="f" gradientUnits="userSpaceOnUse" x1="240" y1="330" x2="360" y2="560"><stop offset="0" stop-color="#a3a9ff"/><stop offset="1" stop-color="#6d73f2"/></linearGradient>` +
+	`<linearGradient id="fd" gradientUnits="userSpaceOnUse" x1="240" y1="330" x2="360" y2="560"><stop offset="0" stop-color="#e4e6ff"/><stop offset="1" stop-color="#b6bbff"/></linearGradient></defs>` +
+	`<path class="g" d="` + tileOutline() + `"/><path class="e" d="` + tileOutline() + `"/>` +
+	// The C, the underside of its fold, and the ribbon after the fold over it.
+	`<path class="i" d="` + markOutline(386, 219, 56, 650, 219, 22, 740, 309, 24, 695, 354, 12, 449, 354, 10, 347, 456, 14, 347, 600, 14, 404, 657, 14, 680, 657, 14, 544, 793, 18, 348, 793, 56, 211, 656, 56, 211, 394, 50) + `"/>` +
+	`<path class="f" d="` + markOutline(449, 354, 0, 251, 354, 86, 211, 394, 86, 211, 640, 0, 347, 640, 0, 347, 456, 0) + `"/>` +
+	`<path class="i" d="` + markOutline(347, 456, 0, 347, 600, 14, 404, 657, 14, 680, 657, 14, 544, 793, 18, 348, 793, 56, 211, 656, 56, 211, 592, 40) + `"/>` +
+	`<rect class="i" x="637.1" y="716.2" width="146.7" height="41.4" rx="7.2"/></svg>`))
+
+// markOutline is a closed outline through corners given as x, y and radius
+// in tools/icon's mark coordinates, each rounded with a circular arc, placed
+// as tools/icon places the mark: at 0.9 about the middle, raised by 10.
+func markOutline(v ...float64) string {
+	place := func(x, y float64) (float64, float64) { return 512 + (x-513)*.9, 502 + (y-506)*.9 }
+	n := len(v) / 3
+	var d strings.Builder
+	for i := range n {
+		x, y, r := v[i*3], v[i*3+1], v[i*3+2]
+		p, q := (i+n-1)%n*3, (i+1)%n*3
+		ax, ay, bx, by := v[p]-x, v[p+1]-y, v[q]-x, v[q+1]-y
+		la, lb := math.Hypot(ax, ay), math.Hypot(bx, by)
+		ax, ay, bx, by = ax/la, ay/la, bx/lb, by/lb
+		theta := math.Acos(max(-1, min(1, ax*bx+ay*by)))
+		t, dist := math.Tan(theta/2), 0.0
+		if r > 0 && t > 1e-6 {
+			dist = min(r/t, la/2, lb/2)
+		}
+		h := 4.0 / 3 * math.Tan((math.Pi-theta)/4) * dist * t
+		x1, y1 := place(x+ax*dist, y+ay*dist)
+		c1x, c1y := place(x+ax*(dist-h), y+ay*(dist-h))
+		c2x, c2y := place(x+bx*(dist-h), y+by*(dist-h))
+		x2, y2 := place(x+bx*dist, y+by*dist)
+		cmd := "L"
+		if i == 0 {
+			cmd = "M"
+		}
+		fmt.Fprintf(&d, "%s%.1f %.1fC%.1f %.1f %.1f %.1f %.1f %.1f", cmd, x1, y1, c1x, c1y, c2x, c2y, x2, y2)
+	}
+	d.WriteString("Z")
+	return d.String()
+}
 
 // tileOutline is the icon's tile as an SVG path: straight sides, and each
 // corner a quarter of a superellipse (exponent 3) reaching 1.53 radii of
