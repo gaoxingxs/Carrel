@@ -3,6 +3,7 @@
 // itself: a tap on it brings the keyboard up.
 import { markdown } from "./md.js";
 import { TerminalViewport } from "./terminal-viewport.js";
+import { agentState } from "./status.js";
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -359,6 +360,8 @@ export class Detail {
   // before a terminal just started reaches it.
   update(agent, linkState) {
     const w = this.words;
+    this.agent = agent;
+    this.linkState = linkState;
     this.dot.dataset.state = linkState;
     if (agent) {
       this.fresh = false;
@@ -366,7 +369,7 @@ export class Detail {
       const status = agent.group === 0 && agent.status ? agent.status : agent.title || [agent.project, agent.agent].filter(Boolean).join(" · ");
       this.statusEl.textContent = status;
       this.statusEl.dataset.group = agent.group;
-      this.element.dataset.state = agent.state || "idle";
+      this.element.dataset.state = agentState(agent);
       this.composer.classList.remove("off");
       if (agent.shell && !this.shell) {
         // A shell has no conversation: its terminal is all there is.
@@ -375,19 +378,32 @@ export class Detail {
         this.show("term");
       }
     } else if (this.fresh) {
+      this.element.dataset.state = "idle";
       this.statusEl.textContent = w.starting;
       this.statusEl.dataset.group = "";
     } else {
+      this.element.dataset.state = "idle";
       this.statusEl.textContent = w.ended;
       this.statusEl.dataset.group = "";
       this.composer.classList.add("off");
     }
+    this.acknowledge();
+  }
+
+  // Acknowledge only the status shown here, never a board card or a hidden
+  // tab. The server checks the token again when it reaches the main thread.
+  acknowledge() {
+    const a = this.agent;
+    if (!this.opened || this.closed || document.hidden || this.linkState !== "on" || !a || a.seen || !a.statusId || this.seenSent === a.statusId) return;
+    if (this.send({ t: "seen", id: this.id, statusId: a.statusId }) !== false) this.seenSent = a.statusId;
   }
 
   // reopen asks Carrel again for what shows: on opening, and after the
   // connection came back.
   reopen() {
-    this.send({ t: "open", id: this.id });
+    this.seenSent = null;
+    this.opened = this.send({ t: "open", id: this.id }) !== false;
+    this.acknowledge();
     this.resumeTerm();
   }
 

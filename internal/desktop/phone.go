@@ -75,7 +75,7 @@ func (a *App) stopPhone() {
 func (a *App) phoneRunning() bool { return a.phone.srv != nil && a.phone.srv.Running() }
 
 // syncPhone hands the board to the phones, which get it when it changed.
-// It runs as the window's view builds, after the updates that change it.
+// It runs after main-thread update batches, and as the window's view builds.
 func (a *App) syncPhone() {
 	if !a.phoneRunning() {
 		return
@@ -84,7 +84,7 @@ func (a *App) syncPhone() {
 	b := remote.Board{Agents: make([]remote.Agent, len(cards)), Launch: a.phoneLaunchable()}
 	for i, card := range cards {
 		b.Agents[i] = remote.Agent{ID: card.ID, Name: card.Name, Agent: card.Agent, Project: card.Project, ProjectID: a.terminalProject(card.ID), Group: card.group,
-			State: card.Status.State, Kind: card.Status.Kind, Status: card.Status.describe(), Title: card.Title, Since: card.Since.UnixMilli()}
+			State: card.Status.State, Kind: card.Status.Kind, Status: card.Status.describe(), Seen: card.Status.Seen, StatusID: card.Status.phoneID(), Title: card.Title, Since: card.Since.UnixMilli()}
 	}
 	// Terminals with no agent in them, which the board of agents leaves
 	// out, a phone opens from their project.

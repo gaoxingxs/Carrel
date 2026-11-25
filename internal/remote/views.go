@@ -46,6 +46,12 @@ type SizeHost interface {
 	TerminalSize(id string) (SizeLease, error)
 }
 
+// SeenHost acknowledges a status displayed by a visible phone detail. Viewing
+// is allowed for watch-only devices too; it never answers an agent's prompt.
+type SeenHost interface {
+	Seen(id, statusID string)
+}
+
 type SizeLease interface {
 	Resize(cols, rows int) error
 	Close() error
@@ -94,6 +100,7 @@ const (
 // closed, or the connection ends.
 type views struct {
 	chat, term context.CancelFunc
+	chatID     string
 	termID     string
 	sizes      chan terminalSize
 	inputs     chan terminalInput
@@ -107,6 +114,7 @@ func (p *peer) stopChat() {
 		p.views.chat()
 		p.views.chat = nil
 	}
+	p.views.chatID = ""
 }
 
 func (p *peer) stopTerm() {
@@ -135,11 +143,12 @@ func (p *peer) deliver(ctx context.Context, msg any) bool {
 }
 
 type request struct {
-	T    string `json:"t"`
-	ID   string `json:"id"`
-	Data string `json:"data"`
-	Cols int    `json:"cols"`
-	Rows int    `json:"rows"`
+	T        string `json:"t"`
+	ID       string `json:"id"`
+	Data     string `json:"data"`
+	Cols     int    `json:"cols"`
+	Rows     int    `json:"rows"`
+	StatusID string `json:"statusId"`
 	// An answer: the option's key, for the prompt named FP.
 	Key string `json:"key"`
 	FP  string `json:"fp"`
@@ -165,7 +174,14 @@ func (p *peer) handle(r request) {
 		p.stopChat()
 		ctx, cancel := context.WithCancel(p.ctx)
 		p.views.chat = cancel
+		p.views.chatID = r.ID
 		go p.followChat(ctx, host, r.ID)
+	case "seen":
+		if r.ID != "" && r.ID == p.views.chatID && p.visible.Load() && r.StatusID != "" {
+			if h, ok := host.(SeenHost); ok {
+				h.Seen(r.ID, r.StatusID)
+			}
+		}
 	case "close":
 		p.stopChat()
 		p.stopTerm()

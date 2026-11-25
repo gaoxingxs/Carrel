@@ -43,6 +43,17 @@ func (a *App) liveTerminal(id string) *liveSession {
 
 func ended() error { return errors.New(T("This terminal has ended")) }
 
+func (h phoneHost) Seen(id, statusID string) {
+	onMain(h.a, func() bool {
+		l := h.a.live[id]
+		if l == nil || !l.Running || l.History || statusID == "" || statusID != l.Status.phoneID() {
+			return false
+		}
+		h.a.acknowledgeStatus(id)
+		return true
+	})
+}
+
 func (h phoneHost) Transcript(id string) (agent, path string) {
 	got, _ := onMain(h.a, func() [2]string {
 		if l := h.a.live[id]; l != nil {

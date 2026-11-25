@@ -5,6 +5,7 @@ import { connect, REMOVED, STOPPED } from "./client.js";
 import { newKey, publicKey, b64url, unb64url } from "./noise.js";
 import { WORDS } from "./words.js";
 import { Detail } from "./detail.js";
+import { agentState } from "./status.js";
 
 const store = {
   get(k) {
@@ -136,8 +137,8 @@ function openAgent(id, { tab, fresh } = {}) {
   document.body.classList.add("in-detail");
   tabbarEl.hidden = true;
   main.replaceChildren(detail.element);
-  detail.update(a, linkEl.dataset.state);
   if (link) detail.reopen();
+  detail.update(a, linkEl.dataset.state);
   history.pushState({ agent: id }, "");
 }
 
@@ -220,7 +221,7 @@ function agentCard(a) {
   const card = el("article", "card");
   card.tabIndex = 0;
   card.setAttribute("role", "button");
-  card.dataset.state = a.shell ? "shell" : a.state || "idle";
+  card.dataset.state = agentState(a);
   card.onclick = () => openAgent(a.id);
   card.onkeydown = (ev) => ev.key === "Enter" && ev.target === card && openAgent(a.id);
   const text = el("div", "text");
@@ -285,12 +286,13 @@ function renderProjects() {
     text.append(el("div", "name", p.name));
     text.append(el("div", "where", [p.branch, shortPath(p.path)].filter(Boolean).join(" · ")));
     const marks = el("div", "marks");
-    for (const a of running.slice(0, 5)) {
+    const marked = running.map((a) => agentState(a, true)).filter((state) => state !== "idle");
+    for (const state of marked.slice(0, 5)) {
       const m = el("span", "mark-dot");
-      m.dataset.state = a.shell ? "shell" : a.state || "idle";
+      m.dataset.state = state;
       marks.append(m);
     }
-    if (running.length > 5) marks.append(el("span", "more", "+" + (running.length - 5)));
+    if (marked.length > 5) marks.append(el("span", "more", "+" + (marked.length - 5)));
     row.append(text, marks, el("span", "chev", "›"));
     row.onclick = () => openProject(p.id);
     list.append(row);
@@ -602,7 +604,10 @@ document.addEventListener("visibilitychange", () => {
   if (link) link.send({ t: "visible", on: !document.hidden });
   if (detail) {
     if (document.hidden) detail.suspendTerm();
-    else if (link) detail.resumeTerm();
+    else if (link) {
+      detail.resumeTerm();
+      detail.acknowledge();
+    }
   }
   if (!document.hidden && !link) {
     attempt = 0;
@@ -623,7 +628,10 @@ addEventListener("pagehide", () => {
 addEventListener("pageshow", (ev) => {
   if (ev.persisted && link && !document.hidden) {
     link.send({ t: "visible", on: true });
-    if (detail) detail.resumeTerm();
+    if (detail) {
+      detail.resumeTerm();
+      detail.acknowledge();
+    }
   }
 });
 setInterval(() => !detail && board && render(), 30000);

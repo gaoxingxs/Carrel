@@ -356,8 +356,10 @@ func TestHTTP(t *testing.T) {
 	if r := get("/", "", ""); r.StatusCode != 200 || !strings.Contains(r.Header.Get("Content-Security-Policy"), "script-src 'self'") || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("page: %d %v", r.StatusCode, r.Header)
 	}
-	if r := get("/client.js", "", ""); r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/javascript") {
-		t.Fatalf("script: %d %v", r.StatusCode, r.Header.Get("Content-Type"))
+	for _, script := range []string{"/client.js", "/status.js"} {
+		if r := get(script, "", ""); r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/javascript") {
+			t.Fatalf("script %s: %d %v", script, r.StatusCode, r.Header.Get("Content-Type"))
+		}
 	}
 	if r := get("/", "evil.example", ""); r.StatusCode != 403 {
 		t.Fatalf("other host: %d", r.StatusCode)

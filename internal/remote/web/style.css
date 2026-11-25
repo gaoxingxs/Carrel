@@ -147,6 +147,7 @@ body:not([data-link="on"]) .card { opacity: .55; }
 .card[data-state="attention"] .state::before { background: var(--yellow); box-shadow: 0 0 0 0 var(--yellow); animation: halo 1.8s ease-out infinite; }
 .card[data-state="done"] .state::before { background: var(--green); }
 .card[data-state="error"] .state::before { background: var(--red); }
+.card[data-state="idle"] .state { visibility: hidden; }
 
 .card .text { min-width: 0; }
 .card .name {
@@ -550,6 +551,9 @@ body:has(.tabbar:not([hidden])) main { padding-bottom: calc(env(safe-area-inset-
 .mark-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .mark-dot[data-state="working"] { background: var(--accent); }
 .mark-dot[data-state="blocked"], .mark-dot[data-state="attention"] { background: var(--yellow); }
+.mark-dot[data-state="done"] { background: var(--green); }
+.mark-dot[data-state="error"] { background: var(--red); }
+.mark-dot[data-state="idle"] { display: none; }
 .mark-dot[data-state="shell"] { background: transparent; border: 1.5px solid var(--faint); }
 .project .chev { color: var(--faint); font-size: 22px; line-height: 1; }
 

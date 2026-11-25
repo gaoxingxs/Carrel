@@ -587,11 +587,18 @@ func (a *App) post(fn func()) {
 	}
 }
 func (a *App) drain() {
+	updated := false
 	for {
 		select {
 		case fn := <-a.updates:
 			fn()
+			updated = true
 		default:
+			// Native paints stop while minimized. Publish once per batch on
+			// the main thread as well; SetBoard skips unchanged snapshots.
+			if updated {
+				a.syncPhone()
+			}
 			return
 		}
 	}

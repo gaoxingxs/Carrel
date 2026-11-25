@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -66,6 +67,16 @@ type agentStatus struct {
 	Since time.Time
 	// Seen: the person looked at the terminal since the status changed.
 	Seen bool
+}
+
+// phoneID identifies the status a phone actually displayed. Keep nanoseconds
+// as a string: JavaScript numbers lose precision, and an older acknowledgement
+// must not dismiss a newer status, even in the same millisecond.
+func (s agentStatus) phoneID() string {
+	if s.State == "" || s.Since.IsZero() {
+		return ""
+	}
+	return strconv.FormatInt(s.Since.UnixNano(), 10)
 }
 
 // needsYou is a status the person should act on or look at.
@@ -238,8 +249,16 @@ func (a *App) markSeen() {
 }
 
 func (a *App) markSeenOne(id string) {
+	if a.watching(id) {
+		a.acknowledgeStatus(id)
+	}
+}
+
+// acknowledgeStatus is shared by the desktop and a visible phone detail.
+// Blocked remains blocked until the program continues, even after being seen.
+func (a *App) acknowledgeStatus(id string) {
 	l := a.live[id]
-	if l == nil || l.Status.Seen || l.Status.State == "" || !a.watching(id) {
+	if l == nil || l.Status.Seen || l.Status.State == "" {
 		return
 	}
 	l.Status.Seen = true

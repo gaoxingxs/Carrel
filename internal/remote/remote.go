@@ -291,8 +291,11 @@ type Agent struct {
 	State  string `json:"state,omitempty"`
 	Kind   string `json:"kind,omitempty"`
 	Status string `json:"status,omitempty"`
-	Title  string `json:"title,omitempty"`
-	Since  int64  `json:"since"` // Unix milliseconds
+	Seen   bool   `json:"seen,omitempty"`
+	// StatusID is an opaque acknowledgement token for this status change.
+	StatusID string `json:"statusId,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Since    int64  `json:"since"` // Unix milliseconds
 }
 
 // SetBoard has every phone show b, when it changed.
