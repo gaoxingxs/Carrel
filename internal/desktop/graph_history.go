@@ -233,7 +233,14 @@ func (a *App) graphScopeMenu(m *ui.Menu) {
 	for _, b := range g.local[:min(len(g.local), 50)] {
 		item := m.Item(b).Radio(g.scope == "refs/heads/"+b)
 		if b == current {
-			item.Trailing(T("Current"))
+			item.Content(func(x ui.MenuItemContent) {
+				c := x.Context
+				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, b).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+					ui.Text(c, T("Current")).SingleLine().FontSize(textMicro).Padding(2, 6).Radius(radiusSmall).
+						TextColor(accentInk).Background(primary.step(3)).Shrink(0)
+				})
+			})
 		}
 		if item.Chosen() {
 			a.setGraphScope("refs/heads/" + b)

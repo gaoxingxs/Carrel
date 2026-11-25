@@ -121,12 +121,8 @@ func markedItem(m *ui.Menu, label, agent string) *ui.MenuItem {
 	return m.Item(label).Content(func(x ui.MenuItemContent) {
 		c := x.Context
 		mark, col := brand(agent)
-		if agent == "" || col == fg || col == muted {
-			col = x.Text
-			if agent == "" {
-				col = x.Muted
-			}
-		}
+		// menuLook uses a neutral highlight. Content's Text/Muted still
+		// describe MyGo's accent highlight, so keep the palette's mark color.
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			pic := ui.Icon(c, mark).Size(16, 16).Shrink(0).TextColor(col)
 			if x.Disabled {
