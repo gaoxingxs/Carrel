@@ -12,6 +12,7 @@ import (
 
 	"carrel/internal/agentproc"
 	"carrel/internal/agents"
+	"carrel/internal/conversationsearch"
 	"carrel/internal/datadir"
 	"carrel/internal/gitrepo"
 	"carrel/internal/hc"
@@ -97,8 +98,12 @@ type historyWrite struct {
 }
 
 type App struct {
-	usage usagePanel
-	chats map[string]*chatView
+	searchIndex     *conversationsearch.Index
+	contentRevision uint64
+	sideSearch      contentSearch
+	searchList      ui.ListState
+	usage           usagePanel
+	chats           map[string]*chatView
 	// chatIndexes are what the composer completes from (chatIndexFor).
 	chatIndexes    map[string]*chatIndex
 	chatInputCheck func(agentproc.Agent) bool // nil uses the live process identity
@@ -629,6 +634,9 @@ func (a *App) shutdown() {
 		return
 	}
 	a.cancel()
+	if a.searchIndex != nil {
+		_ = a.searchIndex.Close()
+	}
 	if a.phone.srv != nil {
 		a.phone.srv.Stop()
 	}

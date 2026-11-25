@@ -506,6 +506,7 @@ func (a *App) askRemoveSession(id string) {
 // snapshot is deleted. An agent's conversation stays away until the agent
 // writes to it again, as when it is resumed elsewhere.
 func (a *App) removeSession(id string) {
+	a.contentRevision++
 	s := a.state.Session(id)
 	if s == nil {
 		return

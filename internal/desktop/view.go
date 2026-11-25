@@ -12,6 +12,7 @@ import (
 func (a *App) view(c *ui.Context) {
 	a.drain()
 	a.syncChatViews()
+	a.syncSearch()
 	a.releaseDocuments()
 	a.markSeen()
 	a.syncPhone()
@@ -198,6 +199,11 @@ func (a *App) sidebar(c *ui.Context) {
 			a.searchEntry(c)
 			a.tasksButton(c)
 		})
+		if strings.TrimSpace(a.search) != "" {
+			a.sidebarSearchResults(c)
+			a.sidebarFoot(c)
+			return
+		}
 		a.projectsHeading(c)
 		rows := a.sidebarRows()
 		type item struct {
@@ -281,7 +287,7 @@ func navButton(c *ui.Context, key, label string, active bool) ui.Element {
 // searchEntry is a button until it is chosen, then the field that filters
 // projects and sessions, in the same place.
 func (a *App) searchEntry(c *ui.Context) {
-	label := T("Search projects and sessions")
+	label := T("Search projects and conversations")
 	if !a.searchOpen && a.search == "" {
 		navButton(c, "filter-button", label, false).Children(func() {
 			icon(c, "search").Size(15, 15)
@@ -298,7 +304,7 @@ func (a *App) searchEntry(c *ui.Context) {
 	}
 	field.Transition(fade).Children(func() {
 		icon(c, "search").Size(15, 15).TextColor(muted)
-		input := ui.TextInputBase(c.Key("session-filter"), &a.search).Placeholder(T("Search")).Label(label).Grow(1).FontSize(textLabel)
+		input := ui.TextInputBase(c.Key("session-filter"), &a.search).Placeholder(T("Search")).Label(label).Grow(1).FontSize(textLabel).OnTextKey(a.sidebarSearchKey)
 		if a.searchFocus {
 			input.Focus()
 			a.searchFocus = false
@@ -907,6 +913,15 @@ func (a *App) stage(c *ui.Context, s *workspace.Session) {
 		} else {
 			a.terminalPane(c, s.ID, l, true)
 		}
+		return
+	}
+	// Read a persisted conversation without a terminal snapshot or a CLI.
+	if v := a.chatFor(s.ID); v != nil && v.path != "" {
+		v.terminal = false
+		paneNotice(c, "chat", T("Conversation history"), muted, func() {
+			button(c, "resume-history", resumeLabel(*s)).Height(heightSmall).OnClick(func() { a.restartSession(s.ID) })
+		})
+		ui.Column(c.Key("history-chat")).Grow(1).FillWidth().MinHeight(0).Children(func() { a.conversationPane(c, s.ID, &liveSession{History: true}, v, false) })
 		return
 	}
 	ui.Column(c).Grow(1).Center().Gap(12).Children(func() {

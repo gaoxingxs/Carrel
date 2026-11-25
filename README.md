@@ -16,7 +16,7 @@ Windows 直接打开 `dist/windows-amd64/Carrel.exe`。请保留同目录的 `gh
 
 在终端里直接运行 `claude`、`codex` 等 CLI 也会被识别，并加入项目的会话列表。
 
-Claude Code、Codex、Pi 和 CodeBuddy 的会话支持原生 **Chat / Terminal** 双视图。CLI 继续在原终端运行，Chat 增量读取其会话记录；切换视图不启动第二个 Agent，不使用 ACP。右上角的提问计数可打开可搜索目录，点击用户消息快速定位；上下箭头跳到相邻提问，Ctrl+Shift+F（macOS ⌘F）打开目录。上翻阅读时新消息不会抢滚动位置，“回到最新”恢复跟随。工具输出默认折叠，长消息可打开全文。可识别的问卷在 Chat 中支持单选、多选、自定义回答、补充说明、连续问题、字段填写和最终确认；每一步核对 CLI 状态，返回问题时保留草稿。详情与验证边界见 [Chat 视图](docs/chat.md)。
+Claude Code、Codex、Pi 和 CodeBuddy 的会话支持原生 **Chat / Terminal** 双视图。CLI 继续在原终端运行，Chat 增量读取其会话记录；切换视图不启动第二个 Agent，不使用 ACP。右侧提问导航可定位用户消息；Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开右上角内联全文搜索，支持提问、AI 回复和工具输入输出，高亮命中内容。左侧搜索与快捷搜索也可查找完整对话并直达命中位置，详见 [全文搜索](docs/search.md)。上翻阅读时新消息不会抢滚动位置，“回到最新”恢复跟随。工具输出默认折叠，长消息可打开全文。可识别的问卷在 Chat 中支持单选、多选、自定义回答、补充说明、连续问题、字段填写和最终确认；每一步核对 CLI 状态，返回问题时保留草稿。详情与验证边界见 [Chat 视图](docs/chat.md)。
 
 项目列表上方的 **Tasks / 待办** 提供四象限任务面板：先记录，再选择项目和 Agent 开始执行；每个任务创建独立工作树，自动传入任务内容。支持拖动调整象限、搜索、完成和恢复。Windows/Linux 快捷键 Ctrl+Shift+D，macOS ⌘D。详见 [交互调研与性能验证](docs/tasks.md)。
 
@@ -32,7 +32,7 @@ Claude Code、Codex、Pi 和 CodeBuddy 的会话支持原生 **Chat / Terminal**
 
 退出时会保存终端快照。重启应用可查看历史；**重新启动**会启动原先的命令，恢复 Agent 的模型上下文需要该 CLI 的 `resume` 功能。工作台不会把一段终端历史冒充为仍在运行的 Agent 会话。
 
-应用快捷键在 Windows 和 Linux 上是 Ctrl+Shift，在 macOS 上是 ⌘；单独的 Ctrl 键留给终端里的程序（如 Ctrl+R 搜索历史）。
+应用快捷键在 Windows 和 Linux 上是 Ctrl+Shift，在 macOS 上是 ⌘；Terminal 里的单独 Ctrl 键留给终端程序（如 Ctrl+R 搜索历史）。Chat 下另外支持 Ctrl+F 搜索当前对话、Ctrl+K 打开快捷搜索。
 
 | Windows / Linux | macOS | 功能 |
 | --- | --- | --- |

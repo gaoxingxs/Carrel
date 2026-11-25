@@ -352,6 +352,7 @@ func (a *App) chatToolLine(c *ui.Context, v *chatView, r agents.ChatRef, live bo
 				}
 				text, ready := v.body(r)
 				switch j := v.bodies[r.ID].json; {
+				case a.chatSearchText(c, v, r, text, ready):
 				case ready && a.chatToolDiff(c, v, r.ID, text):
 				case ready && j != nil:
 					a.jsonView(c, v, r.ID, j, toolKindOf(r.Tool) == kindCommand)
@@ -405,6 +406,9 @@ func (a *App) chatToolOutput(c *ui.Context, v *chatView, call, result agents.Cha
 // chatOutputBody is an output: fields when it is JSON, text otherwise.
 func (a *App) chatOutputBody(c *ui.Context, v *chatView, result agents.ChatRef) {
 	text, ready := v.body(result)
+	if a.chatSearchText(c, v, result, text, ready) {
+		return
+	}
 	if j := v.bodies[result.ID].json; ready && j != nil {
 		a.jsonView(c, v, result.ID, j, false)
 		return

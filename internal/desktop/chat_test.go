@@ -121,10 +121,10 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	saveShot(t, tt, "chat-rail.png")
 	click(t, tt, T("User messages"))
 	typeField(t, tt, T("Search messages"), "Question 12:")
-	if len(v.filtered) != 1 {
-		t.Fatal("anchor search", v.filtered)
-	}
-	click(t, tt, chatAnchorLabel(v, 11))
+	waitUI(t, tt, func() bool {
+		return !v.find.search.busy && len(v.find.search.result.Hits) == 1 && v.find.focusHit != nil
+	})
+	click(t, tt, T("Close messages"))
 	tt.Frame()
 	first, last := v.list.Visible()
 	if first > v.users[11] || last < v.users[11] {
@@ -314,7 +314,7 @@ func TestChatScreenshot(t *testing.T) {
 	tt.Advance(time.Second)
 	if os.Getenv("CARREL_SCREENSHOT_CHAT_ANCHORS") == "1" {
 		v.outline = true
-		v.filterAnchors()
+		v.find.dirty = true
 		tt.Frame()
 		tt.Advance(time.Second)
 	}

@@ -201,7 +201,7 @@ func (a *App) railCard(c *ui.Context, v *chatView, at, point, center int, pointA
 		}
 		s.Transition(fade).Children(func() {
 			icon(c, "search").Size(12, 12)
-			ui.Text(c, T("Search your messages…")).FontSize(textSmall).Grow(1)
+			ui.Text(c, T("Search conversation")).FontSize(textSmall).Grow(1)
 			ui.Text(c, shortcut("F")).FontSize(textMicro)
 		}).OnClick(v.showAnchors)
 	})

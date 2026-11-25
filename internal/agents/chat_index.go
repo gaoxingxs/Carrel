@@ -38,6 +38,48 @@ type ChatIndex struct {
 	seenMod     int64
 	// BytesRead counts transcript bytes, useful for testing incremental work.
 	BytesRead int64
+	// Visit receives the full message during the existing decode. It must not
+	// retain image payloads. Search uses it to avoid opening/decoding every row twice.
+	Visit func(ChatRef, ChatMessage)
+}
+
+// ChatCheckpoint resumes a durable index after restart. Digests guard both
+// the beginning and the append boundary; stat alone is insufficient.
+type ChatCheckpoint struct {
+	Offset, Size, Modified int64
+	Head, Boundary         [32]byte
+	HeadLen                int
+}
+
+func (s *ChatIndex) Checkpoint() ChatCheckpoint {
+	cp := ChatCheckpoint{s.Offset, s.seenSize, s.seenMod, s.head, s.boundary, s.headLen}
+	if s.info != nil {
+		cp.Size, cp.Modified = s.info.Size(), s.info.ModTime().UnixNano()
+	}
+	return cp
+}
+
+func (s *ChatIndex) Restore(cp ChatCheckpoint) {
+	f, err := os.Open(s.Path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || cp.Offset > info.Size() || cp.HeadLen < 0 || cp.HeadLen > 256 || cp.Offset < 0 {
+		return
+	}
+	if info.Size() == cp.Size && info.ModTime().UnixNano() != cp.Modified {
+		return
+	}
+	if chatDigest(f, 0, int64(cp.HeadLen)) != cp.Head || chatDigest(f, max(0, cp.Offset-256), cp.Offset) != cp.Boundary {
+		return
+	}
+	s.info, s.Offset = info, cp.Offset
+	s.seenSize, s.seenMod, s.head, s.boundary, s.headLen = cp.Size, cp.Modified, cp.Head, cp.Boundary, cp.HeadLen
+	if cp.Offset < cp.Size {
+		s.seenSize = -1
+	}
 }
 
 // Scan reads bounded batches. An incomplete line remains unread until the
@@ -122,7 +164,11 @@ func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool,
 				if m.Kind == "tool" {
 					target = ToolTarget(m.Text)
 				}
-				refs = append(refs, ChatRef{ID: id, Kind: m.Kind, Preview: preview, Tool: m.Tool, Target: target, CallID: m.CallID, At: m.At, Offset: s.Offset, Length: n, Part: i, Error: m.Error})
+				r := ChatRef{ID: id, Kind: m.Kind, Preview: preview, Tool: m.Tool, Target: target, CallID: m.CallID, At: m.At, Offset: s.Offset, Length: n, Part: i, Error: m.Error}
+				refs = append(refs, r)
+				if s.Visit != nil {
+					s.Visit(r, m)
+				}
 			}
 		}
 		s.Offset += int64(n)
