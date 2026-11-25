@@ -74,8 +74,10 @@ type settingsForm struct {
 	addAction string
 	// phone is phone access; phoneAddress the address chosen, or "Tunnel"
 	// with phoneTunnel the one typed.
-	phone                     bool
-	phoneAddress, phoneTunnel string
+	phone                                            bool
+	phoneAddress, phoneTunnel                        string
+	cloudflareMode                                   int
+	cloudflareTunnel, cloudflareURL, cloudflareToken string
 	// pairRole is the role a phone pairs in: 0 answers, 1 watches only.
 	pairRole int
 	// query searches the settings; found are the names of those it finds,
@@ -174,6 +176,9 @@ func (a *App) openSettings() {
 		f.shell = filepath.Base(a.state.Shell[0])
 	}
 	f.phone = a.state.Phone.On
+	f.phoneTunnel = a.state.Phone.Address
+	f.cloudflareMode = cloudflareModeIndex(a.state.Phone.CloudflareMode)
+	f.cloudflareTunnel, f.cloudflareURL = a.state.Phone.CloudflareTunnel, a.state.Phone.CloudflareURL
 	if a.phone.srv != nil {
 		f.pairRole = roleIndex(a.phone.srv.PairRole())
 	}

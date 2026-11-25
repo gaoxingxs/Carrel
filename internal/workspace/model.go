@@ -129,6 +129,12 @@ type PhoneAccess struct {
 	On      bool   `json:"on,omitempty"`
 	Port    int    `json:"port,omitempty"`
 	Address string `json:"address,omitempty"`
+	// Provider selects a managed tunnel; Address retains the manual choice.
+	// Temporary public URLs and CLI credentials are never persisted here.
+	Provider         string `json:"provider,omitempty"`
+	CloudflareMode   string `json:"cloudflareMode,omitempty"`
+	CloudflareTunnel string `json:"cloudflareTunnel,omitempty"`
+	CloudflareURL    string `json:"cloudflareURL,omitempty"`
 }
 
 // Tool is an app added to open the project in: Command, from PATH or a

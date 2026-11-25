@@ -651,6 +651,14 @@ func (a *App) shutdown() {
 		return
 	}
 	a.cancel()
+	tunnelDone := a.phone.tunnelDone
+	a.stopPhoneTunnel()
+	if tunnelDone != nil {
+		select {
+		case <-tunnelDone:
+		case <-time.After(4 * time.Second):
+		}
+	}
 	if a.searchIndex != nil {
 		_ = a.searchIndex.Close()
 	}
