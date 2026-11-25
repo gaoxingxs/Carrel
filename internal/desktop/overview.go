@@ -319,9 +319,13 @@ func (a *App) agentCardBody(c *ui.Context, card agentCard, waits bool) {
 	} else if card.Status.State == "error" {
 		line, tone = card.Status.describe(), red
 	}
-	if line != "" {
-		ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).MaxLines(2).Grow(1).Shrink(0).Tooltip(line)
+	if line == "" {
+		line, tone = T("No activity yet"), faint
 	}
+	// Keep two lines of room even before activity arrives, so the footer
+	// stays at the bottom and does not jump as the preview changes.
+	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).LineHeight(1.5).
+		MaxLines(2).MinHeight(3 * textBody).Grow(1).Shrink(0).Tooltip(line)
 	ui.Row(c.Key("foot")).Gap(6).Children(func() {
 		if _, visible := card.Status.color(); visible {
 			ui.Box(c).Size(14, 14).Center().Shrink(0).Children(func() { statusDot(c, card.Status, 8) })

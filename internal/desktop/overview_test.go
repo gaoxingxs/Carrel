@@ -113,6 +113,25 @@ func TestAgentCardKeepsTwoLinePreviewAboveFooter(t *testing.T) {
 				if tt.HasText(card.Agent) || !projectOK || !branchOK || branch.X < project.X+project.W || branch.X+branch.W > bounds.X+bounds.W-10 {
 					t.Fatalf("card metadata missing or overlapping: project=%+v branch=%+v card=%+v", project, branch, bounds)
 				}
+				// No activity, one line and two lines occupy the same space,
+				// including a lone card with no taller neighbor to stretch it.
+				originalTitle := card.Title
+				for _, title := range []string{"", "正在检查", originalTitle} {
+					card.Title = title
+					tt.Frame()
+					tt.Advance(time.Second)
+					nextFoot, footOK := tt.Find(humanTime(card.Since))
+					nextCard, cardOK := tt.Find(Tf("Agent %s", card.Name))
+					if !footOK || !cardOK || nextFoot.Y != foot.Y || nextCard.H != bounds.H {
+						t.Fatalf("footer moved for activity %q: before=%+v after=%+v card=%+v", title, foot, nextFoot, nextCard)
+					}
+					if tt.HasText(T("No activity yet")) != (title == "") {
+						t.Fatalf("empty activity placeholder incorrect for %q", title)
+					}
+					if dir := os.Getenv("CARREL_CARD_SHOTS"); dir != "" && title == "" && size == 14 && width == 260 {
+						shot(t, tt, filepath.Join(dir, "card-empty.png"))
+					}
+				}
 				// A quiet or acknowledged status has no mark; its time starts
 				// at the preview's left edge instead of an empty icon column.
 				for _, state := range []agentStatus{{}, {State: "done", Seen: true}} {

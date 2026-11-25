@@ -125,6 +125,7 @@ var zh = map[string]string{
 	"Start a conversation":           "开始对话",
 	"Loading conversation…":          "正在读取对话…",
 	"No conversation recorded":       "暂无对话记录",
+	"No activity yet":                "暂无动态",
 	"Couldn't read the conversation": "无法读取对话",
 	"Jump to latest":                 "回到最新",
 	"Copy message":                   "复制消息",
