@@ -87,6 +87,7 @@ func (a *App) mergeCatalog() {
 		}
 	}
 	if changed {
+		a.contentRevision++
 		a.save()
 	}
 }

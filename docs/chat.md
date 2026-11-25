@@ -7,7 +7,7 @@ Carrel 的桌面 Chat 使用 MyGo v0.9.2 Native UI。Agent 仍由原有 CLI 命�
 ## 阅读与定位
 
 - Claude Code、Codex、Pi、CodeBuddy Code 的持久化记录支持 Chat / Terminal 切换；切换不会启动第二个 Agent。尚未绑定记录时显示原终端。
-- 右上角提问计数打开可搜索的用户消息目录，点击摘要定位原消息；上下箭头定位相邻提问。Windows/Linux 使用 Ctrl+Shift+F，macOS 使用 ⌘F。
+- 右侧短横线导航可悬停查看提问并点击跳转。Chat 右上角搜索按钮、Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开内联全文搜索，无搜索弹窗。Enter / Shift+Enter 定位下一处 / 上一处，Esc 关闭；命中工具输出时自动展开。左侧搜索和快捷搜索支持跨会话全文查找，详见 [全文搜索与性能](search.md)。
 - 上翻阅读时，新消息不会抢滚动位置；“Jump to latest”恢复跟随。分屏分别保存阅读位置和草稿。
 - 支持 Markdown 与代码复制。参考 [Orca](https://github.com/stablyai/orca) 的 Chat UI：连续的工具调用合成一行（“读取了 2 个文件，运行了 1 条命令”），失败数单独标出，展开后每次调用一行（动作 + 文件/命令/模式），再展开看输入、diff 和输出；读写文件的调用可直接打开文件。目标在增量索引时从工具输入中取出，不额外读取正文。用户消息为右侧气泡，过长时折叠；时间与复制在悬停时出现，不占行高；Agent 工作中时末行显示已用时间。超过 12,000 字节的正文可在原生只读编辑器查看全文。
 - Enter 发送，Shift+Enter 换行；中文输入法组词时不发送。普通消息最多 64 KiB。
@@ -70,7 +70,7 @@ Windows / Intel Core i7-1165G7 / MyGo v0.9.2。`ui.NewTester` 覆盖消息锚点
 
 本轮基准（与全套检查同时运行）：万条消息约 1.06 ms/frame、4,880 B/frame；空闲索引约 0.28 ms/op、488 B/op；问题解析约 0.14 ms/op、5,948 B/op。此前空闲环境测得万条消息约 0.61 ms/frame。基准是 CPU 测试帧，不代表 GPU FPS 或端到端响应时间，也不包括 MyGo 复制终端文本的成本。本轮原生窗口自检峰值工作集约 146 MiB，报告时 Go 堆约 18 MiB；包含整个应用的文件树、Git、终端及窗口资源，不是 Chat 的净增量。
 
-Chat 的更新取决于 CLI 写盘，不能保证逐 token 显示；记录按持久化顺序展示，目前没有重建 Pi 分支、Claude rewind 等活动分支视图。消息目录搜索当前提问摘要，不是全部日志全文搜索。
+Chat 的更新取决于 CLI 写盘，不能保证逐 token 显示；记录按持久化顺序展示，目前没有重建 Pi 分支、Claude rewind 等活动分支视图。全文搜索覆盖当前支持的四种 Agent 的完整文本记录，范围与显示边界见 [全文搜索](search.md)。
 
 ## 参考
 

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"carrel/internal/conversationsearch"
 	"sort"
 	"strings"
 	"unicode"
@@ -12,24 +13,62 @@ import (
 // by name and runs it, all from the keyboard.
 
 type paletteItem struct {
+	Label       string
 	Title, Hint string
 	Icon        string // an icon name, or an agent's name for its icon
 	Agent       bool
 	Run         func()
+	Hit         *conversationsearch.Hit
 }
 
 type commandPalette struct {
-	Open     bool
-	Query    string
-	Selected int
-	items    []paletteItem
-	shown    []paletteItem
-	shownFor string
+	rows        []paletteItem
+	rowsQuery   string
+	rowsVersion uint64
+	search      contentSearch
+	Open        bool
+	Query       string
+	Selected    int
+	items       []paletteItem
+	shown       []paletteItem
+	shownFor    string
 }
 
 func (a *App) openPalette() {
+	a.palette.search.stop()
 	a.palette = commandPalette{Open: true, items: a.paletteItems()}
 	a.palette.filter()
+}
+
+func (a *App) updatePaletteSearch() {
+	a.palette.filter()
+	a.globalSearch(&a.palette.search, a.palette.Query, 0, nil)
+}
+
+func (a *App) paletteRows() []paletteItem {
+	p := &a.palette
+	if p.rows != nil && p.rowsQuery == p.Query && p.rowsVersion == p.search.version {
+		return p.rows
+	}
+	n := len(p.shown)
+	if strings.TrimSpace(p.Query) != "" {
+		n = min(n, 6)
+	}
+	rows := append([]paletteItem(nil), p.shown[:n]...)
+	for _, hit := range p.search.result.Hits {
+		h := hit
+		if s := a.state.Session(h.Source); s != nil {
+			hint := s.Agent
+			if project := a.state.Project(s.ProjectID); project != nil {
+				hint = project.Name + " · " + hint
+			}
+			query := p.search.query
+			rows = append(rows, paletteItem{Title: s.Name, Hint: hint, Icon: s.Agent, Agent: true, Hit: &h, Run: func() { a.openSearchHit(h, query) }})
+		}
+	}
+	rows = append(rows, p.shown[n:]...)
+	p.rows, p.rowsQuery, p.rowsVersion = rows, p.Query, p.search.version
+	return rows
 }
 
 func (a *App) paletteItems() []paletteItem {
@@ -149,16 +188,21 @@ func (p *commandPalette) filter() {
 }
 
 func (a *App) runPalette(i int) {
-	if i < 0 || i >= len(a.palette.shown) {
+	rows := a.paletteRows()
+	if i < 0 || i >= len(rows) {
 		return
 	}
-	run := a.palette.shown[i].Run
+	run := rows[i].Run
 	a.palette.Open = false
+	a.palette.search.stop()
 	run()
 }
 
 func (a *App) paletteView(c *ui.Context) {
 	p := &a.palette
+	if p.Open && p.search.query != strings.TrimSpace(p.Query) {
+		a.updatePaletteSearch()
+	}
 	ui.DialogBase(c.Key("palette"), &p.Open, func(backdrop, panel ui.Element) {
 		// Held near the top, so that the list shrinking as one types does
 		// not move the field.
@@ -167,7 +211,7 @@ func (a *App) paletteView(c *ui.Context) {
 		panel.Width(620).MaxWidthPercent(90).Clip()
 		move := func(step int) func() {
 			return func() {
-				if n := len(p.shown); n > 0 {
+				if n := len(a.paletteRows()); n > 0 {
 					p.Selected = (p.Selected + step + n) % n
 					a.paletteList.ScrollIntoView(p.Selected)
 				}
@@ -175,21 +219,44 @@ func (a *App) paletteView(c *ui.Context) {
 		}
 		ui.Row(c).Height(52).Padding(0, 14, 0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(edge).Children(func() {
 			icon(c, "search").Size(17, 17).TextColor(muted)
-			ui.TextInputBase(c.Key("palette-query"), &p.Query).Label(T("Command palette")).Placeholder(T("Type a command, session or project")).Grow(1).FontSize(textTitle).AutoFocus().
-				OnChange(p.filter).OnSubmit(func() { a.runPalette(p.Selected) }).
+			ui.TextInputBase(c.Key("palette-query"), &p.Query).Label(T("Command palette")).Placeholder(T("Search commands, projects and conversations")).Grow(1).FontSize(textTitle).AutoFocus().
+				OnChange(a.updatePaletteSearch).OnSubmit(func() { a.runPalette(p.Selected) }).
 				OnShortcut(0, ui.KeyDown, move(1)).OnShortcut(0, ui.KeyUp, move(-1))
 			kbd(c, "esc")
 		})
 		p.filter()
+		if strings.TrimSpace(p.Query) != "" {
+			ui.Row(c).Padding(4, 12).Children(func() { a.searchScope(c, &p.search, p.Query, nil) })
+			a.searchStatus(c, &p.search)
+		}
 		defer paletteFoot(c)
-		if len(p.shown) == 0 {
+		items := a.paletteRows()
+		if len(items) == 0 {
 			ui.Text(c, T("No matches")).FontSize(textBody).TextColor(muted).Padding(18, 18)
 			return
 		}
-		rows := min(len(p.shown), 10)
-		ui.List(c.Key("palette-items"), &a.paletteList, len(p.shown), func(i int) {
-			item := p.shown[i]
-			e := ui.ButtonBase(c.Key(i)).Label(item.Title).Height(40).Padding(0, 10).Gap(12).Radius(radiusControl)
+		rows := min(len(items), 8)
+		listHeight := float32(12)
+		for i, item := range items[:rows] {
+			if item.Hit != nil {
+				listHeight += 76
+				if i == 0 || items[i-1].Hit == nil {
+					listHeight += 28
+				}
+			} else {
+				listHeight += 40
+			}
+		}
+		ui.List(c.Key("palette-items"), &a.paletteList, len(items), func(i int) {
+			item := items[i]
+			if item.Hit != nil && (i == 0 || items[i-1].Hit == nil) {
+				ui.Text(c, T("Conversation content")).FontSize(textMicro).TextColor(faint).Padding(6, 10, 3, 10)
+			}
+			height := float32(40)
+			if item.Hit != nil {
+				height = 76
+			}
+			e := ui.ButtonBase(c.Key(i)).Label(item.Title).Height(height).Padding(0, 10).Gap(12).Radius(radiusControl)
 			if i != p.Selected && e.Hovered() {
 				e.Background(fillHover)
 			}
@@ -207,6 +274,16 @@ func (a *App) paletteView(c *ui.Context) {
 				} else {
 					iconTile(c, item.Icon, muted)
 				}
+				if item.Hit != nil {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
+						ui.Row(c).Gap(10).Children(func() {
+							ui.Text(c, item.Title).FontSize(textSmall).SingleLine().Grow(1)
+							ui.Text(c, item.Hint).FontSize(textMicro).TextColor(faint).SingleLine().MaxWidth(180)
+						})
+						highlightedText(c, item.Hit.Snippet, p.search.query).FontSize(textBody).MaxHeight(38).Clip()
+					})
+					return
+				}
 				ui.Text(c, item.Title).FontSize(textLabel).SingleLine().Grow(1)
 				switch {
 				case strings.HasPrefix(item.Hint, "Ctrl") || strings.HasPrefix(item.Hint, "⌘"):
@@ -215,7 +292,19 @@ func (a *App) paletteView(c *ui.Context) {
 					ui.Text(c, item.Hint).FontSize(textSmall).TextColor(faint).SingleLine().MaxWidth(180)
 				}
 			}).OnClick(func() { a.runPalette(i) })
-		}).Height(float32(rows)*40 + 12).Padding(6)
+		}).Height(min(440, listHeight)).Padding(6)
+		if p.search.offset > 0 || p.search.result.More {
+			ui.Row(c).Padding(4, 12).Gap(8).Children(func() {
+				button(c, "palette-search-prev", T("Previous")).Height(26).Disabled(p.search.offset == 0 || p.search.busy).OnClick(func() {
+					p.Selected = 0
+					a.globalSearch(&p.search, p.Query, max(0, p.search.offset-globalSearchPage), nil)
+				})
+				button(c, "palette-search-next", T("Next")).Height(26).Disabled(!p.search.result.More || p.search.busy).OnClick(func() {
+					p.Selected = 0
+					a.globalSearch(&p.search, p.Query, p.search.offset+len(p.search.result.Hits), nil)
+				})
+			})
+		}
 	})
 }
 

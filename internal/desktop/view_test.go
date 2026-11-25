@@ -142,7 +142,7 @@ func TestSessionRenameAndFilter(t *testing.T) {
 	if a.state.Sessions[0].Name != "终端输入与布局" {
 		t.Fatal("rename not saved")
 	}
-	click(t, tt, "搜索项目或会话")
+	click(t, tt, T("Search projects and conversations"))
 	tt.Type("图谱")
 	tt.Advance(time.Second)
 	if tt.HasText("终端输入与布局") || !tt.HasText("检查 Git 图谱") {

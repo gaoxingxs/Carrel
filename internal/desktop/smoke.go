@@ -297,15 +297,28 @@ func (a *App) smokeChat(dir, id string) bool {
 		v := a.chats[id]
 		first, last := v.list.Visible()
 		v.showAnchors()
+		v.query = "incrementally"
 		return first <= v.users[11] && last >= v.users[11]
 	})
+	searched := false
+	for range 50 {
+		time.Sleep(100 * time.Millisecond)
+		if check(func() bool {
+			v := a.chats[id]
+			return !v.find.search.busy && len(v.find.search.result.Hits) == 40 && v.find.focusHit != nil
+		}) {
+			searched = true
+			break
+		}
+	}
+	check(func() bool { a.stepSearch(a.chats[id], 1); return true })
 	time.Sleep(350 * time.Millisecond)
 	if b, err := a.win.CapturePage(); err == nil {
 		_ = os.WriteFile(filepath.Join(dir, "native-chat-anchors.png"), b, 0600)
 	}
 	check(func() bool {
 		v := a.chats[id]
-		v.outline = false
+		v.closeSearch()
 		v.open["smoke-patch:0"] = true
 		v.list.ScrollToEnd()
 		return true
@@ -331,6 +344,6 @@ func (a *App) smokeChat(dir, id string) bool {
 	})
 	time.Sleep(350 * time.Millisecond)
 	return check(func() bool {
-		return diffOK && anchored && a.live[id].Term == term && a.live[id].Running && !a.chats[id].active
+		return diffOK && anchored && searched && a.live[id].Term == term && a.live[id].Running && !a.chats[id].active
 	})
 }
