@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"time"
@@ -39,6 +40,28 @@ type Watcher interface {
 	Close() error
 }
 
+// SizeHost lends a terminal's size to an interactive phone. Closing the
+// lease restores the previous viewer, or the desktop's latest size.
+type SizeHost interface {
+	TerminalSize(id string) (SizeLease, error)
+}
+
+type SizeLease interface {
+	Resize(cols, rows int) error
+	Close() error
+}
+
+type terminalSize struct{ cols, rows int }
+
+func validTerminalSize(cols, rows int) bool {
+	return cols >= 2 && cols <= 500 && rows >= 1 && rows <= 200
+}
+
+type terminalInput struct {
+	request request
+	done    chan error
+}
+
 // SetHost connects the server to the app.
 func (s *Server) SetHost(h Host) {
 	s.mu.Lock()
@@ -71,6 +94,10 @@ const (
 // closed, or the connection ends.
 type views struct {
 	chat, term context.CancelFunc
+	termID     string
+	sizes      chan terminalSize
+	inputs     chan terminalInput
+	termCtx    context.Context
 	// typed wakes the screen of a local terminal, which the input changed.
 	typed chan struct{}
 }
@@ -87,6 +114,7 @@ func (p *peer) stopTerm() {
 		p.views.term()
 		p.views.term = nil
 	}
+	p.views.termID, p.views.sizes, p.views.inputs, p.views.termCtx = "", nil, nil, nil
 }
 
 // deliver queues msg, waiting while the queue is full: a terminal's output
@@ -110,6 +138,8 @@ type request struct {
 	T    string `json:"t"`
 	ID   string `json:"id"`
 	Data string `json:"data"`
+	Cols int    `json:"cols"`
+	Rows int    `json:"rows"`
 	// An answer: the option's key, for the prompt named FP.
 	Key string `json:"key"`
 	FP  string `json:"fp"`
@@ -143,11 +173,32 @@ func (p *peer) handle(r request) {
 		p.stopTerm()
 		ctx, cancel := context.WithCancel(p.ctx)
 		p.views.term = cancel
-		go p.followTerm(ctx, host, r.ID)
+		p.views.termID = r.ID
+		p.views.sizes = make(chan terminalSize, 1)
+		p.views.inputs = make(chan terminalInput)
+		p.views.termCtx = ctx
+		sizes, inputs := p.views.sizes, p.views.inputs
+		go func() {
+			defer cancel() // wake an input waiting on a view that ended
+			p.followTerm(ctx, host, r.ID, sizes, inputs)
+		}()
+	case "resize":
+		if !p.answers() || r.ID != p.views.termID || p.views.sizes == nil || !validTerminalSize(r.Cols, r.Rows) {
+			return
+		}
+		// Coalesce rotation/keyboard animation to the latest size.
+		select {
+		case <-p.views.sizes:
+		default:
+		}
+		p.views.sizes <- terminalSize{r.Cols, r.Rows}
 	case "unterm":
 		p.stopTerm()
 	case "visible":
 		p.visible.Store(r.On)
+		if !r.On {
+			p.stopTerm()
+		}
 	case "push":
 		if err := p.subscribe(r.Sub, r.Hello); err != nil {
 			p.deliver(p.ctx, map[string]string{"t": "error", "error": err.Error()})
@@ -175,10 +226,26 @@ func (p *peer) handle(r request) {
 			return
 		}
 		var err error
-		if r.T == "paste" {
-			err = host.Paste(r.ID, r.Data)
+		if r.Cols != 0 || r.Rows != 0 {
+			// The view serializes size acquisition with input. Merely sending
+			// a resize frame first is insufficient: resize runs on another
+			// goroutine and could otherwise arrive after the key's redraw.
+			if !validTerminalSize(r.Cols, r.Rows) || r.ID != p.views.termID || p.views.inputs == nil {
+				return
+			}
+			input := terminalInput{r, make(chan error, 1)}
+			select {
+			case p.views.inputs <- input:
+				select {
+				case err = <-input.done:
+				case <-p.views.termCtx.Done():
+					return
+				}
+			case <-p.views.termCtx.Done():
+				return
+			}
 		} else {
-			err = host.Type(r.ID, []byte(r.Data))
+			err = typeRequest(host, r)
 		}
 		if err != nil {
 			p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "error": err.Error()})
@@ -189,6 +256,13 @@ func (p *peer) handle(r request) {
 		default:
 		}
 	}
+}
+
+func typeRequest(host Host, r request) error {
+	if r.T == "paste" {
+		return host.Paste(r.ID, r.Data)
+	}
+	return host.Type(r.ID, []byte(r.Data))
 }
 
 // followChat sends the end of the agent's conversation, then what is
@@ -248,22 +322,62 @@ func nonNil(e []agents.Entry) []agents.Entry {
 
 // followTerm sends a herdr-core terminal's output as it comes, in batches,
 // or the text at the end of a local terminal while it changes.
-func (p *peer) followTerm(ctx context.Context, host Host, id string) {
+func (p *peer) followTerm(ctx context.Context, host Host, id string, sizes <-chan terminalSize, inputs <-chan terminalInput) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	w, err := host.Watch(id)
 	if err != nil {
 		p.deliver(ctx, map[string]string{"t": "term", "id": id, "error": err.Error()})
 		return
 	}
 	if w == nil {
-		p.followScreen(ctx, host, id)
-		return
+		// A local terminal exposes text only. Reject a stale/malformed
+		// sized input without leaving the peer waiting on an unhandled channel.
+		go func() { defer cancel(); p.followScreen(ctx, host, id) }()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case input := <-inputs:
+				input.done <- errors.New("terminal does not support resizing")
+			}
+		}
+	}
+	defer w.Close()
+	sizeHost, resizable := host.(SizeHost)
+	var lease SizeLease
+	release := func() {
+		if lease != nil {
+			_ = lease.Close()
+			lease = nil
+		}
+	}
+	defer release()
+	resize := func(cols, rows int) error {
+		if !resizable || !p.answers() || ctx.Err() != nil {
+			return errors.New("terminal is not available for input")
+		}
+		if lease == nil {
+			lease, err = sizeHost.TerminalSize(id)
+		}
+		if ctx.Err() != nil || !p.answers() {
+			release()
+			return errors.New("terminal is not available for input")
+		}
+		if err == nil && lease != nil {
+			err = lease.Resize(cols, rows)
+		}
+		if err != nil {
+			release()
+		}
+		return err
 	}
 	go func() {
 		<-ctx.Done()
 		_ = w.Close()
 	}()
 	cols, rows := w.Size()
-	if !p.deliver(ctx, map[string]any{"t": "term", "id": id, "cols": cols, "rows": rows}) {
+	if !p.deliver(ctx, map[string]any{"t": "term", "id": id, "cols": cols, "rows": rows, "resizable": resizable}) {
 		return
 	}
 	type piece struct {
@@ -297,10 +411,37 @@ func (p *peer) followTerm(ctx context.Context, host Host, id string) {
 	}
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
+	defer timer.Stop()
 	for {
+		allowed, roleChanged := p.answerChanges()
+		if !allowed {
+			release()
+		}
 		select {
 		case <-ctx.Done():
 			return
+		case <-roleChanged:
+		case input := <-inputs:
+			// An older coalesced layout request must not override the size
+			// carried by the key. The peer waits for this input before it
+			// accepts the next request, so no newer size can be lost here.
+			select {
+			case <-sizes:
+			default:
+			}
+			r := input.request
+			err := resize(r.Cols, r.Rows)
+			if err == nil && p.answers() && ctx.Err() == nil {
+				err = typeRequest(host, r)
+			}
+			input.done <- err
+		case size := <-sizes:
+			if !resizable || !p.answers() || ctx.Err() != nil {
+				continue
+			}
+			if err := resize(size.cols, size.rows); err != nil {
+				p.deliver(ctx, map[string]string{"t": "error", "id": id, "error": err.Error()})
+			}
 		case <-timer.C:
 			if !flush() {
 				return

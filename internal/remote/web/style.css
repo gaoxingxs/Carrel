@@ -214,6 +214,10 @@ body.in-detail main { max-width: none; padding: 0; }
 .agent-view {
   position: fixed;
   inset: 0;
+  bottom: auto;
+  height: 100dvh;
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -263,6 +267,7 @@ body.in-detail main { max-width: none; padding: 0; }
 .pane {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 4px max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left));
@@ -317,8 +322,21 @@ body.in-detail main { max-width: none; padding: 0; }
 .steps { padding: 4px 10px 0; }
 .step { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; font-size: 13px; }
 
-.pane.term { padding-left: 8px; padding-right: 8px; }
-.xterm-box { display: inline-block; min-width: 100%; }
+.pane.term { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+.pane.term.interactive { overflow-x: hidden; overflow-y: auto; }
+.xterm-box { width: 100%; height: 100%; min-width: 0; }
+.bounded-input .xterm-helper-textarea {
+  left: var(--carrel-input-x) !important;
+  top: var(--carrel-input-y) !important;
+  width: 1px !important;
+  height: var(--carrel-input-height) !important;
+}
+.bounded-input .composition-view {
+  left: var(--carrel-preedit-x) !important;
+  top: var(--carrel-input-y) !important;
+  max-width: var(--carrel-preedit-width);
+  overflow: hidden;
+}
 pre.tty { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); line-height: 1.35; }
 
 .composer {
@@ -589,7 +607,7 @@ body:has(.phead) .bar { display: none; }
 .card[data-state="shell"] .state::before { background: transparent; border: 1.5px solid var(--faint); width: 7px; height: 7px; }
 
 /* The terminal: its text size at hand over its corner. */
-.term-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.term-wrap { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .term-wrap[hidden] { display: none; }
 .term-wrap .pane { flex: 1; }
 .term-tools {

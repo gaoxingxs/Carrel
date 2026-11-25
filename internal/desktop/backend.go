@@ -106,6 +106,9 @@ type coreConn struct {
 	writes     [][]byte
 	cols, rows int
 	closed     bool
+	screen     *terminal.Terminal
+	phoneSizes []*phoneSize
+	applied    [2]int
 }
 
 func newCoreConn(cols, rows int) *coreConn {
@@ -126,7 +129,7 @@ func (c *coreConn) attach(s *hc.Stream) {
 		_, _ = s.Write(w)
 	}
 	c.writes = nil
-	_ = s.Resize(c.cols, c.rows)
+	_ = c.applySize()
 	c.cond.Broadcast()
 }
 
@@ -166,13 +169,9 @@ func (c *coreConn) Write(p []byte) (int, error) {
 
 func (c *coreConn) Resize(cols, rows int) error {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.cols, c.rows = cols, rows
-	s := c.stream
-	c.mu.Unlock()
-	if s != nil {
-		return s.Resize(cols, rows)
-	}
-	return nil
+	return c.applySize()
 }
 
 // Close detaches. The program keeps running in the core.

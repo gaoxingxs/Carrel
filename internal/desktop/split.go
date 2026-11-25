@@ -147,6 +147,9 @@ func (a *App) terminalPaneWith(c *ui.Context, id string, l *liveSession, focus, 
 			} else {
 				ui.Column(c.Key("terminal-view")).Absolute().Fill().Transition(paneEnter).Children(func() {
 					tv := terminal.View(c.Key("term-"+id), l.Term).Grow(1).FillWidth().MinHeight(0)
+					if l.Conn != nil {
+						tv.ObserveInput(l.Conn.desktopInput)
+					}
 					if focus {
 						tv.AutoFocus()
 					}
