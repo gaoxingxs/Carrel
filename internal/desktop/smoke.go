@@ -102,9 +102,12 @@ func (a *App) startSmoke(dir string) {
 				_ = os.WriteFile(filepath.Join(dir, "native-tasks.png"), board, 0600)
 			}
 		}
-		chatOK := false
+		chatOK, activityOK := false, false
 		if os.Getenv("CARREL_SMOKE_CHAT") == "1" {
 			chatOK = a.smokeChat(dir, s.ID)
+			if chatOK {
+				activityOK = a.smokeAgentActivity(dir, s.ID)
+			}
 		}
 		var mem runtime.MemStats
 		if os.Getenv("CARREL_SMOKE_USAGE") == "1" {
@@ -158,6 +161,7 @@ func (a *App) startSmoke(dir string) {
 		report["attentionBadge"] = attention
 		if os.Getenv("CARREL_SMOKE_CHAT") == "1" {
 			report["chatAnchorsAndTerminal"] = chatOK
+			report["agentActivity"] = activityOK
 		}
 		if err != nil {
 			report["captureError"] = err.Error()
@@ -171,6 +175,63 @@ func (a *App) startSmoke(dir string) {
 		}
 		a.win.Close()
 	}()
+}
+
+// Verify the board against the same synthetic log as smokeChat. The only
+// running process remains the self-test shell; no agent task is submitted.
+func (a *App) smokeAgentActivity(dir, id string) bool {
+	check := func(fn func() bool) bool {
+		result := make(chan bool, 1)
+		a.post(func() { result <- fn() })
+		select {
+		case ok := <-result:
+			return ok
+		case <-time.After(3 * time.Second):
+			return false
+		}
+	}
+	wait := func(want string) bool {
+		for range 50 {
+			if check(func() bool { text, _ := a.cardActivity(id, a.live[id]); return text == want }) {
+				return true
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		return false
+	}
+	if !check(func() bool {
+		a.live[id].Status = agentStatus{State: "working", Since: time.Now()}
+		a.showOverview()
+		return true
+	}) {
+		return false
+	}
+	defer check(func() bool { a.overview = false; a.live[id].Status = agentStatus{}; return true })
+	if !wait(Tf("Editing %s", "main.go")) {
+		return false
+	}
+	// Let the terminal-to-board transition finish before capturing the frame.
+	time.Sleep(350 * time.Millisecond)
+	if b, err := a.win.CapturePage(); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, "native-agent-activity.png"), b, 0600)
+	}
+	appendRecord := func(record any) bool {
+		data, err := json.Marshal(record)
+		if err != nil {
+			return false
+		}
+		f, err := os.OpenFile(filepath.Join(dir, "chat-fixture.jsonl"), os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			return false
+		}
+		_, err = f.Write(append(data, '\n'))
+		_ = f.Close()
+		return err == nil
+	}
+	if !appendRecord(map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "smoke-patch", "is_error": true, "content": "self-test failure"}}}}) || !wait(Tf("Failed: %s", "main.go")) {
+		return false
+	}
+	return appendRecord(map[string]any{"type": "assistant", "message": map[string]any{"stop_reason": "end_turn", "content": "Activity self-test complete"}}) && wait(Tf("Replied: %s", "Activity self-test complete"))
 }
 
 // smokeChat uses a synthetic transcript on the existing shell. The composer
@@ -236,15 +297,28 @@ func (a *App) smokeChat(dir, id string) bool {
 		v := a.chats[id]
 		first, last := v.list.Visible()
 		v.showAnchors()
+		v.query = "incrementally"
 		return first <= v.users[11] && last >= v.users[11]
 	})
+	searched := false
+	for range 50 {
+		time.Sleep(100 * time.Millisecond)
+		if check(func() bool {
+			v := a.chats[id]
+			return !v.find.search.busy && len(v.find.search.result.Hits) == 40 && v.find.focusHit != nil
+		}) {
+			searched = true
+			break
+		}
+	}
+	check(func() bool { a.stepSearch(a.chats[id], 1); return true })
 	time.Sleep(350 * time.Millisecond)
 	if b, err := a.win.CapturePage(); err == nil {
 		_ = os.WriteFile(filepath.Join(dir, "native-chat-anchors.png"), b, 0600)
 	}
 	check(func() bool {
 		v := a.chats[id]
-		v.outline = false
+		v.closeSearch()
 		v.open["smoke-patch:0"] = true
 		v.list.ScrollToEnd()
 		return true
@@ -270,6 +344,6 @@ func (a *App) smokeChat(dir, id string) bool {
 	})
 	time.Sleep(350 * time.Millisecond)
 	return check(func() bool {
-		return diffOK && anchored && a.live[id].Term == term && a.live[id].Running && !a.chats[id].active
+		return diffOK && anchored && searched && a.live[id].Term == term && a.live[id].Running && !a.chats[id].active
 	})
 }

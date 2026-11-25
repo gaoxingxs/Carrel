@@ -71,7 +71,7 @@ func (a *App) keyBindings() []keyBinding {
 		{"Views", "Focus mode", appMod, ui.KeyB, "B", func() { a.focusMode = !a.focusMode }},
 		{"Files and chat", "Save", ui.Cmd, 0, "S", nil},
 		{"Files and chat", "Search in files", appMod, 0, "F", nil},
-		{"Files and chat", "Search your messages", appMod, 0, "F", nil},
+		{"Files and chat", "Search conversation", appMod, 0, "F", nil},
 	}
 }
 
@@ -103,11 +103,18 @@ func keyCaps(mods ui.Modifiers, key string) []string {
 }
 
 func (a *App) shortcuts(c *ui.Context) {
-	if v := a.chats[a.state.ActiveSession]; v != nil && !v.terminal && !a.overview && !a.tasks.Open && !a.usage.Open && a.preview == nil {
-		if c.Shortcut(appMod, ui.KeyF) {
+	// Ctrl+K is a search entry outside Terminal; terminal programs keep it.
+	if !mac && (a.live[a.state.ActiveSession] == nil || a.chats[a.state.ActiveSession] != nil && !a.chats[a.state.ActiveSession].terminal) && c.Shortcut(ui.Ctrl, ui.KeyK) {
+		a.openPalette()
+	}
+	if v := a.chats[a.state.ActiveSession]; v != nil && !v.terminal && !a.overview && !a.tasks.Open && !a.usage.Open && a.preview == nil && !a.palette.Open {
+		if c.Shortcut(appMod, ui.KeyF) || !mac && c.Shortcut(ui.Ctrl, ui.KeyF) {
 			v.showAnchors()
 		}
-	} else if c.Shortcut(appMod, ui.KeyF) {
+		if v.outline && c.Shortcut(0, ui.KeyEscape) {
+			v.closeSearch()
+		}
+	} else if !a.palette.Open && c.Shortcut(appMod, ui.KeyF) {
 		a.openFileSearch()
 	}
 	for _, k := range a.keyBindings() {

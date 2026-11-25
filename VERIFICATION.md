@@ -69,3 +69,13 @@ Windows amd64、Intel i7-1165G7、Go 1.27.3。依赖升级至 MyGo 0.9.2；Windo
 原始报告、截图和基准输出在 [artifacts/verification](artifacts/verification)。UI 截图还包括 [项目表单](artifacts/native-project-dialog.png)、[差异](artifacts/native-diff.png)、[图谱](artifacts/native-git-graph.png)。截图中的演示仓库和会话由测试生成，应用首次运行不会注入演示数据。
 
 当前边界：Windows 已实测；macOS/Linux 尚未实测。Gemini/OpenCode 提供启动预设，本机未安装，未执行其实际运行测试。应用管理从工作台启动的会话，未批量导入其他 CLI 的既有会话；可使用各 CLI 的恢复参数打开它们。终端快照和 Agent 模型上下文分别由工作台和相应 CLI 管理。
+
+## 2026-11-25 完整对话搜索
+
+实现与性能见 [全文搜索](docs/search.md)。后台索引测试、原生 UI 搜索与导航测试、中文文案检查、`go vet -tags=mygo_nowebview ./...` 及 Windows 正式构建通过。
+
+完整测试首轮发现两个搜索结果标签回归，已修复并定向验证；新搜索入口的名称变化已同步更新测试。除此之外，`TestChatNativePTYRoundTrip`、`TestChatNativePTYQuestionnaire` 在发送等待阶段超时，两项均在未修改基线 `cbf7275` 的独立工作树复现。其余回归测试已运行，不能将完整测试集写为全部通过。
+
+原生窗口合成会话搜索自检通过，报告位于 `artifacts/search-verification/smoke.json`；测试窗口已关闭。搜索截图为 `artifacts/search-chat.png`、`artifacts/search-sidebar.png`、`artifacts/search-palette.png`。本轮没有向真实 Agent 提交任务。
+
+合并到 `main`（合并前 `4b5adef`）时保留文件搜索、Agent 活动与 Git 功能。13 项相关原生 UI 回归、全文索引 / 会话解析 / 文案 / 文件搜索后端测试、`go vet -tags=mygo_nowebview ./...` 及 Windows 构建通过。上述两项 PTY 测试在合并结果和未修改的 `4b5adef` 上均于 `chat_test.go:503` 超时，未计为通过。

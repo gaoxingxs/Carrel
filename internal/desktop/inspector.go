@@ -155,6 +155,11 @@ func (a *App) changesView(c *ui.Context) {
 		a.problemPanel(c, "branch", title, detail, nil)
 		return
 	}
+	a.worktreeChangesView(c)
+	a.commitComposer(c)
+}
+
+func (a *App) worktreeChangesView(c *ui.Context) {
 	if len(a.git.Changes) == 0 {
 		a.emptyPanel(c, "check", T("Nothing changed"))
 		return
@@ -184,7 +189,7 @@ func (a *App) changesView(c *ui.Context) {
 			a.changeRow(c, ch, status).OnClick(func() { a.openDiff(ch) })
 			a.indexButtons(c, ch, 24, row.Hovered())
 		})
-	}).Grow(1).Padding(0, barRoom, 4, 0)
+	}).Grow(1).MinHeight(0).Padding(0, barRoom, 4, 0)
 }
 
 // graphColor is a lane's color in the palette in use.
@@ -303,7 +308,7 @@ func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index in
 func (a *App) indexButtons(c *ui.Context, ch gitrepo.Change, size float32, shown bool) {
 	reveal := func(e ui.Element) ui.Element {
 		on := shown || e.Focused() || e.Hovered()
-		return e.Opacity(e.AnimateTo("shown", map[bool]float32{true: 1, false: 0}[on], ui.Animation{Duration: 100 * time.Millisecond, NonMotion: true}))
+		return e.Disabled(a.gitWriting()).Opacity(e.AnimateTo("shown", map[bool]float32{true: 1, false: 0}[on], ui.Animation{Duration: 100 * time.Millisecond, NonMotion: true}))
 	}
 	if ch.Index != " " && ch.Index != "?" {
 		reveal(iconButton(c, "unstage", "arrow", Tf("Unstage %s", ch.Path)).Size(size, size)).OnClick(func() { a.changeIndex(ch, false) })

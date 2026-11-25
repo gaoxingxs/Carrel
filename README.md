@@ -16,7 +16,7 @@ Windows 直接打开 `dist/windows-amd64/Carrel.exe`。请保留同目录的 `gh
 
 在终端里直接运行 `claude`、`codex` 等 CLI 也会被识别，并加入项目的会话列表。
 
-Claude Code、Codex、Pi 和 CodeBuddy 的会话支持原生 **Chat / Terminal** 双视图。CLI 继续在原终端运行，Chat 增量读取其会话记录；切换视图不启动第二个 Agent，不使用 ACP。右上角的提问计数可打开可搜索目录，点击用户消息快速定位；上下箭头跳到相邻提问，Ctrl+Shift+F（macOS ⌘F）打开目录。上翻阅读时新消息不会抢滚动位置，“回到最新”恢复跟随。工具输出默认折叠，长消息可打开全文。可识别的问卷在 Chat 中支持单选、多选、自定义回答、补充说明、连续问题、字段填写和最终确认；每一步核对 CLI 状态，返回问题时保留草稿。详情与验证边界见 [Chat 视图](docs/chat.md)。
+Claude Code、Codex、Pi 和 CodeBuddy 的会话支持原生 **Chat / Terminal** 双视图。CLI 继续在原终端运行，Chat 增量读取其会话记录；切换视图不启动第二个 Agent，不使用 ACP。右侧提问导航可定位用户消息；Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开右上角内联全文搜索，支持提问、AI 回复和工具输入输出，高亮命中内容。左侧搜索与快捷搜索也可查找完整对话并直达命中位置，详见 [全文搜索](docs/search.md)。上翻阅读时新消息不会抢滚动位置，“回到最新”恢复跟随。工具输出默认折叠，长消息可打开全文。可识别的问卷在 Chat 中支持单选、多选、自定义回答、补充说明、连续问题、字段填写和最终确认；每一步核对 CLI 状态，返回问题时保留草稿。详情与验证边界见 [Chat 视图](docs/chat.md)。
 
 项目列表上方的 **Tasks / 待办** 提供四象限任务面板：先记录，再选择项目和 Agent 开始执行；每个任务创建独立工作树，自动传入任务内容。支持拖动调整象限、搜索、完成和恢复。Windows/Linux 快捷键 Ctrl+Shift+D，macOS ⌘D。详见 [交互调研与性能验证](docs/tasks.md)。
 
@@ -24,15 +24,17 @@ Claude Code、Codex、Pi 和 CodeBuddy 的会话支持原生 **Chat / Terminal**
 
 有 worktree 的项目按“项目 → 主目录 / 工作树 → 会话”显示，点击分支行直接切换，箭头只展开收起。没有 worktree 的项目保持普通列表。项目行的分支图标（Ctrl+Shift+N）打开创建与管理窗口。文件、Git、新终端和外部编辑器跟随所选目录；已有终端继续在原目录运行，切回会恢复本次打开窗口期间上次查看的标签和分屏。支持新建分支、已有分支及发现外部 worktree。移除仅适用于 Carrel 创建的干净目录，需要确认并保留分支和历史；终端未停止、文件未保存、有未跟踪或被忽略文件时会阻止移除。详见 [交互调研、资源开销和验证](docs/worktrees.md)。
 
+变更面板可输入提交信息、暂存全部并提交已暂存内容，未暂存修改保留。也可选择 Codex、Claude Code、Pi 或 CodeBuddy Code 单次生成提交信息，选择会记住，结果可继续编辑。Git 图谱工具栏可推送当前分支，确认远程仓库与目标分支，并可建立上游跟踪；非快进会被拒绝。详情见 [Git 操作](docs/git-actions.md)。
+
 本机安装了 [herdr-core](https://github.com/herdrdev/herdr-core)（`hc` 在 PATH 中）时，终端运行在 herdr-core 里：关闭窗口只是分离，程序继续运行，再次打开会恢复标签页和画面；关闭标签页或停止会话才会结束程序。未安装时使用本机 ConPTY，关闭窗口即结束终端。设置中显示当前的终端后端。
 
 启动参数每行一个参数，含空格的路径作为整行填写，不加外层引号。可以输入 CLI 的 `resume` 子命令及会话 ID，打开已有的 Agent 对话。
 
-会话按最近活动排序。右键会话可重命名、停止、重新启动；右键项目可编辑目录或移除项目。终端支持中文输入、ANSI 彩色、滚动历史、鼠标、复制粘贴与原生右键菜单。
+会话按最近活动排序。右键会话可重命名、停止、重新启动；右键项目可编辑目录或移除项目。使用 herdr-core 时，右键运行中的会话可以“启动子 Agent”，Agent 通过 `hc run --bg` 创建的子终端也会自动显示为可折叠会话树；支持独立查看 Chat / Terminal、继续交互和窗口重开后的恢复。详见 [子 Agent 的调研、实现与验证](docs/subagents.md)。终端支持中文输入、ANSI 彩色、滚动历史、鼠标、复制粘贴与原生右键菜单。
 
 退出时会保存终端快照。重启应用可查看历史；**重新启动**会启动原先的命令，恢复 Agent 的模型上下文需要该 CLI 的 `resume` 功能。工作台不会把一段终端历史冒充为仍在运行的 Agent 会话。
 
-应用快捷键在 Windows 和 Linux 上是 Ctrl+Shift，在 macOS 上是 ⌘；单独的 Ctrl 键留给终端里的程序（如 Ctrl+R 搜索历史）。
+应用快捷键在 Windows 和 Linux 上是 Ctrl+Shift，在 macOS 上是 ⌘；Terminal 里的单独 Ctrl 键留给终端程序（如 Ctrl+R 搜索历史）。Chat 下另外支持 Ctrl+F 搜索当前对话、Ctrl+K 打开快捷搜索。
 
 | Windows / Linux | macOS | 功能 |
 | --- | --- | --- |

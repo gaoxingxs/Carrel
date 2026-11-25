@@ -1,13 +1,13 @@
 # CLI Chat 视图
 
-Carrel 的桌面 Chat 使用 MyGo v0.9.2 Native UI。Agent 仍由原有 CLI 命令启动，使用同一个 PTY、本机配置和会话；不使用 ACP、SDK、app-server 或 WebView。
+Carrel 的桌面 Chat 使用 MyGo v0.10.0 Native UI。Agent 仍由原有 CLI 命令启动，使用同一个 PTY、本机配置和会话；不使用 ACP、SDK、app-server 或 WebView。
 
 支持 herdr-core 管理的终端。Chat 与 Terminal 共用 `terminal.Terminal`；herdr-core 模式下输入经 `coreConn → hc.Stream` 发回原 CLI，屏幕输出由同一连接提供。消息正文仍增量读取 CLI 会话文件。核心连接丢失时禁止发送，恢复连接后重新核对进程和当前问题。
 
 ## 阅读与定位
 
 - Claude Code、Codex、Pi、CodeBuddy Code 的持久化记录支持 Chat / Terminal 切换；切换不会启动第二个 Agent。尚未绑定记录时显示原终端。
-- 右上角提问计数打开可搜索的用户消息目录，点击摘要定位原消息；上下箭头定位相邻提问。Windows/Linux 使用 Ctrl+Shift+F，macOS 使用 ⌘F。
+- 右侧短横线导航可悬停查看提问并点击跳转。Chat 右上角搜索按钮、Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开内联全文搜索，无搜索弹窗。Enter / Shift+Enter 定位下一处 / 上一处，Esc 关闭；命中工具输出时自动展开。左侧搜索和快捷搜索支持跨会话全文查找，详见 [全文搜索与性能](search.md)。
 - 上翻阅读时，新消息不会抢滚动位置；“Jump to latest”恢复跟随。分屏分别保存阅读位置和草稿。
 - 支持 Markdown 与代码复制。参考 [Orca](https://github.com/stablyai/orca) 的 Chat UI：连续的工具调用合成一行（“读取了 2 个文件，运行了 1 条命令”），失败数单独标出，展开后每次调用一行（动作 + 文件/命令/模式），再展开看输入、diff 和输出；读写文件的调用可直接打开文件。目标在增量索引时从工具输入中取出，不额外读取正文。用户消息为右侧气泡，过长时折叠；时间与复制在悬停时出现，不占行高；Agent 工作中时末行显示已用时间。超过 12,000 字节的正文可在原生只读编辑器查看全文。
 - Enter 发送，Shift+Enter 换行；中文输入法组词时不发送。普通消息最多 64 KiB。
@@ -17,6 +17,17 @@ Carrel 的桌面 Chat 使用 MyGo v0.9.2 Native UI。Agent 仍由原有 CLI 命�
 - Enter 之前被中断（外部输入、切到 Terminal、隐藏 Chat、进程变更）时不按 Enter；已粘贴的文字留在 CLI 输入框，重试只补 Enter，不重复粘贴。其他输入介入后不再认领该文字。
 - Enter 之后只有 CLI 自己的记录才算发送成功：发送后新追加的用户消息，或 Claude Code 排队时写下的 `queue-operation`/`enqueue`。确认由发送任务自己增量读取，隐藏 Chat 不影响。会话记录尚未生成时等待 CLI 创建；尚未绑定会话记录时无从确认，Enter 送达即视为已发送。Agent 空闲时 8 秒、工作中 10 分钟仍未确认，或进程变更时保留草稿并锁定 Chat，提示到终端核对，不自动重发；切到 Terminal 即解除锁定。
 - 发送或保存粘贴图片期间若会话记录路径变化（首条消息生成文件、`/clear`），草稿、附件和发送状态转入新视图。
+
+## 命令、模型与分支
+
+- 输入 `/` 可选择命令，Enter 补全并执行，Tab 或点击建议只补全；含参数的命令可补全后继续编辑。`@` 文件和 `$` 技能仍只补全。命令送入原 CLI，等待它打开交互期间暂停发送后续消息。
+- 输入区的模型和思考等级可点击，分别打开 CLI 的 `/model`；Pi 的思考入口打开 `/thinking`。草稿和附件保留，不会作为设置命令的参数发送。
+- Codex 的编号模型／思考菜单、Claude Code 的编号模型菜单和左右调整 effort、Pi 的模型与 Thinking Level 菜单可在 Chat 内操作。只显示 CLI 实际提供的选项；上一项／下一项用于滚动 CLI 的长列表。选择前检查进程及界面，先确认光标落在目标选项再提交。Claude 菜单明确提供 `s` 时只应用于本次会话。模型和思考等级标签仍以 CLI 会话记录报告的状态为准，某些 CLI 要到下一轮对话才更新标签。
+- 未识别的菜单保留原终端交互；仅打印到终端的命令输出会打开 Terminal，避免命令结果消失。Agent 正在工作的命令保持 Chat。
+- 输入区下方分支可点击，按会话工作目录后台读取仓库的本地分支，支持筛选和切换。不会跟随右侧检查器切到别的仓库；同目录 Agent 工作或 Git 写操作进行中时禁止切换。Git 自行拒绝会覆盖本地修改或已被另一 worktree 占用的分支；不强制切换、不自动 stash，不运行 checkout hook。远程分支和新建 worktree 继续使用工作区相关入口。
+- 模型菜单复用已有可见终端探测，没有额外常驻轮询；分支列表仅打开时读取，所有 Git 操作在后台执行。
+
+`TestChatNativePTYModelPicker` 在 Windows ConPTY 中运行本地模拟 CLI，验证输入 `/model`、选择模型、选择思考等级、实际结果写盘和进程退出后的输入保护。未调用真实模型。`ui.NewTester` 覆盖补全、草稿保留、菜单布局与会话仓库的分支切换；Git 测试覆盖冲突拒绝、过期分支和 worktree 占用。
 
 ## 在 Chat 回答
 
@@ -70,7 +81,7 @@ Windows / Intel Core i7-1165G7 / MyGo v0.9.2。`ui.NewTester` 覆盖消息锚点
 
 本轮基准（与全套检查同时运行）：万条消息约 1.06 ms/frame、4,880 B/frame；空闲索引约 0.28 ms/op、488 B/op；问题解析约 0.14 ms/op、5,948 B/op。此前空闲环境测得万条消息约 0.61 ms/frame。基准是 CPU 测试帧，不代表 GPU FPS 或端到端响应时间，也不包括 MyGo 复制终端文本的成本。本轮原生窗口自检峰值工作集约 146 MiB，报告时 Go 堆约 18 MiB；包含整个应用的文件树、Git、终端及窗口资源，不是 Chat 的净增量。
 
-Chat 的更新取决于 CLI 写盘，不能保证逐 token 显示；记录按持久化顺序展示，目前没有重建 Pi 分支、Claude rewind 等活动分支视图。消息目录搜索当前提问摘要，不是全部日志全文搜索。
+Chat 的更新取决于 CLI 写盘，不能保证逐 token 显示；记录按持久化顺序展示，目前没有重建 Pi 分支、Claude rewind 等活动分支视图。全文搜索覆盖当前支持的四种 Agent 的完整文本记录，范围与显示边界见 [全文搜索](search.md)。
 
 ## 参考
 

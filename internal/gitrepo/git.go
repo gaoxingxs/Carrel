@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -26,11 +27,23 @@ type Status struct {
 
 type limitedBuffer struct {
 	bytes.Buffer
-	max int
+	max                 int
+	truncate, truncated bool
+}
+
+// Do not inherit bytes.Buffer.ReadFrom: io.Copy would bypass Write's limit.
+func (b *limitedBuffer) ReadFrom(r io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{b}, r)
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if b.Len()+len(p) > b.max {
+		if b.truncate {
+			n := len(p)
+			b.Buffer.Write(p[:max(0, b.max-b.Len())])
+			b.truncated = true
+			return n, nil
+		}
 		return 0, errors.New(i18n.T("Git's output is over 4 MB"))
 	}
 	return b.Buffer.Write(p)
@@ -45,30 +58,41 @@ func runEnv(ctx context.Context, root string, env []string, args ...string) (str
 }
 
 func runTimed(ctx context.Context, timeout time.Duration, root string, env []string, args ...string) (string, error) {
+	return runInput(ctx, timeout, root, env, nil, args...)
+}
+
+func runInput(ctx context.Context, timeout time.Duration, root string, env []string, input io.Reader, args ...string) (string, error) {
+	out, _, err := runOutput(ctx, timeout, root, env, input, 4<<20, false, args...)
+	return out, err
+}
+
+func runOutput(ctx context.Context, timeout time.Duration, root string, env []string, input io.Reader, limit int, truncate bool, args ...string) (string, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	base := []string{"--no-optional-locks", "-c", "core.quotepath=false", "-c", "color.ui=false", "-C", root}
 	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
+	cmd.Stdin = input
+	cmd.WaitDelay = 2 * time.Second
 	if env != nil {
 		cmd.Env = append(os.Environ(), env...)
 	}
 	hideWindow(cmd)
 	var out limitedBuffer
-	out.max = 4 << 20
+	out.max, out.truncate = limit, truncate
 	var stderr limitedBuffer
 	stderr.max = 4 << 20
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", false, ctx.Err()
 		}
 		message := strings.TrimSpace(stderr.String())
 		if message == "" {
 			message = err.Error()
 		}
-		return "", fmt.Errorf("Git: %s", message)
+		return "", false, fmt.Errorf("Git: %s", message)
 	}
-	return out.String(), nil
+	return out.String(), out.truncated, nil
 }
 
 func ReadStatus(ctx context.Context, root string) (Status, error) {

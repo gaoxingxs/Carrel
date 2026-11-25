@@ -210,9 +210,10 @@ func (a *App) startTask() {
 		prompt += "\n\n" + copyTask.Notes
 	}
 	a.taskStart.Busy, a.taskStart.Error = true, ""
+	core := a.core != nil && !a.state.LocalTerminals
 	go func() {
 		// Fail missing executables before allocating a checkout.
-		_, err := commandWithPrompt(f.Agent, program, args, project, prompt)
+		_, err := commandWithPrompt(f.Agent, program, args, project, prompt, core)
 		var w workspace.Worktree
 		var command []string
 		allocated := false
@@ -221,7 +222,7 @@ func (a *App) startTask() {
 			allocated = err == nil
 		}
 		if err == nil {
-			command, err = commandWithPrompt(f.Agent, program, args, workspace.InWorktree(project, w), prompt)
+			command, err = commandWithPrompt(f.Agent, program, args, workspace.InWorktree(project, w), prompt, core)
 		}
 		a.post(func() {
 			a.taskStart.Busy = false

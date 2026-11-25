@@ -42,6 +42,7 @@ type chatComplete struct {
 	// accept is set by Enter, Tab or a click, between frames, and applied
 	// as the composer is built.
 	accept bool
+	submit bool // Enter executes a slash selection; Tab only completes it.
 }
 
 // chatIndex is what a sigil completes from, read off the window's thread
@@ -63,12 +64,17 @@ func (a *App) chatCompletion(id string, v *chatView, input ui.Element) {
 		cp.accept = false
 		if cp.hi >= 0 && cp.hi < len(cp.items) && cp.sigil != 0 {
 			s := cp.items[cp.hi].insert
+			submit := cp.submit && cp.sigil == '/'
+			cp.submit = false
 			if !strings.HasSuffix(s, "/") {
 				s += " "
 			}
 			input.ReplaceText(cp.start, cp.end, s)
 			input.Focus()
 			cp.sigil, cp.items = 0, nil
+			if submit {
+				a.sendChat(id, v, v.draft)
+			}
 			return
 		}
 	}
@@ -123,6 +129,7 @@ func (v *chatView) chatCompleteKey(k ui.TextKey) bool {
 		cp.hi, cp.moved = (cp.hi-1+len(cp.items))%len(cp.items), true
 	case ui.KeyEnter, ui.KeyTab:
 		cp.accept = true
+		cp.submit = k.Key == ui.KeyEnter
 	case ui.KeyEscape:
 		cp.dismissed, cp.sigil, cp.items = cp.start+1, 0, nil
 	default:
@@ -340,7 +347,7 @@ func chatBuiltins(agent string) [][2]string {
 		}
 	case "Pi":
 		return [][2]string{
-			{"model", T("Choose the model")}, {"settings", T("Open settings")}, {"new", T("Start a new session")},
+			{"model", T("Choose the model")}, {"thinking", T("Choose thinking effort")}, {"settings", T("Open settings")}, {"new", T("Start a new session")},
 			{"resume", T("Resume an earlier session")}, {"tree", T("Move in the session tree")}, {"fork", T("Fork from an earlier message")},
 			{"compact", T("Summarize the conversation to free context")}, {"session", T("Show the session")},
 			{"export", T("Export the session")}, {"copy", T("Copy the last reply")}, {"reload", T("Reload extensions and prompts")},

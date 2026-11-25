@@ -26,6 +26,7 @@ func (p Project) Roots() []string { return append([]string{p.Root}, p.Extra...) 
 
 type Session struct {
 	ID         string    `json:"id"`
+	ParentID   string    `json:"parentId,omitempty"`
 	ProjectID  string    `json:"projectId"`
 	Name       string    `json:"name"`
 	Agent      string    `json:"agent"`
@@ -72,6 +73,8 @@ type State struct {
 	Quiet bool `json:"quiet,omitempty"`
 	// LastAgent is the agent last started from the dialog, offered first.
 	LastAgent string `json:"lastAgent,omitempty"`
+	// CommitMessageAgent is independent of the agent used for conversations.
+	CommitMessageAgent string `json:"commitMessageAgent,omitempty"`
 	// AgentCommands are the command lines agents start with, by agent, as
 	// "codex --yolo"; an agent missing starts as its program alone.
 	AgentCommands map[string]string `json:"agentCommands,omitempty"`

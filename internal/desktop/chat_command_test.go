@@ -40,8 +40,7 @@ func TestCLIScreen(t *testing.T) {
 	}
 }
 
-// A command that opens the CLI's picker brings the terminal in front, and
-// the chat back once the CLI leaves it.
+// Supported pickers stay inside Chat and Escape goes to the same CLI.
 func TestChatCommandOpensCLIPicker(t *testing.T) {
 	a, id, conn := chatFixture(t, 1)
 	conn.onWrite = func(data []byte) {
@@ -57,13 +56,10 @@ func TestChatCommandOpensCLIPicker(t *testing.T) {
 	if !a.sendChat(id, v, "/model") {
 		t.Fatal("send refused")
 	}
-	waitUI(t, tt, func() bool { return v.terminal })
-	if !v.pickerTerminal || !strings.Contains(a.live[id].Term.Text(), "Select model") {
-		t.Fatal("the picker's terminal is not in front")
+	waitUI(t, tt, func() bool { return v.question != nil && v.question.Editor == "picker" })
+	if v.terminal || !strings.Contains(a.live[id].Term.Text(), "Select model") {
+		t.Fatal("the picker left Chat")
 	}
-	a.live[id].Term.Send([]byte("\x1b"))
-	waitUI(t, tt, func() bool { return !v.terminal })
-	if v.pickerTerminal {
-		t.Fatal("the picker is still marked open")
-	}
+	click(t, tt, T("Cancel"))
+	waitUI(t, tt, func() bool { return v.question == nil && !v.sending })
 }

@@ -171,15 +171,24 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 						model = v.agent
 					}
 					ui.Row(c.Key("chat-model")).Grow(1).MinWidth(0).Height(26).Gap(6).Children(func() {
-						agentIcon(c, v.agent, 14)
-						ui.Text(c, model).FontSize(textSmall).TextColor(faint).SingleLine().MinWidth(0).Shrink(1).Tooltip(strings.Trim(model+" · "+v.status.Provider, " ·"))
-						// The thinking level, as the CLI last reported it.
-						if effort := v.status.Effort; effort != "" {
-							ui.Row(c.Key("chat-effort")).Height(20).Padding(0, 7, 0, 5).Gap(4).Radius(10).Background(fillHover).Shrink(0).
-								Tooltip(Tf("Thinking: %s", effort)).Children(func() {
-								icon(c, "brain").Size(12, 12).TextColor(muted)
-								ui.Text(c, effortName(effort)).FontSize(textSmall).TextColor(muted).SingleLine()
-							})
+						busy := !a.canChatSend(id, v) || v.sending || v.working || len(v.outbox) > 0
+						ui.ButtonBase(c.Key("choose-model")).Label(T("Choose model")).Height(26).PaddingX(6).Gap(5).Radius(radiusControl).Shrink(1).MinWidth(0).Disabled(busy).
+							Tooltip(strings.Trim(model+" · "+v.status.Provider, " ·")).Children(func() {
+							agentIcon(c, v.agent, 14)
+							ui.Text(c, model).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1)
+							icon(c, "down").Size(10, 10).TextColor(faint)
+						}).OnClick(func() { a.openChatSetting(id, v, false) })
+						if v.agent != "CodeBuddy Code" || v.status.Effort != "" {
+							effort := effortName(v.status.Effort)
+							if effort == "" {
+								effort = T("Thinking")
+							}
+							ui.ButtonBase(c.Key("chat-effort")).Label(T("Choose thinking effort")).Height(24).Padding(0, 7, 0, 5).Gap(4).Radius(12).Background(fillHover).Shrink(0).Disabled(busy).
+								Children(func() {
+									icon(c, "brain").Size(12, 12).TextColor(muted)
+									ui.Text(c, effort).FontSize(textSmall).TextColor(muted).SingleLine()
+									icon(c, "down").Size(10, 10).TextColor(faint)
+								}).OnClick(func() { a.openChatSetting(id, v, true) })
 						}
 					})
 					usage, tip := v.contextLabel()
@@ -204,13 +213,23 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 			ui.Row(c.Key("chat-location")).FillWidth().Height(20).Gap(8).PaddingX(8).Children(func() {
 				icon(c, "folder").Size(12, 12).TextColor(faint)
 				ui.Text(c, name).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1).Tooltip(path)
-				if branch != "" {
-					icon(c, "branch").Size(12, 12).TextColor(faint)
-					ui.Text(c, branch).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1).Tooltip(branch)
+				if path != "" {
+					if branch == "" && v.branches.current != "" {
+						branch = v.branches.current
+					}
+					if branch == "" {
+						branch = T("Branch")
+					}
+					ui.ButtonBase(c.Key("chat-branch")).Label(T("Choose branch")).Height(20).PaddingX(4).Gap(4).Radius(radiusSmall).MinWidth(0).Shrink(1).Tooltip(path).Children(func() {
+						icon(c, "branch").Size(12, 12).TextColor(faint)
+						ui.Text(c, branch).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1)
+						icon(c, "down").Size(10, 10).TextColor(faint)
+					}).OnClick(func() { a.openChatBranches(id, v) })
 				}
 			})
 		})
 	})
+	a.chatBranchDialog(c, id, v)
 }
 
 // effortName is a thinking level as the CLIs write it, in words: high,

@@ -1,0 +1,222 @@
+package desktop
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"carrel/internal/workspace"
+	"github.com/egoist/mygo/ui"
+)
+
+func writeSearchMessage(t testing.TB, path, id, role, text string) {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{"type": role, "uuid": id, "message": map[string]any{"content": text}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.Write(append(b, '\n'))
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChatFullSearchInlineHighlightAndTools(t *testing.T) {
+	a, id, conn := chatFixture(t, 2)
+	path := a.state.Sessions[0].SourcePath
+	writeSearchMessage(t, path, "deep", "assistant", strings.Repeat("长正文。", 4000)+"针尖一处，再来针尖二处。")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(`{"type":"assistant","uuid":"call","message":{"content":[{"type":"tool_use","id":"tool-id","name":"exec","input":{"cmd":"read"}}]}}` + "\n" + `{"type":"user","uuid":"result","message":{"content":[{"type":"tool_result","tool_use_id":"tool-id","content":"工具针尖结果"}]}}` + "\n")
+	f.Close()
+	tt := ui.NewTester(a.view, 1440, 900)
+	v := waitChat(t, a, id, tt, 2)
+	tt.Key(ui.Ctrl, ui.KeyF)
+	tt.Frame()
+	field, ok := tt.AccessByRole(ui.RoleTextField, T("Search messages"))
+	if !ok || field.Bounds.Y > 240 {
+		t.Fatalf("search not inline at top: %+v", field)
+	}
+	tt.Type("针尖")
+	tt.Frame()
+	waitUI(t, tt, func() bool {
+		return !v.find.search.busy && len(v.find.search.result.Hits) == 3 && v.find.focusHit != nil
+	})
+	waitUI(t, tt, func() bool { _, ok := v.bodies["deep:0"]; return ok })
+	tt.Advance(time.Second)
+	if !tt.HasText("针尖一处") {
+		t.Fatal("deep match still hidden")
+	}
+	image := tt.Image()
+	pixels := 0
+	for y := 120; y < 700; y++ {
+		for x := 350; x < 1100; x++ {
+			r, g, b, _ := image.At(x, y).RGBA()
+			if r > g && g > b*12/10 {
+				pixels++
+			}
+		}
+	}
+	if pixels < 10 {
+		t.Fatal("no painted highlight", pixels)
+	}
+	saveShot(t, tt, "search-chat.png")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if v.find.selected != 1 {
+		t.Fatal("Enter did not move to next occurrence")
+	}
+	tt.Key(ui.Shift, ui.KeyEnter)
+	if v.find.selected != 0 {
+		t.Fatal("Shift Enter did not move back")
+	}
+	click(t, tt, T("Next match"))
+	click(t, tt, T("Next match"))
+	tt.Advance(time.Second)
+	waitUI(t, tt, func() bool { _, ok := v.bodies["result:0"]; return ok })
+	if !v.open["call:0"] || !v.open["out:call:0"] {
+		t.Fatal("tool output remained folded")
+	}
+	if typedInput(conn) != "" {
+		t.Fatal("search sent bytes to agent")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if v.outline || v.find.search.busy {
+		t.Fatal("search did not close")
+	}
+}
+
+func TestGlobalContentSearchScopeAndJump(t *testing.T) {
+	a, id, _ := chatFixture(t, 1)
+	p := workspace.Project{ID: "other", Name: "另一个项目", Root: t.TempDir()}
+	a.state.Projects = append(a.state.Projects, p)
+	path := filepath.Join(p.Root, "history.jsonl")
+	writeSearchMessage(t, path, "historical", "assistant", strings.Repeat("上下文", 700)+"跨项目唯一内容")
+	a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: "other-session", ProjectID: p.ID, Name: "历史记录", Agent: "Claude Code", SourcePath: path, Cwd: p.Root})
+	tt := ui.NewTester(a.view, 1440, 900)
+	waitChat(t, a, id, tt, 1)
+	a.searchOpen = true
+	a.search = "跨项目唯一内容"
+	tt.Frame()
+	waitUI(t, tt, func() bool { return !a.sideSearch.busy && len(a.sideSearch.result.Hits) == 1 })
+	saveShot(t, tt, "search-sidebar.png")
+	click(t, tt, T("All projects"))
+	tt.Frame()
+	waitUI(t, tt, func() bool { return !a.sideSearch.busy && len(a.sideSearch.result.Hits) == 0 })
+	click(t, tt, T("Current project"))
+	tt.Frame()
+	waitUI(t, tt, func() bool { return !a.sideSearch.busy && len(a.sideSearch.result.Hits) == 1 })
+	click(t, tt, "历史记录")
+	waitUI(t, tt, func() bool {
+		v := a.chats["other-session"]
+		return v != nil && len(v.refs) > 0 && v.find.focusHit != nil && !v.find.reveal
+	})
+	v := a.chats["other-session"]
+	waitUI(t, tt, func() bool { return tt.HasText("跨项目唯一内容") })
+	if v.terminal || v.query != "跨项目唯一内容" || v.find.focusHit.Start < 320 || a.state.ActiveProject != p.ID {
+		t.Fatal("content jump lost target")
+	}
+	for _, l := range a.live {
+		if l.Running && l.SessionID == "other-session" {
+			t.Fatal("search started an agent")
+		}
+	}
+	a.search = ""
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyK)
+	tt.Type("跨项目唯一内容")
+	tt.Frame()
+	waitUI(t, tt, func() bool { return !a.palette.search.busy && len(a.palette.search.result.Hits) == 1 })
+	if len(a.paletteRows()) != 1 || a.paletteRows()[0].Hit == nil {
+		t.Fatal("palette omitted content")
+	}
+	tt.Advance(6 * time.Second)
+	saveShot(t, tt, "search-palette.png")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a.palette.Open || a.state.ActiveSession != "other-session" {
+		t.Fatal("palette failed to open match")
+	}
+}
+
+func TestSearchCancelsStaleQueriesAndRefreshes(t *testing.T) {
+	a, id, _ := chatFixture(t, 1)
+	tt := ui.NewTester(a.view, 1200, 900)
+	v := waitChat(t, a, id, tt, 1)
+	v.showAnchors()
+	v.query = "Navigation"
+	tt.Frame()
+	for _, q := range []string{"stale", "不存在", "position"} {
+		v.query = q
+		v.find.dirty = true
+		tt.Frame()
+	}
+	waitUI(t, tt, func() bool { return !v.find.search.busy && len(v.find.search.result.Hits) == 1 })
+	if v.find.search.query != "position" {
+		t.Fatal("stale query replaced current result")
+	}
+	before := a.searchIndex.BytesRead.Load()
+	writeSearchMessage(t, v.path, "append-search", "assistant", "position appended")
+	waitUI(t, tt, func() bool { return !v.find.search.busy && len(v.find.search.result.Hits) == 2 })
+	if a.searchIndex.BytesRead.Load()-before > 300 {
+		t.Fatal("append reread history")
+	}
+	v.closeSearch()
+	tt.Frame()
+	serial := v.find.search.serial
+	writeSearchMessage(t, v.path, "idle-search", "assistant", "position after close")
+	waitUI(t, tt, func() bool { return len(v.refs) == 4 })
+	if v.find.search.serial != serial {
+		t.Fatal("closed search still runs")
+	}
+}
+
+func BenchmarkSearchResultsFrame(b *testing.B) {
+	a, id, _ := chatFixture(b, 10000)
+	tt := ui.NewTester(a.view, 1440, 900)
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		v := a.chats[id]
+		if v != nil && len(v.users) == 10000 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	v := a.chats[id]
+	if v == nil || len(v.users) != 10000 {
+		b.Fatal("chat not indexed")
+	}
+	v.showAnchors()
+	v.query = "Navigation"
+	tt.Frame()
+	deadline = time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if !v.find.search.busy && len(v.find.search.result.Hits) > 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if len(v.find.search.result.Hits) == 0 {
+		b.Fatal(fmt.Sprint(v.find.search.err))
+	}
+	tt.Advance(time.Second)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		tt.Frame()
+	}
+}

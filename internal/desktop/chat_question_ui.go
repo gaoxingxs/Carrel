@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -20,6 +21,9 @@ func (a *App) chatQuestion(c *ui.Context, id string, v *chatView) {
 		ui.Column(c.Key("chat-question")).FillWidth().MaxWidth(820).Padding(12, 14).Gap(10).Radius(radiusSurface).Background(bgSide).Border(1, primary.step(7)).Children(func() {
 			ui.Row(c).Gap(8).Children(func() {
 				title := T("Your answer")
+				if q.Editor == "picker" {
+					title = T(strings.Split(q.Context, "\n")[0])
+				}
 				if q.Review {
 					title = T("Review answers")
 				}
@@ -30,7 +34,9 @@ func (a *App) chatQuestion(c *ui.Context, id string, v *chatView) {
 				iconButton(c, "question-terminal", "terminal", T("Open terminal")).Size(24, 24).OnClick(func() { v.terminal = true })
 			})
 			ui.Scroll(c.Key("question-options")).FillWidth().MaxHeight(280).Gap(8).Children(func() {
-				ui.Text(c, q.Context).FontSize(textBody).TextColor(fg).Selectable().FillWidth()
+				if q.Editor != "picker" {
+					ui.Text(c, q.Context).FontSize(textBody).TextColor(fg).Selectable().FillWidth()
+				}
 				for i, o := range q.Options {
 					if complex {
 						ui.Column(c.Key(o.Key)).FillWidth().Children(func() {
@@ -41,7 +47,11 @@ func (a *App) chatQuestion(c *ui.Context, id string, v *chatView) {
 							}
 						})
 					} else {
-						ui.ButtonBase(c.Key(o.Key)).Label(o.Label).FillWidth().MinHeight(34).Padding(9, 12).Radius(radiusControl).Border(1, border).Background(bgCenter).Disabled(busy).Children(func() {
+						row := ui.ButtonBase(c.Key(o.Key)).Label(o.Label).FillWidth().MinHeight(34).Padding(9, 12).Radius(radiusControl).Border(1, border).Background(bgCenter).Disabled(busy)
+						if q.Editor == "picker" && i == q.Selected {
+							row.Border(1, primary.step(7)).Background(fillActive)
+						}
+						row.Children(func() {
 							ui.Text(c, o.Label).FontSize(textBody).TextColor(fg).FillWidth()
 						}).OnClick(func() { a.answerChatQuestion(id, v, q.FP, o.Key) })
 					}
@@ -67,12 +77,25 @@ func (a *App) chatQuestion(c *ui.Context, id string, v *chatView) {
 					ui.TextArea(c.Key("question-answer-text"), &d.Text).Label(T("Answer text")).Placeholder(T("Type your answer…")).FillWidth().Lines(2, 5).MinHeight(58).FontSize(textBody).Disabled(busy)
 				}
 			})
-			ui.Row(c).Gap(8).FillWidth().Children(func() {
+			ui.Row(c).Gap(8).FillWidth().Wrap().Children(func() {
 				if q.Previous != "" {
-					button(c, "question-previous", T("Previous question")).FontSize(textSmall).Disabled(busy || q.Step == 1).OnClick(func() { a.runChatQuestion(id, v, chatQuestionAnswer{Navigate: q.Previous}) })
+					label := T("Previous question")
+					if q.Editor == "picker" {
+						label = T("Previous option")
+					}
+					button(c, "question-previous", label).FontSize(textSmall).Disabled(busy || q.Step == 1).OnClick(func() { a.runChatQuestion(id, v, chatQuestionAnswer{Navigate: q.Previous}) })
 				}
 				if q.Next != "" {
-					button(c, "question-next", T("Next question")).FontSize(textSmall).Disabled(busy || q.Total > 0 && q.Step == q.Total).OnClick(func() { a.runChatQuestion(id, v, chatQuestionAnswer{Navigate: q.Next}) })
+					label := T("Next question")
+					if q.Editor == "picker" {
+						label = T("Next option")
+					}
+					button(c, "question-next", label).FontSize(textSmall).Disabled(busy || q.Total > 0 && q.Step == q.Total).OnClick(func() { a.runChatQuestion(id, v, chatQuestionAnswer{Navigate: q.Next}) })
+				}
+				if q.Editor == "picker" && strings.Contains(q.Context, "←/→") {
+					iconButton(c, "effort-less", "back", T("Lower thinking effort")).Disabled(busy).OnClick(func() { a.runChatQuestion(id, v, chatQuestionAnswer{Navigate: "\x1b[D"}) })
+					ui.Text(c, strings.SplitN(q.Context, "\n", 2)[1]).FontSize(textSmall).TextColor(muted).SingleLine().Shrink(1).MinWidth(0)
+					iconButton(c, "effort-more", "chevron", T("Higher thinking effort")).Disabled(busy).OnClick(func() { a.runChatQuestion(id, v, chatQuestionAnswer{Navigate: "\x1b[C"}) })
 				}
 				ui.Spacer(c).Grow(1)
 				if q.Cancel {

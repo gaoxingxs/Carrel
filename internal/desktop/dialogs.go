@@ -51,6 +51,7 @@ func field(c *ui.Context, label string, fn func()) {
 	ui.Column(c).Gap(6).Children(func() { ui.Text(c, label).FontSize(textBody).TextColor(muted); fn() })
 }
 func (a *App) dialogs(c *ui.Context) {
+	a.pushDialog(c)
 	a.usageDialogs(c)
 	a.taskDialogs(c)
 	modal(c, "project-dialog", &a.projectForm.Open, 590, func() {
@@ -87,7 +88,11 @@ func (a *App) dialogs(c *ui.Context) {
 	})
 	modal(c, "session-dialog", &a.sessionForm.Open, 550, func() {
 		f := &a.sessionForm
-		dialogTitle(c, T("New session"))
+		title := T("New session")
+		if f.ParentID != "" {
+			title = T("Start subagent")
+		}
+		dialogTitle(c, title)
 		field(c, "Agent", func() {
 			ui.Row(c).Gap(10).Children(func() {
 				dropdown(c, "agent-select", &f.Agent, agentLabels()).Label(T("Agent type")).Grow(1)
@@ -107,6 +112,11 @@ func (a *App) dialogs(c *ui.Context) {
 		if f.Agent != "Shell" {
 			field(c, T("Arguments, one per line"), func() {
 				ui.TextArea(c.Key("args"), &f.Args).Label(T("Arguments")).Placeholder(T("Optional: a CLI's resume command, a model option")).Height(70)
+			})
+		}
+		if f.ParentID != "" {
+			field(c, T("Task"), func() {
+				ui.TextArea(c.Key("subagent-task"), &f.Prompt).Label(T("Subagent task")).Height(90)
 			})
 		}
 		if f.Error != "" {

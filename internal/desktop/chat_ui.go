@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -61,14 +60,19 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		if v.working {
 			n++
 		}
-		list := ui.List(c.Key("chat-messages"), &v.list, n, func(i int) { a.chatRow(c, v, i) }).Grow(1).FillWidth().MinHeight(0).Padding(52, 36, 24, 20)
+		top := float32(52)
+		if v.outline {
+			top = 90
+		}
+		list := ui.List(c.Key("chat-messages"), &v.list, n, func(i int) { a.chatRow(c, v, i) }).Grow(1).FillWidth().MinHeight(0).Padding(top, 36, 24, 20)
 		// Messages scrolled up fade out under the switch rather than pass
 		// behind it.
 		if h := v.list.Bounds(c).H; h > 120 {
 			black := ui.RGB(0, 0, 0)
-			list.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: ui.Transparent, At: 12 / h}, {Color: black, At: 52 / h}, {Color: black, At: 1}}})
+			list.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: ui.Transparent, At: 12 / h}, {Color: black, At: top / h}, {Color: black, At: 1}}})
 		}
 		a.chatRail(c, v)
+		a.chatSearchBar(c, v)
 		if len(v.refs) > 0 && !v.list.AtEnd() {
 			ui.Row(c.Key("chat-latest")).Absolute().Right(22).Bottom(12).Children(func() {
 				button(c, "chat-jump-latest", T("Jump to latest")).Height(heightControl).PaddingX(12).Radius(heightControl/2).Background(bgSide).Border(1, border).OnClick(func() { v.highlight = ""; v.list.ScrollToEnd() })
@@ -79,7 +83,6 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		a.chatQuestion(c, id, v)
 		a.chatComposer(c, id, v, focus)
 	}
-	a.chatAnchors(c, v)
 	a.chatDetail(c, v)
 }
 
@@ -121,6 +124,10 @@ func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
 				a.chatUser(c, v, r, text, ready, hot)
 				return
 			}
+			if a.chatSearchText(c, v, r, text, ready) {
+				a.chatMessageActions(c, r, text, ready, hot, false)
+				return
+			}
 			a.chatText(c, v, text, ready, true)
 			a.chatPicturesRow(c, v, v.pics(r))
 			a.chatMessageActions(c, r, text, ready, hot, false)
@@ -144,6 +151,9 @@ func (a *App) chatUser(c *ui.Context, v *chatView, r agents.ChatRef, text string
 			bubble.Border(1, accent)
 		}
 		bubble.Transition(fade).Children(func() {
+			if a.chatSearchText(c, v, r, text, ready) {
+				return
+			}
 			shown, folded := text, false
 			if ready && !v.open[r.ID] {
 				shown, folded = foldText(text, chatUserFold, chatUserFoldLines)
@@ -240,43 +250,6 @@ func (a *App) chatText(c *ui.Context, v *chatView, text string, ready, md bool) 
 	if long {
 		button(c, "full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatDetail(v, text) })
 	}
-}
-
-func (a *App) chatAnchors(c *ui.Context, v *chatView) {
-	if !v.outline {
-		return
-	}
-	ui.DialogBase(c.Key(struct {
-		kind string
-		view *chatView
-	}{"chat-outline", v}), &v.outline, func(backdrop, panel ui.Element) {
-		dialogLook(c, backdrop, panel)
-		panel.Width(560).MaxWidthPercent(90).MaxHeightPercent(80).Clip()
-		ui.Row(c).Height(48).Padding(0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(border).Children(func() {
-			icon(c, "search").Size(16, 16).TextColor(faint)
-			ui.TextInputBase(c.Key("chat-anchor-search"), &v.query).Label(T("Search messages")).Placeholder(T("Search your messages…")).AutoFocus().Grow(1).OnChange(v.filterAnchors)
-			iconButton(c, "chat-outline-close", "close", T("Close messages")).Size(24, 24).OnClick(func() { v.outline = false })
-		})
-		v.filterAnchors()
-		ui.List(c.Key("chat-anchor-list"), &v.anchors, len(v.filtered), func(i int) {
-			n := v.filtered[i]
-			b := ui.ButtonBase(c.Key(n)).Label(chatAnchorLabel(v, n)).Height(50).FillWidth().Padding(0, 12).Gap(12).Radius(radiusControl)
-			if n == v.currentUser() {
-				b.Background(fillSelected)
-			} else if b.Hovered() {
-				b.Background(fillHover)
-			}
-			b.Children(func() {
-				ui.Text(c, fmt.Sprint(n+1)).FontSize(textSmall).TextColor(faint).Width(28)
-				ui.Text(c, v.userRef(n).Preview).FontSize(textBody).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
-			}).
-				OnClick(func() { v.jumpUser(n); v.outline = false })
-		}).Height(float32(max(1, min(8, len(v.filtered))))*50 + 12).Padding(6).Children(func() {
-			if len(v.filtered) == 0 {
-				ui.Text(c, T("No matches")).Padding(14).TextColor(muted)
-			}
-		})
-	})
 }
 
 func (a *App) openChatDetail(v *chatView, text string) {

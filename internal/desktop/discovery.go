@@ -87,6 +87,7 @@ func (a *App) mergeCatalog() {
 		}
 	}
 	if changed {
+		a.contentRevision++
 		a.save()
 	}
 }
@@ -110,7 +111,14 @@ func (a *App) dropVanished() bool {
 		}
 	}
 	var gone []string
+	parents := map[string]bool{}
 	for _, s := range a.state.Sessions {
+		parents[s.ParentID] = true
+	}
+	for _, s := range a.state.Sessions {
+		if parents[s.ID] {
+			continue
+		}
 		// An agent found running whose transcripts the catalog reads was a
 		// placeholder for its conversation: once it ends, the catalog lists
 		// that conversation, if it had one, and the placeholder only repeats
@@ -256,8 +264,9 @@ func (a *App) associateConversation(terminalID string, l *liveSession) bool {
 	}
 	old := l.SessionID
 	l.SessionID = s.ID
+	a.rebindSessionTree(old, s.ID)
 	a.bindTaskSession(terminalID, s.ID)
-	if prior := a.state.Session(old); prior != nil && prior.Origin == "detected" && prior.ExternalID == "" {
+	if prior := a.state.Session(old); prior != nil && (prior.Origin == "detected" || prior.Origin == "herdr") && prior.ExternalID == "" {
 		if prior.CustomName {
 			if dst := a.state.Session(s.ID); dst != nil {
 				dst.Name = prior.Name
@@ -425,6 +434,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 			return
 		}
 	}
+	previous := l.SessionID
 	if l.SessionID != "" {
 		a.snapshotTerminal(id, l)
 	}
@@ -440,6 +450,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 	}
 	a.takeBaseline(id, l, a.terminalCwd(id, l))
 	if a.associateConversation(id, l) {
+		a.rebindSessionTree(previous, l.SessionID)
 		a.save()
 		return
 	}
@@ -451,7 +462,10 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 	if t.Agent == agent.Name && t.Name != "" {
 		name = t.Name
 	}
-	s := workspace.Session{ID: workspace.ID(), ProjectID: t.ProjectID, Agent: agent.Name, Name: name, Created: time.Now(), Updated: time.Now(), Cwd: t.Cwd, Origin: "detected"}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: t.ProjectID, ParentID: t.ParentID, Agent: agent.Name, Name: name, Created: time.Now(), Updated: time.Now(), Cwd: t.Cwd, Origin: "detected"}
+	if t.ParentID != "" {
+		s.Origin = "herdr"
+	}
 	if agent.ResumeID != "" && indexedAgent(agent.Name) {
 		// Its conversation is known by its ID before its transcript is:
 		// the session is the one the catalog then lists, under its key.
@@ -459,6 +473,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 		s.ID = agents.Record{Agent: agent.Name, ID: agent.ResumeID}.Key()
 		if a.state.Session(s.ID) != nil {
 			l.SessionID = s.ID
+			a.rebindSessionTree(previous, s.ID)
 			a.bindTaskSession(id, s.ID)
 			a.applyBaseline(l)
 			a.save()
@@ -478,6 +493,10 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 		s.ProjectID = pid
 	}
 	a.state.Sessions = append(a.state.Sessions, s)
+	a.rebindSessionTree(previous, s.ID)
+	if prior := a.state.Session(previous); prior != nil && prior.Origin == "herdr" && prior.ExternalID == "" {
+		a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(x workspace.Session) bool { return x.ID == previous })
+	}
 	l.SessionID = s.ID
 	a.bindTaskSession(id, s.ID)
 	a.applyBaseline(l)

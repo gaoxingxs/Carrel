@@ -12,6 +12,7 @@ import (
 
 	"carrel/internal/agentproc"
 	"carrel/internal/agents"
+	"carrel/internal/conversationsearch"
 	"carrel/internal/datadir"
 	"carrel/internal/gitrepo"
 	"carrel/internal/hc"
@@ -57,15 +58,16 @@ type liveSession struct {
 	ShellCwd   string
 	shellNames []string
 	// A core terminal: its address, and Lost while the connection is down.
-	Conn      *coreConn
-	Address   string
-	Lost      bool
-	labeled   string
-	Status    agentStatus
-	baseline  baseline
-	gen       int
-	lastInput time.Time
-	StartErr  string // why the program could not start
+	Conn          *coreConn
+	Address       string
+	Lost          bool
+	labeled       string
+	labeledParent string
+	Status        agentStatus
+	baseline      baseline
+	gen           int
+	lastInput     time.Time
+	StartErr      string // why the program could not start
 	// title is what the program titled the terminal; titleBusy that it
 	// turned a spinner before it, as an agent at work does. reported: the
 	// program reports its own states (OSC 7501), which then win.
@@ -86,6 +88,7 @@ type projectForm struct {
 type sessionForm struct {
 	Open                              bool
 	Name, Agent, Program, Args, Error string
+	ParentID, Prompt                  string
 }
 
 // historyWrite saves a session's terminal snapshot, or deletes it.
@@ -97,8 +100,13 @@ type historyWrite struct {
 }
 
 type App struct {
-	usage usagePanel
-	chats map[string]*chatView
+	searchIndex     *conversationsearch.Index
+	contentRevision uint64
+	sideSearch      contentSearch
+	searchList      ui.ListState
+	usage           usagePanel
+	chats           map[string]*chatView
+	boardActivity   activityBoard
 	// chatIndexes are what the composer completes from (chatIndexFor).
 	chatIndexes    map[string]*chatIndex
 	chatInputCheck func(agentproc.Agent) bool // nil uses the live process identity
@@ -150,6 +158,7 @@ type App struct {
 	discoveryRoots  *agents.Roots
 	catalogRefresh  chan struct{}
 	core            *hc.Client
+	coreFinished    map[string]hc.Terminal
 	ending          []*terminal.Terminal // local terminals closed but maybe not yet ended
 	coreVersion     string
 	coreRunning     bool     // connecting, connected or reconnecting
@@ -197,6 +206,9 @@ type App struct {
 	buckets  [][]int
 	// showAll lists all of a project's sessions, not the latest alone.
 	showAll              map[string]bool
+	sessionCollapsed     map[string]bool
+	sessionBranches      map[string]bool
+	forest               sessionForest
 	panel                string
 	showRight, focusMode bool
 	root                 string
@@ -238,11 +250,15 @@ type App struct {
 	graphStale bool // the history was not read with the last status
 	// graphUI is the history panel's own state: the branch shown, its
 	// search, a sync running, a hash copied.
-	graphUI        graphUI
-	loading        bool
-	request        uint64
-	gitRequest     uint64
-	previewRequest uint64
+	graphUI         graphUI
+	gitMutation     string // an index write, commit or push in progress
+	commitDrafts    map[string]*commitDraft
+	commitGenerator func(context.Context, string, []string, string) (string, error)
+	pushForm        *pushForm
+	loading         bool
+	request         uint64
+	gitRequest      uint64
+	previewRequest  uint64
 	// docs are the files open to edit, by path; shown what showed them
 	// when they were last released.
 	docs  map[string]*document
@@ -315,7 +331,7 @@ func newApp(store *workspace.Store, state workspace.State) *App {
 	}
 	// Legacy Shell entries were terminal tabs, not agent conversations. Their
 	// files remain on disk; the new list only contains agent conversations.
-	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.Agent == "Shell" })
+	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.Agent == "Shell" && s.Origin != "herdr" })
 	started := time.Now()
 	keep := map[string]bool{}
 	for _, session := range a.state.Sessions {
@@ -635,6 +651,9 @@ func (a *App) shutdown() {
 		return
 	}
 	a.cancel()
+	if a.searchIndex != nil {
+		_ = a.searchIndex.Close()
+	}
 	if a.phone.srv != nil {
 		a.phone.srv.Stop()
 	}
@@ -942,7 +961,11 @@ func (a *App) openFile(root, path string) {
 	}()
 }
 func (a *App) changeIndex(ch gitrepo.Change, stage bool) {
+	if a.gitWriting() {
+		return
+	}
 	root := a.root
+	a.gitMutation = "index"
 	go func() {
 		var err error
 		if stage {
@@ -951,6 +974,7 @@ func (a *App) changeIndex(ch gitrepo.Change, stage bool) {
 			err = gitrepo.Unstage(a.ctx, root, ch.Path)
 		}
 		a.post(func() {
+			a.gitMutation = ""
 			if err != nil {
 				a.notify(err.Error())
 			}

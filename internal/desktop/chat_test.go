@@ -121,10 +121,10 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	saveShot(t, tt, "chat-rail.png")
 	click(t, tt, T("User messages"))
 	typeField(t, tt, T("Search messages"), "Question 12:")
-	if len(v.filtered) != 1 {
-		t.Fatal("anchor search", v.filtered)
-	}
-	click(t, tt, chatAnchorLabel(v, 11))
+	waitUI(t, tt, func() bool {
+		return !v.find.search.busy && len(v.find.search.result.Hits) == 1 && v.find.focusHit != nil
+	})
+	click(t, tt, T("Close messages"))
 	tt.Frame()
 	first, last := v.list.Visible()
 	if first > v.users[11] || last < v.users[11] {
@@ -144,6 +144,19 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	if first != before {
 		t.Fatal("new reply moved reading position", before, first)
 	}
+	terminalButton, terminalOK := tt.Find(T("Terminal"))
+	chatButton, chatOK := tt.Find(T("Chat"))
+	if !terminalOK || !chatOK {
+		t.Fatal("view switch missing")
+	}
+	checkSwitchBounds := func() {
+		t.Helper()
+		nextTerminal, terminalOK := tt.Find(T("Terminal"))
+		nextChat, chatOK := tt.Find(T("Chat"))
+		if !terminalOK || !chatOK || nextTerminal != terminalButton || nextChat != chatButton {
+			t.Fatalf("view switch moved or resized: terminal=%+v -> %+v chat=%+v -> %+v", terminalButton, nextTerminal, chatButton, nextChat)
+		}
+	}
 	click(t, tt, T("Terminal"))
 	if a.live[id].Term != term || !v.terminal {
 		t.Fatal("switch changed terminal")
@@ -152,12 +165,14 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	tt.Move(10, 10)
 	tt.Advance(time.Second)
 	saveShot(t, tt, "terminal-switch.png")
+	checkSwitchBounds()
 	click(t, tt, T("Chat"))
 	if a.live[id].Term != term || v.terminal {
 		t.Fatal("switch changed CLI")
 	}
 	click(t, tt, T("Jump to latest"))
 	tt.Advance(time.Second)
+	checkSwitchBounds()
 	if !v.list.AtEnd() {
 		t.Fatal("latest did not resume following")
 	}
@@ -314,7 +329,7 @@ func TestChatScreenshot(t *testing.T) {
 	tt.Advance(time.Second)
 	if os.Getenv("CARREL_SCREENSHOT_CHAT_ANCHORS") == "1" {
 		v.outline = true
-		v.filterAnchors()
+		v.find.dirty = true
 		tt.Frame()
 		tt.Advance(time.Second)
 	}
@@ -502,7 +517,7 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore bool) {
 	}
 	waitUI(t, tt, func() bool { return len(v.users) == 1 && len(v.refs) == 2 && !v.sending })
 	b, err := os.ReadFile(filepath.Join(store, "chat-received.txt"))
-	if err != nil || string(b) != "\x1b[200~中文提问\nsecond line\x1b[201~\r" {
+	if err != nil || string(b) != "中文提问\x1b\rsecond line\r" {
 		t.Fatalf("ConPTY input %q: %v", b, err)
 	}
 	if !questionnaire {

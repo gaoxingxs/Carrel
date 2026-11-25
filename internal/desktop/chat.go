@@ -38,6 +38,8 @@ type chatRead struct {
 	generation uint64
 }
 type chatView struct {
+	find                      chatFind
+	revision                  uint64
 	agent, path, cwd, session string
 	terminal                  bool
 	refs                      []agents.ChatRef
@@ -49,7 +51,7 @@ type chatView struct {
 	users                        []int
 	results                      map[string]agents.ChatRef
 	calls                        map[string]bool
-	list, anchors                ui.ListState
+	list                         ui.ListState
 	md                           markdown.Options
 	draft, err, inputErr         string
 	status                       agents.ChatStatus
@@ -57,12 +59,12 @@ type chatView struct {
 	pasting                      int
 	outbox                       []*chatOutgoing
 	complete                     chatComplete
+	branches                     chatBranches
+	commandWaiting               bool
 	outKey                       int
 	loading, sending, active     bool
 	outline                      bool
-	query, filteredQuery         string
-	filtered                     []int
-	filteredCount                int
+	query                        string
 	highlight                    string
 	open                         map[string]bool
 	bodies                       map[string]chatBody
@@ -126,9 +128,10 @@ func (a *App) chatFor(id string) *chatView {
 		return v
 	}
 	prev := v
-	v = &chatView{agent: s.Agent, path: s.SourcePath, cwd: s.Cwd, session: s.ID, terminal: s.SourcePath == "", loading: s.SourcePath != "", filteredCount: -1,
+	v = &chatView{agent: s.Agent, path: s.SourcePath, cwd: s.Cwd, session: s.ID, terminal: s.SourcePath == "", loading: s.SourcePath != "",
 		ids: map[string]int{}, results: map[string]agents.ChatRef{}, calls: map[string]bool{}, open: map[string]bool{}, bodies: map[string]chatBody{}, pending: map[string]bool{}, reads: make(chan chatRead, 64), activity: make(chan bool, 1)}
 	if prev != nil {
+		prev.find.search.stop()
 		if prev.cancel != nil {
 			prev.cancel()
 		}
@@ -136,6 +139,7 @@ func (a *App) chatFor(id string) *chatView {
 		// Input state continues here; workers resolve the current view by id.
 		v.draft, v.terminal, v.attachments = prev.draft, prev.terminal, prev.attachments
 		v.pickerTerminal = prev.pickerTerminal
+		v.commandWaiting = prev.commandWaiting
 		v.inputErr, v.pasting, v.sending, v.paste = prev.inputErr, prev.pasting, prev.sending, prev.paste
 		v.outbox, v.outKey = prev.outbox, prev.outKey
 		// The new transcript counts the person's messages afresh.
@@ -174,6 +178,7 @@ func (a *App) syncChatViews() {
 	for id, v := range a.chats {
 		s := a.chatSource(id)
 		if s == nil || !agents.HasConversation(s.Agent) {
+			v.find.search.stop()
 			if v.cancel != nil {
 				v.cancel()
 			}
@@ -202,6 +207,7 @@ func (a *App) syncChatViews() {
 			a.syncChatQuestion(id, v)
 		}
 		if !shown && !v.sending && v.pasting == 0 && len(v.outbox) == 0 && len(v.attachments) == 0 && (a.live[id] == nil || v.draft == "" && len(a.chats) > 4 && time.Since(v.lastUsed) > time.Minute) {
+			v.find.search.stop()
 			if v.cancel != nil {
 				v.cancel()
 			}
@@ -320,6 +326,9 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 						v.reset(g)
 					}
 					v.append(refs)
+					if reset || len(refs) > 0 {
+						a.contentRevision++
+					}
 					v.status = status
 					v.loading = false
 				}) {
@@ -380,6 +389,11 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 }
 
 func (v *chatView) reset(g uint64) {
+	v.revision++
+	if v.generation > 0 {
+		v.find.focusHit = nil
+	}
+	v.find.dirty = true
 	v.refs = nil
 	v.rows, v.rowOf, v.users = nil, nil, nil
 	v.ids = map[string]int{}
@@ -389,12 +403,12 @@ func (v *chatView) reset(g uint64) {
 	v.pending = map[string]bool{}
 	v.cacheBytes = 0
 	v.generation = g
-	v.filteredCount = -1
 	v.list = ui.ListState{Key: v.rowKey, FollowEnd: true, FollowAnimation: &ui.Smooth}
 }
 
 func (v *chatView) append(refs []agents.ChatRef) {
 	if len(refs) > 0 {
+		v.revision++
 		v.questionUntil = time.Now().Add(3 * time.Second)
 	}
 	for _, r := range refs {
@@ -524,7 +538,7 @@ func (v *chatView) body(r agents.ChatRef) (string, bool) {
 // does not stop it; a prompt the CLI is showing does, as it needs an answer
 // first. Messages sent while another is on its way wait their turn.
 func (a *App) canChatSend(id string, v *chatView) bool {
-	return v.active && !v.terminal && a.chatProcessAvailable(id, v) && a.live[id].Status.State != "blocked" && v.question == nil && v.pasting == 0
+	return v.active && !v.terminal && !v.commandWaiting && a.gitMutation != "branch" && a.chatProcessAvailable(id, v) && a.live[id].Status.State != "blocked" && v.question == nil && v.pasting == 0
 }
 
 // canChatDeliver: a waiting message can go to the CLI now.
@@ -562,6 +576,7 @@ func (a *App) sendChat(id string, v *chatView, text string) bool {
 	v.outKey++
 	v.outbox = append(v.outbox, &chatOutgoing{key: v.outKey, text: text, draft: draft, attachments: attachments})
 	v.draft, v.attachments, v.inputErr = "", nil, ""
+	v.complete = chatComplete{}
 	v.list.ScrollToEnd()
 	a.pumpChat(id, v)
 	return true
@@ -596,9 +611,8 @@ func (v *chatView) jumpUser(n int) {
 }
 
 func (v *chatView) showAnchors() {
-	v.outline, v.query = true, ""
-	v.filterAnchors()
-	v.anchors.ScrollTo(v.currentUser(), ui.Center)
+	v.outline = true
+	v.find.focus, v.find.dirty = true, true
 }
 
 func (v *chatView) currentUser() int {
@@ -617,20 +631,6 @@ func (v *chatView) currentUser() int {
 		i--
 	}
 	return max(0, i)
-}
-
-func (v *chatView) filterAnchors() {
-	if v.filteredQuery == v.query && v.filteredCount == len(v.users) {
-		return
-	}
-	v.filtered = nil
-	q := strings.ToLower(strings.TrimSpace(v.query))
-	for n, i := range v.users {
-		if q == "" || strings.Contains(strings.ToLower(v.refs[v.rows[i].first].Preview), q) {
-			v.filtered = append(v.filtered, n)
-		}
-	}
-	v.filteredQuery, v.filteredCount = v.query, len(v.users)
 }
 
 func chatAnchorLabel(v *chatView, n int) string {
