@@ -21,42 +21,31 @@ func (a *App) modeSwitch(c *ui.Context, v *chatView, inline bool) {
 		v.mode = 0
 	}
 	parts := ui.SegmentedBase(c.Key("mode-switch"), &v.mode, 2)
-	track := parts.Track.Height(30).Padding(2).Gap(2).Radius(15).AlignItems(ui.Stretch).Shrink(0).Background(gray.step(1)).Border(1, edge)
+	track := parts.Track.Height(26).Padding(2).Gap(2).Radius(13).AlignItems(ui.Stretch).Shrink(0).Background(gray.step(1)).Border(1, edge)
 	if dark {
 		track.Background(gray.step(3))
 	}
-	// Over a terminal it is opaque, so no output shows through it, and
-	// small, in the grid's top padding as far as it can be; both segments
-	// keep their names, so the switch reads the same over either view. It
-	// keeps its size under the pointer, so a segment does not move from
-	// under it.
-	compact := v.terminal && !inline
-	switch {
-	case inline:
-		track.Height(26).Radius(13).Background(gray.step(3))
+	// Both views use the terminal's compact size and position, keeping
+	// the segments steady under the pointer when switching views.
+	if inline {
+		track.Background(gray.step(3))
 		if dark {
 			track.Background(gray.step(1))
 		}
-	case compact:
-		track.Absolute().Top(6).Right(8).Height(26).Radius(13).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.8))
-	default:
-		track.Absolute().Top(10).Right(14).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.8))
+	} else {
+		track.Absolute().Top(6).Right(8).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.8))
 	}
 	track.Transition(ui.ElementTransition{Size: true, Position: true, Colors: true, Animation: &slide})
-	small := compact || inline
 	track.Children(func() {
 		for i, m := range [...]struct{ icon, label string }{{"terminal", T("Terminal")}, {"chat", T("Chat")}} {
 			on := i == v.mode
-			e := parts.Segment(i).Label(m.label).Tooltip(m.label).Padding(0, 10, 0, 8).Gap(5).Center().Radius(13).TextColor(muted)
-			if small {
-				e.Padding(0, 8, 0, 6).Radius(11)
-			}
+			e := parts.Segment(i).Label(m.label).Tooltip(m.label).Padding(0, 8, 0, 6).Gap(5).Center().Radius(11).TextColor(muted)
 			if on || e.Hovered() {
 				e.TextColor(fg)
 			}
 			e.Transition(fade).Children(func() {
 				if on {
-					thumb := ui.Box(c.Key("thumb")).Absolute().Fill().Radius(map[bool]float32{true: 11, false: 13}[small]).IgnoreInput(true).ZIndex(-1).
+					thumb := ui.Box(c.Key("thumb")).Absolute().Fill().Radius(11).IgnoreInput(true).ZIndex(-1).
 						Transition(ui.ElementTransition{Animation: &slide, Match: segmentMark(track.ID())})
 					if dark {
 						thumb.Background(gray.step(5))

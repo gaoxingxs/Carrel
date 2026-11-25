@@ -144,6 +144,19 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	if first != before {
 		t.Fatal("new reply moved reading position", before, first)
 	}
+	terminalButton, terminalOK := tt.Find(T("Terminal"))
+	chatButton, chatOK := tt.Find(T("Chat"))
+	if !terminalOK || !chatOK {
+		t.Fatal("view switch missing")
+	}
+	checkSwitchBounds := func() {
+		t.Helper()
+		nextTerminal, terminalOK := tt.Find(T("Terminal"))
+		nextChat, chatOK := tt.Find(T("Chat"))
+		if !terminalOK || !chatOK || nextTerminal != terminalButton || nextChat != chatButton {
+			t.Fatalf("view switch moved or resized: terminal=%+v -> %+v chat=%+v -> %+v", terminalButton, nextTerminal, chatButton, nextChat)
+		}
+	}
 	click(t, tt, T("Terminal"))
 	if a.live[id].Term != term || !v.terminal {
 		t.Fatal("switch changed terminal")
@@ -152,12 +165,14 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	tt.Move(10, 10)
 	tt.Advance(time.Second)
 	saveShot(t, tt, "terminal-switch.png")
+	checkSwitchBounds()
 	click(t, tt, T("Chat"))
 	if a.live[id].Term != term || v.terminal {
 		t.Fatal("switch changed CLI")
 	}
 	click(t, tt, T("Jump to latest"))
 	tt.Advance(time.Second)
+	checkSwitchBounds()
 	if !v.list.AtEnd() {
 		t.Fatal("latest did not resume following")
 	}

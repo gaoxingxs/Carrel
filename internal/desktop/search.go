@@ -296,7 +296,6 @@ func (a *App) openSearchHit(h conversationsearch.Hit, query string) {
 // focus changes when results arrive. Narrow panes put it below the switch.
 func (a *App) chatSearchBar(c *ui.Context, v *chatView) {
 	if !v.outline {
-		iconButton(c, "find-conversation", "search", T("Search conversation")).Absolute().Right(170).Top(10).Size(30, 30).OnClick(v.showAnchors)
 		return
 	}
 	f := &v.find
