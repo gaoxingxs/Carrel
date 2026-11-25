@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,6 +20,7 @@ type agentCard struct {
 	Name    string
 	Agent   string
 	Project string
+	Branch  string
 	Status  agentStatus
 	Since   time.Time
 	Title   string // what the agent titled its terminal, when it names its work
@@ -60,10 +62,20 @@ func (a *App) agentCards() []agentCard {
 		if card.Name == "" || card.Name == T("Terminal") {
 			card.Name = agent
 		}
+		cwd := a.terminalCwd(id, l)
 		if p := a.state.Project(t.ProjectID); p != nil {
 			card.Project = p.Name
+			// Use this terminal's checkout, even when the project navigator
+			// has selected another one. Branches are already cached off-thread.
+			if path := a.state.WorktreeFor(p.ID, cwd); path != "" {
+				if w := a.state.Worktree(p.ID, path); w != nil {
+					card.Branch = w.Branch
+				}
+			} else if workspace.Within(p.Root, cwd) {
+				card.Branch = a.mainBranches[p.ID]
+			}
 		}
-		if name := titleName(l.title, agent, a.terminalCwd(id, l)); name != "" && name != card.Name {
+		if name := titleName(l.title, agent, cwd); name != "" && name != card.Name {
 			card.Title = name
 		}
 		if card.Since.IsZero() {
@@ -279,11 +291,20 @@ func (a *App) agentCardBody(c *ui.Context, card agentCard, waits bool) {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
 			ui.Text(c, card.Name).FontSize(textLabel).FontWeight(600).SingleLine().Tooltip(card.Name)
 			ui.Row(c).Gap(8).MinWidth(0).Children(func() {
-				ui.Text(c, card.Agent).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0)
 				if card.Project != "" {
-					ui.Row(c).Gap(4).MinWidth(0).Children(func() {
-						icon(c, "folder").Size(11, 11).TextColor(faint)
-						ui.Text(c, card.Project).FontSize(textSmall).TextColor(faint).SingleLine().MinWidth(0)
+					project := ui.Row(c).Gap(4).MinWidth(0)
+					if card.Branch != "" {
+						project.Shrink(0).MaxWidthPercent(55)
+					}
+					project.Children(func() {
+						icon(c, "folder").Size(11, 11).Shrink(0).TextColor(faint)
+						ui.Text(c, card.Project).FontSize(textSmall).TextColor(faint).SingleLine().MinWidth(0).Tooltip(card.Project)
+					})
+				}
+				if card.Branch != "" {
+					ui.Row(c).Gap(4).Grow(1).Basis(0).MinWidth(0).Children(func() {
+						icon(c, "branch").Size(11, 11).Shrink(0).TextColor(faint)
+						ui.Text(c, card.Branch).FontSize(textSmall).TextColor(faint).SingleLine().MinWidth(0).Tooltip(card.Branch)
 					})
 				}
 			})
@@ -301,7 +322,9 @@ func (a *App) agentCardBody(c *ui.Context, card agentCard, waits bool) {
 	}
 	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).MaxLines(2).Grow(1).Shrink(0).Tooltip(line)
 	ui.Row(c.Key("foot")).Gap(6).Children(func() {
-		ui.Box(c).Size(14, 14).Center().Shrink(0).Children(func() { statusDot(c, card.Status, 8) })
+		if _, visible := card.Status.color(); visible {
+			ui.Box(c).Size(14, 14).Center().Shrink(0).Children(func() { statusDot(c, card.Status, 8) })
+		}
 		ui.Text(c, humanTime(card.Since)).FontSize(textSmall).TextColor(faint).SingleLine()
 	})
 }

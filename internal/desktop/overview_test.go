@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"carrel/internal/agentproc"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,6 +51,29 @@ func TestAgentCardOmitsWorkingDirectorySuffix(t *testing.T) {
 	}
 }
 
+func TestAgentCardsFollowTheirOwnCheckout(t *testing.T) {
+	a := testApp(t)
+	t.Cleanup(func() { clear(a.live) })
+	root, linked, extra := t.TempDir(), t.TempDir(), t.TempDir()
+	p := workspace.Project{ID: "p", Name: "agentdesk", Root: root, Extra: []string{extra}, Worktree: linked}
+	a.state.Projects = []workspace.Project{p}
+	a.state.Worktrees = []workspace.Worktree{{ProjectID: p.ID, Path: linked, Branch: "fix/chat"}}
+	a.mainBranches = map[string]string{p.ID: "main"}
+	for _, test := range []struct{ name, cwd, branch string }{
+		{"main", filepath.Join(root, "internal"), "main"},
+		{"linked", filepath.Join(linked, "internal"), "fix/chat"},
+		{"extra", extra, ""},
+	} {
+		a.terminals = append(a.terminals, workspace.Session{ID: test.name, ProjectID: p.ID, Agent: "Codex", Cwd: root})
+		a.live[test.name] = &liveSession{Running: true, Detected: agentproc.Agent{Name: "Codex", Cwd: test.cwd}}
+		for _, card := range a.agentCards() {
+			if card.ID == test.name && (card.Project != p.Name || card.Branch != test.branch) {
+				t.Fatalf("%s: project=%q branch=%q, want %q", test.name, card.Project, card.Branch, test.branch)
+			}
+		}
+	}
+}
+
 func TestAgentCardKeepsTwoLinePreviewAboveFooter(t *testing.T) {
 	a := testApp(t)
 	t.Cleanup(func() { useTextSize(defaultTextSize); usePalette(true) })
@@ -60,7 +84,7 @@ func TestAgentCardKeepsTwoLinePreviewAboveFooter(t *testing.T) {
 				useTextSize(size)
 				theme := makeTheme(uiFont)
 				card := agentCard{ID: "preview", Name: "查找会话内容的搜索方法", Agent: "Codex", Project: "agentdesk",
-					Title: "查找会话内容的搜索方法 | f120084d8b8bc65d55ba5e69b4015cbc", Since: time.Now().Add(-21 * time.Minute), Status: agentStatus{State: "working"}}
+					Branch: "fix/codex-chat-session-discovery", Title: "检查多终端的会话关联，定位消息来源并更新聊天视图显示", Since: time.Now().Add(-21 * time.Minute), Status: agentStatus{State: "working"}}
 				tt := ui.NewTester(func(c *ui.Context) {
 					c.SetTheme(theme)
 					ui.Column(c).Fill().Background(bg).Gap(16).Children(func() {
@@ -82,6 +106,25 @@ func TestAgentCardKeepsTwoLinePreviewAboveFooter(t *testing.T) {
 				}
 				if preview.H+.5 < natural.H || preview.Y+natural.H+6 > foot.Y || foot.Y+foot.H > bounds.Y+bounds.H-10 {
 					t.Fatalf("preview crowds footer: preview=%+v natural=%+v foot=%+v card=%+v", preview, natural, foot, bounds)
+				}
+				project, projectOK := tt.Find(card.Project)
+				branch, branchOK := tt.Find(card.Branch)
+				if tt.HasText(card.Agent) || !projectOK || !branchOK || branch.X < project.X+project.W || branch.X+branch.W > bounds.X+bounds.W-10 {
+					t.Fatalf("card metadata missing or overlapping: project=%+v branch=%+v card=%+v", project, branch, bounds)
+				}
+				// A quiet or acknowledged status has no mark; its time starts
+				// at the preview's left edge instead of an empty icon column.
+				for _, state := range []agentStatus{{}, {State: "done", Seen: true}} {
+					card.Status = state
+					tt.Frame()
+					tt.Advance(time.Second)
+					foot, _ := tt.Find(humanTime(card.Since))
+					if foot.X != preview.X {
+						t.Fatalf("time is indented without a status mark: time=%+v preview=%+v", foot, preview)
+					}
+				}
+				if dir := os.Getenv("CARREL_CARD_SHOTS"); dir != "" && size == 14 && width == 260 {
+					shot(t, tt, filepath.Join(dir, "card-no-indicator.png"))
 				}
 			})
 		}
