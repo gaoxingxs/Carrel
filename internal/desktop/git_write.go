@@ -51,8 +51,10 @@ func (a *App) commitComposer(c *ui.Context) {
 	n, conflicts := stagedChanges(a.git.Changes)
 	busy := a.gitWriting()
 	ui.Column(c.Key("commit-composer")).Shrink(0).FillWidth().Padding(6, 10, 10, 10).Gap(6).Children(func() {
-		ui.TextArea(c.Key("commit-message"), &d.Message).Label(T("Commit message")).Placeholder(T("Commit message")).Height(70).FontSize(textBody).Disabled(d.Busy).OnChange(func() { d.Revision++ })
-		a.commitGenerationControls(c, d, n, conflicts)
+		ui.Box(c.Key("commit-input")).FillWidth().Height(88).Children(func() {
+			ui.TextArea(c.Key("commit-message"), &d.Message).Label(T("Commit message")).Placeholder(T("Commit message")).Fill().Padding(8, 56, 8, 10).FontSize(textBody).Disabled(d.Busy).OnChange(func() { d.Revision++ })
+			a.commitGenerationControls(c, d, n, conflicts)
+		})
 		ui.Row(c).Gap(6).Children(func() {
 			iconButton(c, "stage-all", "plus", T("Stage all changes")).Size(heightSmall, heightSmall).
 				Disabled(busy || a.loading || len(a.git.Changes) == 0 || conflicts).OnClick(a.stageAllChanges)

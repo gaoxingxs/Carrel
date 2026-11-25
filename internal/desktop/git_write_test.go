@@ -131,11 +131,17 @@ func TestGitWriteControlsFitNarrowInspector(t *testing.T) {
 		a.panel = panelChanges
 		tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme); a.inspector(c); a.pushDialog(c) }, 300, 660)
 		tt.Advance(time.Second)
-		for _, label := range []string{T("Commit message"), Tf("Commit staged (%d)", 1), T("Stage all changes"), T("Commit message agent"), T("Generate")} {
+		for _, label := range []string{T("Commit message"), Tf("Commit staged (%d)", 1), T("Stage all changes"), T("Commit message agent"), T("Generate commit message")} {
 			bounds, ok := tt.Find(label)
 			if !ok || bounds.X < 0 || bounds.X+bounds.W > 300 || bounds.H <= 0 {
 				t.Fatalf("control does not fit: %s %+v", label, bounds)
 			}
+		}
+		message, _ := tt.Find(T("Commit message"))
+		generate, _ := tt.Find(T("Generate commit message"))
+		picker, _ := tt.Find(T("Commit message agent"))
+		if message.Y < 440 || generate.Y < message.Y || generate.Y+generate.H > message.Y+message.H || picker.X < generate.X+generate.W || picker.X+picker.W > message.X+message.W {
+			t.Fatalf("composer must stay at the bottom with inline controls at its top right: message=%+v generate=%+v picker=%+v", message, generate, picker)
 		}
 		if dir := os.Getenv("CARREL_GIT_WRITE_SHOTS"); dir != "" {
 			theme := "light"

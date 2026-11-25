@@ -28,17 +28,25 @@ func (a *App) selectedCommitAgent() string {
 
 func (a *App) commitGenerationControls(c *ui.Context, d *commitDraft, staged int, conflicts bool) {
 	selected := a.selectedCommitAgent()
-	ui.Row(c.Key("commit-generation")).Gap(6).FillWidth().Children(func() {
-		dropdown(c, "commit-agent", &selected, agentexec.Names).Label(T("Commit message agent")).Height(heightSmall).Grow(1).Basis(0).MinWidth(0).Disabled(d.Generating || d.Busy).OnChange(func() {
-			a.state.CommitMessageAgent = selected
-			a.save()
-		})
+	ui.Row(c.Key("commit-generation")).Absolute().Top(4).Right(4).Height(26).Children(func() {
 		if d.Generating {
-			spinner(c, 12)
-			button(c, "commit-generate-cancel", T("Cancel")).Height(heightSmall).OnClick(func() { d.cancelGeneration() })
+			iconButtonWith(c, "commit-generate-cancel", T("Cancel"), func() { spinner(c, 14) }).Size(26, 26).OnClick(d.cancelGeneration)
 		} else {
-			button(c, "commit-generate", T("Generate")).Height(heightSmall).Tooltip(T("Generate commit message")).Disabled(a.gitWriting() || staged == 0 || conflicts).OnClick(a.generateCommitMessage)
+			iconButtonWith(c, "commit-generate", T("Generate commit message"), func() {
+				mark, col := brand(selected)
+				ui.Icon(c, mark).Size(18, 18).TextColor(col)
+			}).Size(26, 26).Tooltip(selected + " · " + T("Generate commit message")).
+				Disabled(a.gitWriting() || a.loading || staged == 0 || conflicts).OnClick(a.generateCommitMessage)
 		}
+		iconButton(c, "commit-agent", "down", T("Commit message agent")).Size(20, 26).Disabled(d.Generating || d.Busy).
+			PopoverMenuButton(func(m *ui.Menu) {
+				for _, name := range agentexec.Names {
+					if markedItem(m, name, name).Radio(name == selected).Chosen() {
+						a.state.CommitMessageAgent = name
+						a.save()
+					}
+				}
+			}, menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorTopEnd, Self: ui.AnchorBottomEnd}))
 	})
 }
 

@@ -41,10 +41,15 @@ func TestCommitGenerationUI(t *testing.T) {
 	a.loadGit()
 	waitCommitUI(t, tt, func() bool { return !a.loading })
 	click(t, tt, T("Commit message agent"))
-	click(t, tt, "Pi")
-	tt.Advance(time.Second) // let the select popup finish its exit transition
+	if err := tt.ChooseMenuItem("Pi"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second) // let the menu finish its exit transition
 	if a.state.CommitMessageAgent != "Pi" {
 		t.Fatalf("choice not saved: %q", a.state.CommitMessageAgent)
+	}
+	if a.currentCommitDraft().Generating {
+		t.Fatal("choosing an agent started generation")
 	}
 	started := make(chan string, 1)
 	release := make(chan struct{})
@@ -57,7 +62,7 @@ func TestCommitGenerationUI(t *testing.T) {
 			return "", ctx.Err()
 		}
 	}
-	click(t, tt, T("Generate"))
+	click(t, tt, T("Generate commit message"))
 	d := a.currentCommitDraft()
 	if !d.Generating {
 		t.Fatalf("Generate did not start: %+v", d)
@@ -115,7 +120,7 @@ func TestCommitGenerationDoesNotOverwriteChanges(t *testing.T) {
 				}
 				return "generated", nil
 			}
-			click(t, tt, T("Generate"))
+			click(t, tt, T("Generate commit message"))
 			waitCommitUI(t, tt, func() bool { return len(started) > 0 })
 			<-started
 			switch mode {
