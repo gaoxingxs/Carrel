@@ -14,6 +14,7 @@ func (a *App) view(c *ui.Context) {
 	a.syncChatViews()
 	a.releaseDocuments()
 	a.markSeen()
+	a.syncAgentActivities()
 	a.syncPhone()
 	a.followTheme(c)
 	c.SetTheme(a.theme)

@@ -39,10 +39,11 @@ func TestAgentCardOmitsWorkingDirectorySuffix(t *testing.T) {
 	if dir := os.Getenv("CARREL_CARD_SHOTS"); dir != "" {
 		shot(t, tt, filepath.Join(dir, "board-title.png"))
 	}
-	// A different topic still previews, and requests for attention take priority.
+	// Terminal titles never substitute for observed work; requests for
+	// attention still appear even before a transcript is available.
 	a.live["t"].title = "检查搜索索引 | " + filepath.Base(cwd)
-	if got := a.agentCards()[0].Title; got != "检查搜索索引" {
-		t.Fatalf("distinct title lost: %q", got)
+	if got := a.agentCards()[0].Title; got != "" {
+		t.Fatalf("terminal title used as activity: %q", got)
 	}
 	a.live["t"].Status = agentStatus{State: "blocked", Kind: "permission", Msg: "允许更新索引？"}
 	tt.Frame()

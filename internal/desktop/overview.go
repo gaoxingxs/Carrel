@@ -23,7 +23,8 @@ type agentCard struct {
 	Branch  string
 	Status  agentStatus
 	Since   time.Time
-	Title   string // what the agent titled its terminal, when it names its work
+	Title   string // latest observed activity, never a duplicate terminal title
+	Failed  bool
 	group   int
 }
 
@@ -75,9 +76,7 @@ func (a *App) agentCards() []agentCard {
 				card.Branch = a.mainBranches[p.ID]
 			}
 		}
-		if name := titleName(l.title, agent, cwd); name != "" && name != card.Name {
-			card.Title = name
-		}
+		card.Title, card.Failed = a.cardActivity(id, l)
 		if card.Since.IsZero() {
 			card.Since = l.Created
 		}
@@ -260,7 +259,7 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 	waits := card.Status.waits()
 	// Two preview lines and larger text must be able to expand the card;
 	// shrinking a text box does not reduce the number of lines it paints.
-	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).MinHeight(118).MinWidth(0).Padding(12, 14).
+	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).MinHeight(86).MinWidth(0).Padding(12, 14).
 		Radius(radiusSurface).Background(cardGround()).Border(1, edge).AlignItems(ui.Stretch)
 	if e.Pressed() {
 		e.Background(cardGround().Mix(fg, .06))
@@ -310,17 +309,19 @@ func (a *App) agentCardBody(c *ui.Context, card agentCard, waits bool) {
 			})
 		})
 	})
-	line, tone, weight := T("Running"), muted, 400
-	if text := card.Status.describe(); text != "" {
-		line = text
-	}
-	if card.Title != "" && !card.Status.needsYou() {
-		line = card.Title
+	line, tone, weight := card.Title, muted, 400
+	if card.Failed {
+		tone = red
 	}
 	if waits {
+		line = card.Status.describe()
 		tone, weight = fg, 500
+	} else if card.Status.State == "error" {
+		line, tone = card.Status.describe(), red
 	}
-	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).MaxLines(2).Grow(1).Shrink(0).Tooltip(line)
+	if line != "" {
+		ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).MaxLines(2).Grow(1).Shrink(0).Tooltip(line)
+	}
 	ui.Row(c.Key("foot")).Gap(6).Children(func() {
 		if _, visible := card.Status.color(); visible {
 			ui.Box(c).Size(14, 14).Center().Shrink(0).Children(func() { statusDot(c, card.Status, 8) })
