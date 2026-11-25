@@ -1,0 +1,89 @@
+package desktop
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"carrel/internal/workspace"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestAgentCardOmitsWorkingDirectorySuffix(t *testing.T) {
+	a := testApp(t)
+	usePalette(false)
+	t.Cleanup(func() { usePalette(true) })
+	theme := makeTheme(uiFont)
+	const topic = "查找会话内容的搜索方法"
+	cwd := filepath.Join(t.TempDir(), "f120084d8b8bc65d55ba5e69b4015cbc")
+	a.state.Projects = []workspace.Project{{ID: "p", Name: "agentdesk", Root: cwd}}
+	a.state.Sessions = []workspace.Session{{ID: "s", ProjectID: "p", Name: topic, Agent: "Codex", Cwd: cwd}}
+	a.terminals = []workspace.Session{{ID: "t", ProjectID: "p", Agent: "Codex", Cwd: cwd}}
+	a.live["t"] = &liveSession{Running: true, SessionID: "s", title: topic + " | " + filepath.Base(cwd), Status: agentStatus{State: "working"}, Created: time.Now().Add(-21 * time.Minute)}
+	t.Cleanup(func() { clear(a.live) })
+	cards := a.agentCards()
+	if len(cards) != 1 || cards[0].Name != topic || cards[0].Title != "" {
+		t.Fatalf("directory suffix became a duplicate preview: %+v", cards)
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(theme)
+		ui.Column(c).Fill().Background(bg).Children(func() { a.overviewView(c) })
+	}, 430, 240)
+	tt.Advance(time.Second)
+	if tt.HasText(filepath.Base(cwd)) || !tt.HasText(T("Working")) {
+		t.Fatal("board shows directory metadata instead of status")
+	}
+	if dir := os.Getenv("CARREL_CARD_SHOTS"); dir != "" {
+		shot(t, tt, filepath.Join(dir, "board-title.png"))
+	}
+	// A different topic still previews, and requests for attention take priority.
+	a.live["t"].title = "检查搜索索引 | " + filepath.Base(cwd)
+	if got := a.agentCards()[0].Title; got != "检查搜索索引" {
+		t.Fatalf("distinct title lost: %q", got)
+	}
+	a.live["t"].Status = agentStatus{State: "blocked", Kind: "permission", Msg: "允许更新索引？"}
+	tt.Frame()
+	if !tt.HasText("允许更新索引？") || tt.HasText("检查搜索索引") {
+		t.Fatal("title replaced a request for attention")
+	}
+}
+
+func TestAgentCardKeepsTwoLinePreviewAboveFooter(t *testing.T) {
+	a := testApp(t)
+	t.Cleanup(func() { useTextSize(defaultTextSize); usePalette(true) })
+	usePalette(false)
+	for _, size := range uiTextSizes {
+		for _, width := range []float32{260, 320} {
+			t.Run(fmt.Sprintf("size%g/width%g", size, width), func(t *testing.T) {
+				useTextSize(size)
+				theme := makeTheme(uiFont)
+				card := agentCard{ID: "preview", Name: "查找会话内容的搜索方法", Agent: "Codex", Project: "agentdesk",
+					Title: "查找会话内容的搜索方法 | f120084d8b8bc65d55ba5e69b4015cbc", Since: time.Now().Add(-21 * time.Minute), Status: agentStatus{State: "working"}}
+				tt := ui.NewTester(func(c *ui.Context) {
+					c.SetTheme(theme)
+					ui.Column(c).Fill().Background(bg).Gap(16).Children(func() {
+						ui.Grid(c).Columns(1).Width(width).Children(func() { a.agentCardView(c, card) })
+						// Measure the same two lines without the card's vertical constraint.
+						ui.Text(c, card.Title).Label("unconstrained-preview").FontSize(textBody).MaxLines(2).Width(width - 30)
+					})
+				}, int(width), 260)
+				tt.Advance(time.Second)
+				if dir := os.Getenv("CARREL_CARD_SHOTS"); dir != "" && size == 14 && width == 260 {
+					shot(t, tt, filepath.Join(dir, "card-two-lines.png"))
+				}
+				preview, ok := tt.Find(card.Title)
+				natural, naturalOK := tt.Find("unconstrained-preview")
+				foot, footOK := tt.Find(humanTime(card.Since))
+				bounds, cardOK := tt.Find(Tf("Agent %s", card.Name))
+				if !ok || !naturalOK || !footOK || !cardOK {
+					t.Fatal("card content missing")
+				}
+				if preview.H+.5 < natural.H || preview.Y+natural.H+6 > foot.Y || foot.Y+foot.H > bounds.Y+bounds.H-10 {
+					t.Fatalf("preview crowds footer: preview=%+v natural=%+v foot=%+v card=%+v", preview, natural, foot, bounds)
+				}
+			})
+		}
+	}
+}

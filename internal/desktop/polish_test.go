@@ -61,7 +61,7 @@ func TestTitleNamesADetectedConversation(t *testing.T) {
 		"Windows PowerShell":          "",
 		"":                            "",
 	} {
-		if got := titleName(title, "Claude Code"); got != want {
+		if got := titleName(title, "Claude Code", ""); got != want {
 			t.Errorf("%q: %q, want %q", title, got, want)
 		}
 	}
@@ -76,6 +76,30 @@ func TestTitleNamesADetectedConversation(t *testing.T) {
 	a.nameFromTitle(l)
 	if a.state.Session("named").Name != "我的" {
 		t.Fatal("a name the person gave was replaced")
+	}
+}
+
+func TestCodexTitleRemovesOnlyKnownDirectory(t *testing.T) {
+	cwd := filepath.Join(t.TempDir(), "worktree")
+	for _, tc := range []struct{ title, agent, cwd, want string }{
+		{"查找会话内容 | worktree", "Codex", cwd, "查找会话内容"},
+		{"⠂ 查找会话内容 | worktree", "Codex", cwd, "查找会话内容"},
+		{"Codex | worktree", "Codex", cwd, ""},
+		{"查找会话内容 | worktree", "Codex", cwd + string(filepath.Separator), "查找会话内容"},
+		{"Compare A | B | worktree", "Codex", cwd, "Compare A | B"},
+		{"Compare A | B", "Codex", cwd, "Compare A | B"},
+		{"Topic | worktree", "Codex", "", "Topic | worktree"},
+		{"Topic | worktree", "Claude Code", cwd, "Topic | worktree"},
+	} {
+		if got := titleName(tc.title, tc.agent, tc.cwd); got != tc.want {
+			t.Errorf("titleName(%q, %q, %q) = %q, want %q", tc.title, tc.agent, tc.cwd, got, tc.want)
+		}
+	}
+	a := testApp(t)
+	a.state.Sessions = []workspace.Session{{ID: "s", Agent: "Codex", Name: "Codex", Cwd: cwd, Origin: "detected"}}
+	a.nameFromTitle(&liveSession{SessionID: "s", title: "查找会话内容 | worktree"})
+	if got := a.state.Session("s").Name; got != "查找会话内容" {
+		t.Fatalf("detected conversation retained directory suffix: %q", got)
 	}
 }
 

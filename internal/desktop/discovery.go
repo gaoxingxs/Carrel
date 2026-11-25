@@ -496,8 +496,10 @@ func (a *App) terminalCwd(id string, l *liveSession) string {
 			}
 		}
 	}
-	if dir := l.Term.Dir(); dir != "" {
-		cwd = dir
+	if l.Term != nil {
+		if dir := l.Term.Dir(); dir != "" {
+			cwd = dir
+		}
 	}
 	if l.ShellCwd != "" {
 		cwd = l.ShellCwd
@@ -618,7 +620,7 @@ func (a *App) nameFromTitle(l *liveSession) {
 	if s == nil || s.Origin != "detected" || s.ExternalID != "" || s.CustomName {
 		return
 	}
-	if name := titleName(l.title, s.Agent); name != "" && name != s.Name {
+	if name := titleName(l.title, s.Agent, s.Cwd); name != "" && name != s.Name {
 		s.Name = name
 		a.save()
 	}

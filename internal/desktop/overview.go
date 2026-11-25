@@ -63,7 +63,7 @@ func (a *App) agentCards() []agentCard {
 		if p := a.state.Project(t.ProjectID); p != nil {
 			card.Project = p.Name
 		}
-		if name := titleName(l.title, agent); name != "" && name != card.Name {
+		if name := titleName(l.title, agent, a.terminalCwd(id, l)); name != "" && name != card.Name {
 			card.Title = name
 		}
 		if card.Since.IsZero() {
@@ -246,7 +246,9 @@ func (a *App) agentFilterControl(c *ui.Context, all int, counts [3]int) {
 // state at the foot; a click brings its terminal forward.
 func (a *App) agentCardView(c *ui.Context, card agentCard) {
 	waits := card.Status.waits()
-	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).Height(118).MinWidth(0).Padding(12, 14).
+	// Two preview lines and larger text must be able to expand the card;
+	// shrinking a text box does not reduce the number of lines it paints.
+	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).MinHeight(118).MinWidth(0).Padding(12, 14).
 		Radius(radiusSurface).Background(cardGround()).Border(1, edge).AlignItems(ui.Stretch)
 	if e.Pressed() {
 		e.Background(cardGround().Mix(fg, .06))
@@ -297,7 +299,7 @@ func (a *App) agentCardBody(c *ui.Context, card agentCard, waits bool) {
 	if waits {
 		tone, weight = fg, 500
 	}
-	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).MaxLines(2).Grow(1).MinHeight(0).Tooltip(line)
+	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).MaxLines(2).Grow(1).Shrink(0).Tooltip(line)
 	ui.Row(c.Key("foot")).Gap(6).Children(func() {
 		ui.Box(c).Size(14, 14).Center().Shrink(0).Children(func() { statusDot(c, card.Status, 8) })
 		ui.Text(c, humanTime(card.Since)).FontSize(textSmall).TextColor(faint).SingleLine()

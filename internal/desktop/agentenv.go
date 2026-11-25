@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"unicode"
 )
@@ -53,8 +54,14 @@ func clearSessionMarks(env map[string]string) map[string]string {
 // terminal (OSC 0 or 2), as Claude Code titles it by its topic behind a
 // spinner; "" for a title that names no conversation: the agent's, a
 // program's or a folder's.
-func titleName(title, agent string) string {
+func titleName(title, agent, cwd string) string {
 	t := strings.TrimSpace(strings.TrimLeftFunc(title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }))
+	// Codex appends " | <working directory>" to its terminal title.
+	// Strip only a suffix matching the known directory, before compacting
+	// or comparing it with the conversation name; pipes can be topic text.
+	if agent == "Codex" && cwd != "" {
+		t = strings.TrimSpace(strings.TrimSuffix(t, " | "+filepath.Base(filepath.Clean(cwd))))
+	}
 	if t == "" || strings.ContainsAny(t, `\/`) || strings.HasSuffix(strings.ToLower(t), ".exe") {
 		return ""
 	}
