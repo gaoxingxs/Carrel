@@ -16,7 +16,11 @@ const briefCodex = "developer_instructions"
 // without folders, for an agent with no way to be told, or when the
 // command or args already give what they would set.
 func extraBrief(d agentDef, cmd []string, args string, extra []string) []string {
-	if len(extra) == 0 || d.Brief == "" {
+	return launchBrief(d, cmd, args, extra, false)
+}
+
+func launchBrief(d agentDef, cmd []string, args string, extra []string, core bool) []string {
+	if len(extra) == 0 && !core || d.Brief == "" {
 		return nil
 	}
 	flag := d.Brief
@@ -29,8 +33,14 @@ func extraBrief(d agentDef, cmd []string, args string, extra []string) []string 
 		}
 	}
 	// One line: a batch shim on Windows passes no line breaks through.
-	text := "Besides the working directory, this project includes these folders: " + strings.Join(extra, "; ") +
-		". They are part of its code: when looking for files, code or references, search them as well, giving their paths to your search tools, and read and edit files in them as in the working directory."
+	text := ""
+	if len(extra) > 0 {
+		text = "Besides the working directory, this project includes these folders: " + strings.Join(extra, "; ") +
+			". They are part of its code: when looking for files, code or references, search them as well, giving their paths to your search tools, and read and edit files in them as in the working directory."
+	}
+	if core {
+		text = strings.TrimSpace(text + " " + coreBrief)
+	}
 	if d.Brief == briefCodex {
 		// An override would replace instructions of the person's own.
 		if codexHasInstructions() {
@@ -40,6 +50,8 @@ func extraBrief(d agentDef, cmd []string, args string, extra []string) []string 
 	}
 	return []string{d.Brief, text}
 }
+
+const coreBrief = "This terminal runs in Carrel through herdr-core. When delegation is authorized, read `hc --skill` for the installed CLI's instructions. Start interactive subagents with `hc run --bg` in this HC_SESSION, give each a scoped task in its launch command, and preserve HC_TERMINAL_ID so parentage is automatic. Carrel shows their sessions under yours. Use hc send and hc wait to coordinate; do not use print mode or --rm for work that must remain inspectable. Ask children to report back to your terminal address and include: You are a subagent. Don't write memories. Do not delegate unless the user's task and project rules allow it."
 
 // codexHasInstructions: Codex's configuration sets developer instructions.
 func codexHasInstructions() bool {

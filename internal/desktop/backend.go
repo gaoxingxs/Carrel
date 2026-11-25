@@ -33,6 +33,7 @@ const (
 	labelAgent   = "carrel.agent"
 	labelName    = "carrel.name"
 	labelSession = "carrel.session"
+	labelParent  = "carrel.parent"
 	// labelLegacy is labelApp as AgentDesk named it, and its labels.
 	labelLegacy = "agentdesk"
 )
@@ -221,11 +222,8 @@ func (a *App) startCore() {
 		for a.ctx.Err() == nil {
 			ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 			c, err := hc.Connect(ctx, path)
-			var terms []hc.Terminal
 			if err == nil {
-				if err = adoptCore(ctx, c, legacy, filter[labelApp]); err == nil {
-					terms, err = c.List(ctx, filter, true)
-				}
+				err = adoptCore(ctx, c, legacy, filter[labelApp])
 				if err != nil {
 					_ = c.Close()
 				}
@@ -237,14 +235,8 @@ func (a *App) startCore() {
 			}
 			if err == nil {
 				wait = time.Second
-				_ = c.Subscribe(a.ctx, filter, a.coreEvent)
-				a.post(func() { a.coreReady(c, terms) })
-				select {
-				case <-c.Done():
-				case <-a.ctx.Done():
-					_ = c.Close()
-					return
-				}
+				a.watchCore(c, filter[labelApp])
+				_ = c.Close()
 				a.post(func() { a.coreLost(c) })
 			}
 			select {
@@ -280,13 +272,17 @@ func (a *App) coreEvent(e hc.Event) {
 // coreReady brings back the terminals this data directory left in the core,
 // and reattaches those whose connection dropped.
 func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
+	reconnected := a.core != c
 	a.core = c
 	a.coreErr = ""
 	a.coreVersion = c.Hello.Version
+	a.linkCoreSessions(terms)
 	slices.SortFunc(terms, func(x, y hc.Terminal) int { return int(x.CreatedMs - y.CreatedMs) })
 	seen := map[string]bool{}
-	for address := range a.coreRetiring {
-		a.retireCore(c, address, true)
+	if reconnected {
+		for address := range a.coreRetiring {
+			a.retireCore(c, address, true)
+		}
 	}
 	for _, t := range terms {
 		if a.coreRetiring[t.Address] {
@@ -306,12 +302,18 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 				}
 				a.terminalExited(id, l, code)
 			}
-			go a.discard(c, t.Address, false)
+			// Unviewed children retain their final screen in core until opened.
+			if t.Labels[labelParent] == "" {
+				go a.discard(c, t.Address, false)
+			}
 			continue
 		}
 		if l != nil {
 			if l.Address == t.Address && l.Lost {
 				a.attachCore(id, l, t)
+			}
+			if t.Status != nil {
+				a.coreStatus(t.Address, t.Status)
 			}
 			continue
 		}
@@ -321,13 +323,13 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 			go a.discard(c, t.Address, true)
 			continue
 		}
-		s := workspace.Session{ID: id, ProjectID: p.ID, Agent: t.Labels[labelAgent], Name: t.Labels[labelName], Cwd: t.Cwd, Created: time.UnixMilli(t.CreatedMs), Updated: time.UnixMilli(t.CreatedMs)}
+		s := workspace.Session{ID: id, ProjectID: p.ID, ParentID: t.Labels[labelParent], Agent: t.Labels[labelAgent], Name: t.Labels[labelName], Command: t.Argv, Cwd: t.Cwd, Created: time.UnixMilli(t.CreatedMs), Updated: time.UnixMilli(t.CreatedMs)}
 		if s.Agent == "" {
 			s.Agent = "Shell"
 		}
 		live := &liveSession{Running: true, Created: s.Created}
 		if sid := t.Labels[labelSession]; a.state.Session(sid) != nil {
-			live.SessionID, live.labeled = sid, sid
+			live.SessionID = sid
 		}
 		if t.Foreground != nil {
 			live.ShellCwd = t.Foreground.Cwd
@@ -351,6 +353,7 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 		}
 	}
 	a.syncProcessTargets()
+	a.syncLabels()
 	a.updateBadge()
 	// The terminals back, placeholders of agents that ended go.
 	if a.catalogLoaded {
@@ -391,6 +394,25 @@ func (a *App) attachCore(id string, live *liveSession, t hc.Terminal) error {
 		defer cancel()
 		s, err := c.Attach(ctx, address, cols, rows, 2000, display)
 		if err != nil {
+			// A short-lived child can finish between the list and attach.
+			// Core refuses attachment after exit but retains the final screen.
+			if ended, getErr := c.Get(ctx, address); getErr == nil && ended.State == "finished" {
+				if text, readErr := c.Read(ctx, address, 2000); readErr == nil {
+					a.post(func() {
+						if a.live[id] != live || live.Conn != conn {
+							return
+						}
+						live.Term.Feed(coreHistory(text))
+						code := -1
+						if ended.ExitCode != nil {
+							code = *ended.ExitCode
+						}
+						a.terminalExited(id, live, code)
+						_ = conn.Close()
+					})
+					return
+				}
+			}
 			why := err.Error()
 			a.post(func() {
 				if a.live[id] == live && live.Conn == conn {
@@ -425,6 +447,13 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 		"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "Carrel", "COLORFGBG": colorFgBg(),
 		"CARREL_PROJECT_ROOT": p.Root, "CARREL_EXTRA_DIRS": strings.Join(p.Extra, string(os.PathListSeparator)),
 	})}
+	if s.ParentID != "" {
+		_, parent := a.sessionTerminal(s.ParentID)
+		if parent != nil && parent.Running && !parent.Lost {
+			opts.Parent = parent.Address
+		}
+		labels[labelParent] = s.ParentID
+	}
 	// hc run in the terminal reaches the core it runs in.
 	if hc.Session != "" {
 		opts.Env["HC_SESSION"] = hc.Session
@@ -513,15 +542,26 @@ func (a *App) syncLabels() {
 		return
 	}
 	for _, l := range a.live {
-		if l.Conn == nil || l.Address == "" || !l.Running || l.labeled == l.SessionID {
+		parent := ""
+		if s := a.state.Session(l.SessionID); s != nil {
+			parent = s.ParentID
+		}
+		if l.Conn == nil || l.Address == "" || !l.Running || l.labeled == l.SessionID && l.labeledParent == parent {
 			continue
 		}
 		c, address, sid := a.core, l.Address, l.SessionID
 		l.labeled = sid
+		l.labeledParent = parent
 		go func() {
 			ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
 			defer cancel()
-			_ = c.Label(ctx, address, map[string]string{labelSession: sid})
+			if err := c.Label(ctx, address, map[string]string{labelSession: sid, labelParent: parent}); err != nil {
+				a.post(func() {
+					if l.labeled == sid {
+						l.labeled = ""
+					}
+				})
+			}
 		}()
 	}
 }

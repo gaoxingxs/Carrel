@@ -423,6 +423,10 @@ func (a *App) keepShown(s *workspace.Session) bool {
 // every frame, so it reuses its buffers and points into the state.
 func (a *App) sidebarRows() []sidebarRow {
 	a.countActivity()
+	if a.sessionBranches == nil {
+		a.sessionBranches = map[string]bool{}
+	}
+	clear(a.sessionBranches)
 	a.ensureCheckoutGroups()
 	query := strings.ToLower(a.search)
 	sessions := a.state.Sessions
@@ -480,21 +484,7 @@ func (a *App) sidebarRows() []sidebarRow {
 		}
 		count, hidden := 0, 0
 		fold := query == "" && !a.showAll[p.ID]
-		for _, j := range buckets[i] {
-			s := &sessions[j]
-			if !all && !strings.Contains(strings.ToLower(s.Name+" "+s.Agent), query) {
-				continue
-			}
-			count++
-			if !open {
-				continue
-			}
-			if fold && count > sessionsShown && !a.keepShown(s) {
-				hidden++
-				continue
-			}
-			rows = append(rows, sidebarRow{Session: s, Nth: count - 1 - hidden})
-		}
+		rows, count, hidden = a.sessionTreeRows(rows, buckets[i], query, all, open, fold, 0)
 		if count == 0 && !all {
 			rows = rows[:header]
 			continue
@@ -779,7 +769,7 @@ type sessionMark struct{}
 // sessionRow is a session under its project: in from it, on the project's
 // guide line, which the session in front lights.
 func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth, depth int) {
-	indent := float32(depth * sessionIndent)
+	indent := float32(min(depth, 8) * sessionIndent)
 	row := ui.Row(c.Key("session-"+s.ID)).Padding(0, 0, 0, sessionIndent+indent)
 
 	row.Children(func() {
@@ -790,6 +780,21 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth, depth int) {
 		if a.sessionSelected(s.ID) {
 			ui.Box(c.Key("in-front")).Absolute().Left(guideX + indent - .5).Top(8).Bottom(8).Width(2).Radius(1).Background(accent).IgnoreInput(true).
 				Transition(ui.ElementTransition{Animation: &slide, Match: sessionMark{}})
+		}
+		if a.sessionBranches[s.ID] {
+			turn, label := float32(90), Tf("Collapse subagents of %s", s.Name)
+			if a.sessionCollapsed[s.ID] && a.search == "" {
+				turn, label = 0, Tf("Expand subagents of %s", s.Name)
+			}
+			ui.ButtonBase(c.Key("fold-children")).Label(label).Size(16, heightRow).Center().TextColor(faint).Children(func() {
+				chevron := icon(c, "chevron").Size(10, 10)
+				chevron.Rotate(chevron.AnimateTo("turn", turn, ui.Snappy))
+			}).OnClick(func() {
+				if a.sessionCollapsed == nil {
+					a.sessionCollapsed = map[string]bool{}
+				}
+				a.sessionCollapsed[s.ID] = !a.sessionCollapsed[s.ID]
+			})
 		}
 		a.sessionButton(c, s)
 	})
@@ -838,6 +843,9 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 	e.OnClick(func() { a.selectSession(s.ID) })
 	contextMenu(e, func(m *ui.Menu) {
 		_, running := a.sessionTerminal(s.ID)
+		if m.Item(T("Start subagent")).Icon(menuIcon("plus")).Disabled(a.core == nil || a.state.LocalTerminals || running == nil || !running.Running || running.Lost || running.Address == "").Chosen() {
+			a.newSubagentForm(s.ID)
+		}
 		if s.Baseline != "" && m.Item(T("Review changes")).Icon(menuIcon("changes")).Chosen() {
 			a.reviewChanges(s.ID)
 		}
@@ -847,7 +855,7 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 			a.renameOpen = true
 		}
 		if m.Item(T("Stop process")).Icon(menuIcon("stop")).Disabled(running == nil || !running.Running).Chosen() {
-			a.ask(T("Stop this session's process? Its terminal history is kept."), func() { a.closeSession(s.ID) })
+			a.ask(sessionStopPrompt(s, a.hasSessionChildren(s.ID)), func() { a.closeSession(s.ID) })
 		}
 		if m.Item(resumeLabel(s)).Icon(menuIcon("play")).Disabled(running != nil && running.Running).Chosen() {
 			a.restartSession(s.ID)
