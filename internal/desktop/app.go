@@ -51,6 +51,7 @@ type liveSession struct {
 	SessionID  string
 	Detected   agentproc.Agent
 	DetectedAt time.Time
+	transcript string // verified rollout opened by this process; independent of input identity
 	Created    time.Time
 	// The process the terminal runs: from the core, or found among this
 	// process's children for a local terminal.

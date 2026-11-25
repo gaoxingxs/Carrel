@@ -187,6 +187,12 @@ func (a *App) conversationCandidates(terminalID string, l *liveSession) []worksp
 		if s.ExternalID == "" || s.Agent != l.Detected.Name {
 			continue
 		}
+		if l.transcript != "" {
+			if workspace.SamePath(s.SourcePath, l.transcript) {
+				matches = append(matches, s)
+			}
+			continue
+		}
 		if l.Detected.ResumeID != "" {
 			if s.ExternalID == l.Detected.ResumeID || s.SourcePath == l.Detected.ResumeID {
 				matches = append(matches, s)
@@ -200,7 +206,7 @@ func (a *App) conversationCandidates(terminalID string, l *liveSession) []worksp
 	// An agent that went on with an earlier conversation it did not name
 	// (-c, resume --last, a picker) has the one it then wrote to, which
 	// began before it.
-	if len(matches) == 0 && l.Detected.Continue {
+	if len(matches) == 0 && l.transcript == "" && l.Detected.Continue {
 		for _, s := range a.state.Sessions {
 			if s.ExternalID != "" && s.Agent == l.Detected.Name && workspace.SamePath(s.Cwd, cwd) && s.Updated.After(l.DetectedAt.Add(-3*time.Second)) {
 				matches = append(matches, s)
@@ -220,9 +226,9 @@ func (a *App) conversationCandidates(terminalID string, l *liveSession) []worksp
 }
 
 func (a *App) associateConversation(terminalID string, l *liveSession) bool {
-	// Keep a confirmed binding for the lifetime of this process. A provider's
-	// in-process /new or interactive picker cannot be identified by PID alone.
-	if s := a.state.Session(l.SessionID); s != nil && s.ExternalID != "" {
+	// Keep a binding until a process-owned rollout proves the CLI changed
+	// conversations. PID and directory timestamps alone cannot identify /new.
+	if s := a.state.Session(l.SessionID); s != nil && s.ExternalID != "" && (l.transcript == "" || workspace.SamePath(s.SourcePath, l.transcript)) {
 		return false
 	}
 	if a.terminalInfo(terminalID) == nil {
@@ -232,7 +238,7 @@ func (a *App) associateConversation(terminalID string, l *liveSession) bool {
 	if len(matches) == 0 {
 		return false
 	}
-	if l.Detected.ResumeID == "" {
+	if l.Detected.ResumeID == "" && l.transcript == "" {
 		// Only a transcript that could belong to another unbound process is
 		// ambiguous. An earlier conversation cannot belong to a later process;
 		// binding it also makes that process's own conversation unambiguous.
@@ -320,6 +326,7 @@ func (a *App) monitorProcesses() {
 		misses  int
 	}
 	questions := map[string]questionObservation{}
+	transcripts := map[string]*transcriptProbe{}
 	self := os.Getpid()
 	for {
 		select {
@@ -331,6 +338,7 @@ func (a *App) monitorProcesses() {
 					delete(last, id)
 					delete(counts, id)
 					delete(questions, id)
+					delete(transcripts, id)
 				}
 			}
 			for id := range shells {
@@ -384,6 +392,16 @@ func (a *App) monitorProcesses() {
 				if counts[target.ID] == 2 {
 					a.post(func() { a.processChanged(target.ID, current) })
 				}
+				if counts[target.ID] >= 2 && current.Name == "Codex" {
+					probe := transcripts[target.ID]
+					if probe == nil {
+						probe = &transcriptProbe{}
+						transcripts[target.ID] = probe
+					}
+					if r, changed := probe.poll(a.ctx, current, target.Gen, processes); changed {
+						a.post(func() { a.processTranscript(target.ID, current, target.Gen, r) })
+					}
+				}
 				// Use the existing monitor, including hidden panes. No transcript
 				// reader or additional process poll is needed for an input alert.
 				if counts[target.ID] >= 2 && current.PID > 0 && target.Term != nil {
@@ -417,7 +435,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 	if l == nil || !l.Running {
 		return
 	}
-	if l.Detected.PID == agent.PID && l.Detected.Name == agent.Name {
+	if l.Detected.PID == agent.PID && l.Detected.Name == agent.Name && l.Detected.Started.Equal(agent.Started) {
 		return
 	}
 	if l.screenQuestion {
@@ -439,6 +457,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 		a.snapshotTerminal(id, l)
 	}
 	l.SessionID = ""
+	l.transcript = ""
 	l.Detected = agent
 	l.DetectedAt = time.Now()
 	if !agent.Started.IsZero() {

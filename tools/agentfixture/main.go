@@ -21,6 +21,7 @@ func main() {
 	chat := flag.Bool("chat", false, "exercise bracketed paste and JSONL on a raw Windows console")
 	questionnaire := flag.Bool("questionnaire", false, "exercise stateful questions without a model")
 	picker := flag.Bool("picker", false, "exercise slash commands and model selection without a model")
+	hold := flag.Bool("hold-rollout", false, "keep the rollout writer open; defer metadata until the first message")
 	flag.Parse()
 	if *store == "" {
 		os.Exit(2)
@@ -33,15 +34,25 @@ func main() {
 		panic(err)
 	}
 	b, _ := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]any{"id": id, "cwd": cwd, "timestamp": now, "source": "cli"}})
-	if err := os.WriteFile(path, append(b, '\n'), 0600); err != nil {
-		panic(err)
+	var writer *os.File
+	if *hold {
+		var err error
+		writer, err = os.Create(path)
+		if err != nil {
+			panic(err)
+		}
+		defer writer.Close()
+	} else {
+		if err := os.WriteFile(path, append(b, '\n'), 0600); err != nil {
+			panic(err)
+		}
 	}
 	if *picker {
 		runPicker(*store)
 		return
 	}
 	if *chat {
-		runChat(*store, path, *questionnaire)
+		runChat(*store, path, *questionnaire, writer, append(b, '\n'))
 		return
 	}
 	fmt.Println("CARREL_FIXTURE_READY")
@@ -67,7 +78,7 @@ func main() {
 	fmt.Println("CARREL_FIXTURE_EXIT")
 }
 
-func runChat(store, path string, questionnaire bool) {
+func runChat(store, path string, questionnaire bool, writer *os.File, header []byte) {
 	restore, err := rawConsole()
 	if err != nil {
 		panic(err)
@@ -118,15 +129,25 @@ func runChat(store, path string, questionnaire bool) {
 	if !strings.HasPrefix(string(input), "\x1b[200~") {
 		text = strings.ReplaceAll(strings.TrimSuffix(string(input), "\r"), "\x1b\r", "\n")
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		panic(err)
+	f := writer
+	if f == nil {
+		var err error
+		f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			panic(err)
+		}
+	} else {
+		if _, err := f.Write(header); err != nil {
+			panic(err)
+		}
 	}
 	for _, item := range []struct{ role, text string }{{"user", text}, {"assistant", "CARREL_CHAT_REPLY"}} {
 		b, _ := json.Marshal(map[string]any{"type": "response_item", "payload": map[string]any{"type": "message", "role": item.role, "content": []map[string]string{{"type": "input_text", "text": item.text}}}})
 		_, _ = f.Write(append(b, '\n'))
 	}
-	f.Close()
+	if writer == nil {
+		f.Close()
+	}
 	fmt.Print("CARREL_CHAT_REPLY\r\n")
 	fmt.Print("\x1b[2J\x1b[HWhich implementation should I use?\r\n\r\n› 1. Keep the existing CLI\r\n  2. Build a new transport\r\n\r\nEnter to select · Esc to cancel")
 	var answer []byte

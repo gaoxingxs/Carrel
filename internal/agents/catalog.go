@@ -98,15 +98,17 @@ type cached struct {
 	V        int
 }
 type Catalog struct {
-	Roots     Roots
-	CachePath string
-	cache     map[string]cached
-	Titles    map[string]title
-	BytesRead int64
-	Parsed    int
-	watched   map[string]bool
-	dirty     bool
-	savedAt   time.Time
+	Roots      Roots
+	CachePath  string
+	cache      map[string]cached
+	Titles     map[string]title
+	BytesRead  int64
+	Parsed     int
+	watched    map[string]bool
+	dirty      bool
+	savedAt    time.Time
+	unfinished map[string]unfinishedFile
+	retryOrder []string
 	// antigravity are Antigravity CLI's conversations, read from its index.
 	antigravity []Record
 }
@@ -117,7 +119,7 @@ type title struct {
 }
 
 func New(roots Roots, cachePath string) *Catalog {
-	c := &Catalog{Roots: roots, CachePath: cachePath, cache: map[string]cached{}, Titles: map[string]title{}}
+	c := &Catalog{Roots: roots, CachePath: cachePath, cache: map[string]cached{}, Titles: map[string]title{}, unfinished: map[string]unfinishedFile{}}
 	if b, err := os.ReadFile(cachePath); err == nil {
 		_ = json.Unmarshal(b, &c.cache)
 		if c.cache == nil {
@@ -208,6 +210,7 @@ func (c *Catalog) read(path, agent string) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		delete(c.cache, path)
+		delete(c.unfinished, path)
 		return
 	}
 	old, ok := c.cache[path]
@@ -265,10 +268,20 @@ func (c *Catalog) read(path, agent string) {
 		}
 	}
 	r := parse(agent, path, head, tail, info.ModTime())
-	// A partially written first record must be retried on its next event.
+	// Codex may put large base instructions on its first metadata line.
+	if agent == "Codex" && r.ID == "" && len(head) == metadataWindow {
+		if meta, ok := CodexSession(path); ok {
+			r = update(meta, info.ModTime(), tail)
+		}
+	}
+	// A partially written first record is retried even without another event.
 	if r.ID == "" || r.Cwd == "" {
+		if bytes.IndexByte(head, '\n') < 0 {
+			c.retryMetadata(path, agent, info)
+		}
 		return
 	}
+	delete(c.unfinished, path)
 	end := info.Size()
 	if last := tail; last != nil || info.Size() <= metadataWindow {
 		if last == nil {
@@ -378,10 +391,17 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 	if err != nil {
 		items, _ := c.Scan(ctx)
 		emit(items)
+		retry := time.NewTicker(time.Second)
+		defer retry.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-retry.C:
+				if c.retryUnfinished() {
+					emit(c.records())
+					c.saveSoon()
+				}
 			case <-refresh:
 				items, _ = c.Scan(ctx)
 				emit(items)
@@ -397,6 +417,8 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 	items, _ := c.scan(ctx, w)
 	emit(items)
 	c.save()
+	retry := time.NewTicker(time.Second)
+	defer retry.Stop()
 	pending := map[string]bool{}
 	full, antigravity := false, false
 	var timer *time.Timer
@@ -432,6 +454,11 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 		select {
 		case <-ctx.Done():
 			return
+		case <-retry.C:
+			if c.retryUnfinished() {
+				emit(c.records())
+				c.saveSoon()
+			}
 		case <-refresh:
 			full = true
 			schedule()
