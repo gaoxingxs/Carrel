@@ -237,6 +237,9 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 
 // newTerminal makes a view of live: its program (Command) or core stream (Conn).
 func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (*terminal.Terminal, error) {
+	if live.Conn != nil {
+		opts.ResizeByConn = true
+	}
 	opts.Font = a.terminalFont()
 	opts.Theme = terminalTheme()
 	opts.MinimumContrast = minContrast()
@@ -289,12 +292,24 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 		})
 	}
 	opts.OpenLink = func(link string) bool { return a.openTerminalLink(id, link) }
-	opts.OnPaste = func(d transfer.Data) bool { return a.pasteFiles(live, d) }
+	opts.OnPaste = func(d transfer.Data) bool {
+		if live.Conn != nil {
+			live.Conn.claimDesktopSize()
+		}
+		return a.pasteFiles(live, d)
+	}
 	opts.OnKey = func(_ ui.Modifiers, _ ui.Key) bool {
 		live.lastInput = time.Now()
 		return false
 	}
-	return terminal.New(opts)
+	t, err := terminal.New(opts)
+	if err == nil && live.Conn != nil {
+		live.Conn.mu.Lock()
+		live.Conn.screen = t
+		_ = live.Conn.applySize()
+		live.Conn.mu.Unlock()
+	}
+	return t, err
 }
 
 func (a *App) terminalExited(id string, l *liveSession, code int) {

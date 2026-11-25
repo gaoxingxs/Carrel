@@ -45,8 +45,9 @@ type peer struct {
 	once   sync.Once
 	// role is the device's, which Carrel may change while connected:
 	// guarded by the server's mu. visible: the page is in front.
-	role    string
-	visible atomic.Bool
+	role        string
+	visible     atomic.Bool
+	roleChanged chan struct{}
 	// views are what the phone looks at besides the board; the reader
 	// goroutine alone changes them.
 	views views
@@ -63,7 +64,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 	ws.SetReadLimit(inMax)
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &peer{s: s, ws: ws, out: make(chan []byte, queueSize), ctx: ctx, cancel: cancel, views: views{typed: make(chan struct{}, 1)}}
+	p := &peer{s: s, ws: ws, out: make(chan []byte, queueSize), ctx: ctx, cancel: cancel, roleChanged: make(chan struct{}), views: views{typed: make(chan struct{}, 1)}}
 	if !p.handshake() {
 		cancel()
 		return

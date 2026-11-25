@@ -467,6 +467,7 @@ function onMessage(m) {
 
 function onClose(closeCode) {
   link = null;
+  if (detail) detail.suspendTerm();
   clearInterval(pinger);
   setLink("off");
   if (closeCode === REMOVED) {
@@ -599,6 +600,10 @@ bellEl.addEventListener("click", async () => {
 // Coming back to the page reconnects at once; the phone may have slept.
 document.addEventListener("visibilitychange", () => {
   if (link) link.send({ t: "visible", on: !document.hidden });
+  if (detail) {
+    if (document.hidden) detail.suspendTerm();
+    else if (link) detail.resumeTerm();
+  }
   if (!document.hidden && !link) {
     attempt = 0;
     open();
@@ -611,6 +616,16 @@ addEventListener("online", () => {
   }
 });
 addEventListener("resize", () => detail && detail.fit());
+addEventListener("pagehide", () => {
+  if (detail) detail.suspendTerm();
+  if (link) link.send({ t: "visible", on: false });
+});
+addEventListener("pageshow", (ev) => {
+  if (ev.persisted && link && !document.hidden) {
+    link.send({ t: "visible", on: true });
+    if (detail) detail.resumeTerm();
+  }
+});
 setInterval(() => !detail && board && render(), 30000);
 
 if (pushable) navigator.serviceWorker.register("sw.js").catch(() => {});

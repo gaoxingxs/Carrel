@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<title>Carrel terminal viewport fixture</title>
+<link rel="stylesheet" href="../web/style.css">
+<body class="in-detail"><main id="main"></main>
+<script type="module">
+import { Detail } from '../web/detail.js';
+import { WORDS } from '../web/words.js';
+const messages = [];
+const detail = new Detail({ id: 'fixture', words: WORDS.zh, tab: 'term', onBack() {}, answer() {}, send(message) {
+  messages.push(message);
+  if (message.cols) queueMicrotask(() => detail.onMessage({ t: 'size', cols: message.cols, rows: message.rows }));
+  return true;
+}});
+document.getElementById('main').append(detail.element);
+detail.update({ name: '手机终端验证', state: 'working', shell: true }, 'up');
+detail.onMessage({ t: 'term', cols: 120, rows: 30, resizable: true });
+window.phoneFixture = { detail, messages, output(text) {
+  detail.onMessage({ t: 'out', data: btoa(String.fromCharCode(...new TextEncoder().encode(text))) });
+}};
+</script>
+</html>

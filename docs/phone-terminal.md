@@ -1,0 +1,102 @@
+# Phone terminal sizing
+
+Interactive phone views of a herdr-core terminal keep a readable default
+font (13px) and request the columns and rows that fit their viewport.
+The CLI redraws at that size, and the desktop temporarily shows the same
+narrow grid. No extra CLI process is started.
+
+The desktop connection retains its latest window dimensions while a phone
+holds the size. Desktop keyboard input, committed IME text, and clipboard
+paste reclaim those dimensions before input. Native repaint, composition
+preedit, and automatic terminal replies do not claim a size. A phone input
+carries its measured dimensions and the view applies them before delivering
+the input, even if they equal its last request. Leaving the terminal, hiding
+the page, closing the connection, changing the device to watch-only, or ending the terminal
+releases the size. If several phone views are open, the last one to request
+a size controls it; releasing that view restores the previous view, then
+the desktop. Desktop input clears older phone claims, so late closes cannot
+revive them; those views may claim again on their next input. A silently
+lost connection is released by the existing 60-second connection idle timeout.
+Ordinary disconnects release immediately
+when the server detects them.
+
+Watch-only devices never acquire a size. They fit the existing grid for
+reading. The local terminal backend continues to use its existing wrapped
+text view on the phone.
+
+Viewport and font changes are measured using xterm's fit addon. On a touch
+device, keyboard-only height changes hold the unobstructed terminal height
+from the first animation frame. The local viewport follows the cursor;
+dragging or selecting allows reading without being pulled back. Width
+changes (including rotation) refit. This also handles browsers whose layout
+viewport shrinks with the keyboard. Browser viewport heuristics still need
+physical iOS/Android validation, including floating keyboards and split view.
+
+The input helper and IME preedit are constrained to the visible terminal
+area, including while another viewer owns a wider grid. This is a DOM/CSS
+adapter over standard xterm, without modifying its composition parser or
+adding Ovis's dependency patch. The pinned xterm 6.0.0 adapter uses its
+internal `coreService.onUserInput` event to forward only user input. The
+desktop already supplies automatic terminal replies. The adapter regression
+test must pass before changing xterm versions.
+
+Layout requests are merged over 80ms and duplicate dimensions are skipped. No polling is
+added. The server bounds the requested grid to 2–500 columns and 1–200 rows,
+and queues only the latest pending size per phone. Incoming output and size
+messages retain their order even while xterm's asynchronous writes finish.
+Unchanged inputs from the current owner skip native resize and core resize.
+Input dimensions travel in the existing input frame, with no extra network
+round trip. The viewport adapter coalesces render work with animation frames.
+
+Borrowed design references:
+
+- [Ovis keyboard grid](https://github.com/devswha/ovis/blob/main/src/lib/keyboard.ts)
+- [Ovis IME bounds and reclaim](https://github.com/devswha/ovis/blob/main/src/lib/useTerminalMount.ts)
+- [tmux latest/ignore-size policies](https://github.com/tmux/tmux/blob/master/tmux.1)
+
+Output flow control and a separate line-input mode are separate follow-ups;
+this change implements keyboard stability, input takeover and IME bounds.
+
+Validation:
+
+- `go test ./internal/remote` covers invalid sizes, terminal identity,
+  switching views, hidden pages, disconnects, terminal exit, and permission
+  changes over the real encrypted WebSocket protocol.
+- `TestPhoneSizeRestoresLatestDesktop` uses MyGo's native `ui.NewTester` to
+  check that a desktop repaint cannot steal the phone's size and that late
+  closes cannot override a newer view.
+- `TestPhoneSizeDesktopInput` exercises native IME commit, Escape, automatic
+  replies, phone reclaim, and stale close. Encrypted WebSocket tests hold a
+  resize in flight to verify input waits, reject input when resize fails,
+  and cover ended terminals and non-resizable text views.
+- With `CARREL_TEST_HC=1` and `MYGO_GHOSTTY_VT` set,
+  `TestPhoneSizeCoreProcess` starts an isolated shell, checks real core/PTY
+  dimensions through portrait, landscape, and restore, then removes it.
+- Browser verification covered 320px, 390px, and 430px portrait widths,
+  844px landscape, a reduced keyboard viewport, font changes, and read-only
+  mode. These were Chromium viewport simulations; physical iOS/Android
+  devices have not been tested.
+- Follow-up browser validation: a 390px viewport stayed at 50×44 when
+  reduced from 844px to 480px and restored, with no keyboard-driven resize
+  request. CDP IME preedit and Chinese commit kept scrollLeft=0, including
+  a foreign 180-column grid with its cursor at column 120. Committing input
+  reclaimed 50 columns. 320/390/430px and 844px landscape, paste, and
+  watch-only scaling also passed. `testdata/terminal.html` is the isolated
+  fixture; it never starts an agent or sends input to a real session.
+
+Initial Windows validation on 2026-11-25: the phone tests, native size tests, real
+core/ConPTY size test, `go vet`, and `go tool mygo build -skip-installer`
+passed. The isolated native window smoke test confirmed PTY round trips,
+updates while minimized, and process exit. The full suite had five desktop
+background-work timeouts; three passed when rerun alone. The remaining
+`TestChatNativePTYRoundTrip` and `TestChatNativePTYQuestionnaire` failures
+also reproduced at `chat_test.go:503` using an overlay of the pre-change Go
+sources. They remain outside this sizing change.
+
+Follow-up verification on 2026-11-25: `go test ./internal/remote
+./internal/hc`, native phone/input/paste/paint tests, the real core size test,
+`go vet ./...`, and the final Windows build passed. The native window smoke
+confirmed visibility, PTY input/output and process exit. The complete suite
+finished in 254 seconds for desktop; only the same two baseline Chat tests
+failed at `chat_test.go:503`. All other packages passed. Browser test pages
+and the local fixture server were closed after verification.

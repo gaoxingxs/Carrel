@@ -38,6 +38,8 @@ func (s *Server) SetRole(id, role string) error {
 	for p := range s.peers {
 		if p.device == id {
 			p.role = role
+			close(p.roleChanged)
+			p.roleChanged = make(chan struct{})
 			told = append(told, p)
 		}
 	}
@@ -54,4 +56,11 @@ func (p *peer) answers() bool {
 	p.s.mu.Lock()
 	defer p.s.mu.Unlock()
 	return p.role != RoleWatch
+}
+
+// A broadcast reaches both an old view winding down and its replacement.
+func (p *peer) answerChanges() (bool, <-chan struct{}) {
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	return p.role != RoleWatch, p.roleChanged
 }

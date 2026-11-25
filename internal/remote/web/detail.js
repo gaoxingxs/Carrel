@@ -2,6 +2,7 @@
 // message box to answer it with. The terminal takes the phone's keyboard
 // itself: a tap on it brings the keyboard up.
 import { markdown } from "./md.js";
+import { TerminalViewport } from "./terminal-viewport.js";
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -69,9 +70,13 @@ function loadXterm() {
   if (!xtermLoaded) {
     const css = document.createElement("link");
     css.rel = "stylesheet";
-    css.href = "xterm.css";
+    css.href = new URL("./xterm.css", import.meta.url).href;
+    const styled = new Promise((resolve, reject) => {
+      css.onload = resolve;
+      css.onerror = reject;
+    });
     document.head.append(css);
-    xtermLoaded = import("./xterm.js");
+    xtermLoaded = Promise.all([import("./xterm.js"), styled]).then(([module]) => module);
   }
   return xtermLoaded;
 }
@@ -122,13 +127,28 @@ export class Detail {
     // pending is output that came while the terminal was being made, as
     // its first screen does while xterm.js loads.
     this.pending = null;
-    // fontSize is the terminal's text size the person chose; null fits
-    // the terminal's columns to the width.
+    // Interactive terminals keep readable text and fit the grid instead.
     const kept = Number(store.get("carrel.termFont"));
     this.fontSize = kept >= 6 && kept <= 20 ? kept : null;
     this.fitFrame = 0;
+    this.resizeTimer = 0;
+    this.resizable = false;
+    this.lastSize = null;
     this.chatFrame = 0;
     this.build(onBack);
+    this.sizeObserver = new ResizeObserver(() => this.fit());
+    this.sizeObserver.observe(this.termEl);
+    this.viewportChanged = () => {
+      const v = window.visualViewport;
+      if (v && v.scale === 1) {
+        this.element.style.top = v.offsetTop + "px";
+        this.element.style.height = v.height + "px";
+      }
+      this.fit();
+    };
+    window.visualViewport?.addEventListener("resize", this.viewportChanged);
+    window.visualViewport?.addEventListener("scroll", this.viewportChanged);
+    this.viewportChanged();
   }
 
   build(onBack) {
@@ -288,10 +308,15 @@ export class Detail {
 
   // setRole shows the keys and the message box to a device that answers.
   setRole(canAnswer) {
+    const changed = this.canAnswer !== canAnswer;
     this.canAnswer = canAnswer;
     this.composer.hidden = !canAnswer;
     if (this.term) this.term.options.disableStdin = !canAnswer;
     this.renderPrompt();
+    if (changed) {
+      this.lastSize = null;
+      this.fit();
+    }
   }
 
   setPrompt(prompt) {
@@ -318,7 +343,16 @@ export class Detail {
   }
 
   type(data) {
-    this.send({ t: "input", id: this.id, data });
+    if (!this.canAnswer || this.closed || document.hidden) return;
+    const message = { t: "input", id: this.id, data };
+    if (this.tab === "term" && this.term && this.resizable) {
+      clearTimeout(this.resizeTimer);
+      const size = this.measureTerm();
+      if (!size) return;
+      Object.assign(message, size);
+      this.termViewport.typed();
+    }
+    if (this.send(message) !== false && message.cols) this.lastSize = { cols: message.cols, rows: message.rows };
   }
 
   // update shows the agent's place on the board; null once it left it, or
@@ -354,13 +388,35 @@ export class Detail {
   // connection came back.
   reopen() {
     this.send({ t: "open", id: this.id });
-    if (this.tab === "term") this.send({ t: "term", id: this.id });
+    this.resumeTerm();
+  }
+
+  resumeTerm() {
+    if (this.tab !== "term" || document.hidden || this.closed) return;
+    this.lastSize = null;
+    this.resizable = false;
+    this.send({ t: "term", id: this.id });
+  }
+
+  suspendTerm() {
+    clearTimeout(this.resizeTimer);
+    this.lastSize = null;
+    this.resizable = false;
+    this.termGen = (this.termGen || 0) + 1;
+    this.pending = null;
   }
 
   close() {
+    this.closed = true;
+    this.suspendTerm();
     this.send({ t: "close" });
     cancelAnimationFrame(this.fitFrame);
     cancelAnimationFrame(this.chatFrame);
+    this.sizeObserver.disconnect();
+    window.visualViewport?.removeEventListener("resize", this.viewportChanged);
+    window.visualViewport?.removeEventListener("scroll", this.viewportChanged);
+    this.termViewport?.dispose();
+    this.termInput?.dispose();
     if (this.term) this.term.dispose();
     this.term = null;
   }
@@ -377,8 +433,9 @@ export class Detail {
     this.termWrap.hidden = tab !== "term";
     this.layout();
     if (tab === "term") {
-      this.send({ t: "term", id: this.id });
+      this.resumeTerm();
     } else {
+      this.suspendTerm();
       this.send({ t: "unterm" });
       this.scrollDown(true);
     }
@@ -402,22 +459,26 @@ export class Detail {
         return;
       case "term":
         if (m.error || m.ended) {
+          this.suspendTerm();
           this.termNote(m.ended ? this.words.termEnded : m.error);
           return;
         }
+        if (this.closed || this.tab !== "term" || document.hidden) return;
+        this.resizable = !!m.resizable;
+        this.lastSize = null;
         this.pending = [];
         this.startTerm(m.cols, m.rows);
         return;
       case "out":
         if (this.pending) this.pending.push(fromBase64(m.data));
-        else if (this.term) this.term.write(fromBase64(m.data));
+        else if (this.term) this.queueTerm(fromBase64(m.data));
         return;
       case "size":
-        this.termSize = { cols: m.cols, rows: m.rows };
-        if (this.term) {
-          this.term.resize(m.cols, m.rows);
-          this.fit();
+        if (this.pending) {
+          this.pending.push({ cols: m.cols, rows: m.rows });
+          return;
         }
+        if (this.term) this.queueTerm({ cols: m.cols, rows: m.rows });
         return;
       case "screen": {
         let pre = this.termEl.querySelector("pre.tty");
@@ -448,14 +509,17 @@ export class Detail {
   async startTerm(cols, rows) {
     this.termSize = { cols, rows };
     const gen = (this.termGen = (this.termGen || 0) + 1);
-    const { Terminal } = await loadXterm();
+    const { Terminal, FitAddon, onUserData } = await loadXterm();
     // A later answer makes the terminal instead.
     if (gen !== this.termGen) return;
-    if (this.tab !== "term") {
+    if (this.closed || this.tab !== "term" || document.hidden) {
       this.pending = null;
       return;
     }
+    this.termViewport?.dispose();
+    this.termInput?.dispose();
     if (this.term) this.term.dispose();
+    this.composing = false;
     this.screenMode = false;
     this.termEl.replaceChildren();
     const box = el("div", "xterm-box");
@@ -468,19 +532,26 @@ export class Detail {
       cursorBlink: false,
       scrollback: 3000,
       fontFamily: '"SF Mono", Menlo, Consolas, "Cascadia Mono", "Roboto Mono", monospace',
-      fontSize: this.fontSize || 11,
+      fontSize: this.fontSize || 13,
       theme: dark
         ? { background: "#141721", foreground: "#c8cad0", cursor: "#1ba6e0" }
         : { background: "#f9fafb", foreground: "#1f232c", cursor: "#0a85c2", selectionBackground: "#0a85c240" },
     });
+    this.termFit = new FitAddon();
+    this.term.loadAddon(this.termFit);
     this.term.open(box);
+    this.termViewport = new TerminalViewport(this.term, this.termEl, box);
+    box.addEventListener("compositionstart", () => { this.composing = true; });
+    box.addEventListener("compositionend", () => { this.composing = false; this.fit(); });
+    this.termQueue = [];
+    this.termWriting = false;
     // Only the last terminal asked for takes what came before it.
     if (this.pending) {
-      for (const data of this.pending) this.term.write(data);
+      for (const data of this.pending) this.queueTerm(data);
       this.pending = null;
     }
-    this.term.onData((data) => {
-      if (!this.canAnswer) return;
+    this.termInput = onUserData(this.term, (data) => {
+      if (!this.canAnswer || this.tab !== "term" || !this.resizable || document.hidden || this.closed) return;
       if (this.ctrl && data.length === 1) {
         const c = data.toUpperCase().charCodeAt(0);
         if (c >= 64 && c <= 95) data = String.fromCharCode(c - 64);
@@ -492,10 +563,39 @@ export class Detail {
     box.addEventListener("click", () => this.canAnswer && this.term && this.term.focus());
     this.layout();
     this.fit();
+    document.fonts.ready.then(() => this.fit());
   }
 
-  // zoom makes the text larger or smaller by step, or (0) fits the
-  // terminal's columns to the width again; the choice stays on the phone.
+  // xterm writes asynchronously. Preserve the wire order even when a
+  // resize arrives while output at the previous width is still queued.
+  queueTerm(event) {
+    this.termQueue.push(event);
+    this.drainTerm();
+  }
+
+  drainTerm() {
+    if (!this.term || this.termWriting) return;
+    while (this.termQueue.length) {
+      const event = this.termQueue.shift();
+      if (event.cols) {
+        this.term.resize(event.cols, event.rows);
+        this.termSize = event;
+        this.fit();
+      } else {
+        const term = this.term;
+        this.termWriting = true;
+        term.write(event, () => {
+          if (this.term !== term) return;
+          this.termWriting = false;
+          this.drainTerm();
+        });
+        return;
+      }
+    }
+  }
+
+  // Zoom changes text size while the grid continues to fit; zero restores
+  // the default. Read-only viewers use zero to fit the shared grid instead.
   zoom(step) {
     if (!this.term) return;
     if (step === 0) this.fontSize = null;
@@ -504,18 +604,43 @@ export class Detail {
     this.fit();
   }
 
-  // fit sizes the font, once a frame: to the size chosen, else so that the
-  // terminal's columns fill the width, as Carrel's terminal keeps its own
-  // size. A larger font scrolls across.
+  // Measure the actual cells. Only the server's ordered size/output stream
+  // resizes xterm: applying a guessed grid to old output corrupts TUIs.
+  measureTerm() {
+    const interactive = this.resizable && this.canAnswer;
+    this.termEl.classList.toggle("interactive", interactive);
+    this.term.element.classList.toggle("bounded-input", interactive);
+    const box = this.term.element.parentElement;
+    box.style.zoom = "";
+    const size = this.fontSize || 13;
+    if (this.term.options.fontSize !== size) this.term.options.fontSize = size;
+    if (!interactive) {
+      box.style.height = "100%";
+      const screen = box.querySelector(".xterm-screen");
+      if (screen && !this.fontSize) box.style.zoom = Math.min(1, box.clientWidth / (screen.offsetWidth + 16));
+      return null;
+    }
+    this.termViewport.measure();
+    const dims = this.termFit.proposeDimensions();
+    if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return null;
+    return { cols: Math.max(2, Math.min(500, dims.cols)), rows: Math.max(1, Math.min(200, dims.rows)) };
+  }
+
   fit() {
-    if (!this.term || !this.termSize || this.fitFrame) return;
+    if (!this.term || !this.termSize || this.fitFrame || this.closed) return;
     this.fitFrame = requestAnimationFrame(() => {
       this.fitFrame = 0;
-      if (!this.term || !this.termSize) return;
-      const width = this.termEl.clientWidth - 16;
-      const fitted = Math.max(6, Math.min(13, Math.floor((width / (this.termSize.cols * 0.6)) * 10) / 10));
-      const size = this.fontSize || fitted;
-      if (this.term.options.fontSize !== size) this.term.options.fontSize = size;
+      if (!this.term || !this.termSize || this.tab !== "term" || document.hidden || this.closed) return;
+      if (this.composing) return;
+      const dims = this.measureTerm();
+      if (!dims) return;
+      const { cols, rows } = dims;
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = setTimeout(() => {
+        if (this.closed || this.tab !== "term" || document.hidden || !this.canAnswer || !this.resizable) return;
+        if (this.lastSize?.cols === cols && this.lastSize?.rows === rows) return;
+        if (this.send({ t: "resize", id: this.id, cols, rows }) !== false) this.lastSize = { cols, rows };
+      }, 80);
     });
   }
 
