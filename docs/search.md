@@ -5,7 +5,7 @@
 ## 交互
 
 - **Chat**：右上角放大镜、右侧提问导航中的搜索入口、Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开内联搜索框。Enter / Shift+Enter 和上下箭头切换匹配，Esc 关闭。当前命中用较深底色，其他命中用较浅底色。跳转自动展开工具调用及输出。长正文显示命中附近的原文，高亮时使用原文文本；「查看全文」仍可打开完整消息。
-- **左侧搜索**：保留项目及会话名称匹配，另显示「对话内容」及高亮片段，支持全部项目 / 当前项目。点击或 Enter 直接打开会话并定位；上下键选择，Esc 清空搜索。保留查询，便于返回其他结果。
+- **左侧搜索**：按「项目 → 会话 → 对话内容」分组，匹配的项目全部置顶，以文件夹图标、加粗名称和关键词高亮区分；空项目也可搜索。会话默认显示六条，保留完整父子路径，其余通过「显示更多」展开。搜索范围以「全部项目 / 当前项目」两个选项明确显示。点击项目或 Enter 选中项目后清空搜索并展开该项目；打开会话或正文命中则保留查询，方便返回其他结果。上下键选择，Esc 清空搜索。名称、片段和结果行继续缓存，列表虚拟化渲染。
 - **快捷搜索**：保留命令、项目、会话名称，前六项名称匹配之后展示对话片段，其余名称匹配仍可继续滚动查看。上下键及 Enter 选择并打开。Windows/Linux 的 Ctrl+K 在 Chat 或无终端时可用；Ctrl+Shift+K / Ctrl+Shift+P 在各视图可用；macOS 使用 ⌘K。Terminal 继续保留原 CLI 的 Ctrl+K。
 - 历史会话即使没有终端快照也可只读打开。只有明确点击恢复 / 重启才启动 CLI。
 
@@ -38,6 +38,7 @@ Windows、Intel Core i7-1165G7、MyGo v0.10.0。数据由测试生成，不读�
 | 1,000 个会话、共 10,000 条消息，首次建索引 | 3.17 s |
 | 1,000 个会话，连续长关键词 / 中文 / 无匹配查询 | 5.29 / 0.91 / 2.10 ms/op |
 | 10,000 轮对话，搜索结果显示期间的原生测试帧 | 1.24 ms/frame，约 12 KiB/frame |
+| 左侧搜索：100 个项目、10,000 个会话，项目置顶并复用缓存 | 0.95 ms/frame，约 6.9 KiB/frame |
 
 查询时间包含检查源文件与读取结果，不含 180 ms 防抖。千会话连续查询使用两秒验证缓存；所有文件重新验证时约 55–76 ms。本机同时编译或运行测试时曾测到更长耗时，不能将此表当作性能保证。测试帧不是 GPU FPS，也不是输入到屏幕的端到端延迟。磁盘体积与正文、重复词及工具输出差异有关。
 
@@ -47,6 +48,7 @@ Windows、Intel Core i7-1165G7、MyGo v0.10.0。数据由测试生成，不读�
 go test ./internal/conversationsearch -run '^$' -bench BenchmarkSearch -benchmem -benchtime=500ms -count=1 -v
 $env:MYGO_GHOSTTY_VT = '<ghostty-vt.dll 的完整路径>'
 go test -tags=mygo_nowebview ./internal/desktop -run '^$' -bench BenchmarkSearchResultsFrame -benchmem -benchtime=500ms -count=1
+go test -tags=mygo_nowebview ./internal/desktop -run '^$' -bench BenchmarkSidebarSearchFrame -benchmem -benchtime=500ms -count=1
 ```
 
 ## 边界与验证
