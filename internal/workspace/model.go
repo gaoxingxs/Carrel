@@ -26,6 +26,7 @@ func (p Project) Roots() []string { return append([]string{p.Root}, p.Extra...) 
 
 type Session struct {
 	ID         string    `json:"id"`
+	ParentID   string    `json:"parentId,omitempty"`
 	ProjectID  string    `json:"projectId"`
 	Name       string    `json:"name"`
 	Agent      string    `json:"agent"`

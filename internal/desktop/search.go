@@ -34,6 +34,7 @@ type contentSearch struct {
 	rows           []paletteItem
 	rowsVersion    uint64
 	rowsQuery      string
+	rowsRevision   uint64
 	selected       int
 }
 
@@ -480,7 +481,7 @@ func (a *App) sidebarSearchResults(c *ui.Context) {
 		if label == "" {
 			label = it.Title
 		}
-		b := ui.ButtonBase(c.Key(i)).Label(label).FillWidth().Padding(7, 9).Radius(radiusControl)
+		b := ui.ButtonBase(c.Key(i)).Label(label).FillWidth().Padding(7, 9, 7, 9+float32(min(it.Depth, 8)*sessionIndent)).Radius(radiusControl)
 		if b.Hovered() {
 			b.Background(fillHover)
 		}
@@ -546,7 +547,7 @@ func (a *App) sidebarSearchKey(k ui.TextKey) bool {
 // Rebuild result rows only when the query or results change, never per frame.
 func (a *App) sidebarSearchItems() []paletteItem {
 	s := &a.sideSearch
-	if s.rows != nil && s.rowsVersion == s.version && s.rowsQuery == a.search {
+	if s.rows != nil && s.rowsVersion == s.version && s.rowsQuery == a.search && s.rowsRevision == a.contentRevision {
 		return s.rows
 	}
 	items := make([]paletteItem, 0, 80)
@@ -560,12 +561,21 @@ func (a *App) sidebarSearchItems() []paletteItem {
 		if r.Session != nil {
 			v := *r.Session
 			if !s.currentProject || v.ProjectID == a.state.ActiveProject {
-				items = append(items, paletteItem{Title: v.Name, Label: Tf("Session %s", v.Name), Icon: "chat", Run: func() { a.selectSession(v.ID) }})
+				depth := r.Depth
+				if len(a.checkoutGroups[v.ProjectID]) > 0 {
+					depth--
+				}
+				items = append(items, paletteItem{Title: v.Name, Label: Tf("Session %s", v.Name), Icon: "chat", Depth: max(0, depth), Run: func() { a.selectSession(v.ID) }})
 			}
 		}
 	}
-	moreNames := append([]paletteItem(nil), items[min(6, len(items)):]...)
-	items = items[:min(6, len(items))]
+	cut := min(6, len(items))
+	// Content hits may interrupt name groups, but never a parent/child path.
+	for cut < len(items) && items[cut].Depth > 0 {
+		cut++
+	}
+	moreNames := append([]paletteItem(nil), items[cut:]...)
+	items = items[:cut]
 	query := s.query
 	for _, hit := range s.result.Hits {
 		h := hit
@@ -579,5 +589,6 @@ func (a *App) sidebarSearchItems() []paletteItem {
 	}
 	items = append(items, moreNames...)
 	s.rows, s.rowsVersion, s.rowsQuery = items, s.version, a.search
+	s.rowsRevision = a.contentRevision
 	return items
 }

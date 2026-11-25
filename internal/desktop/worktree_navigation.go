@@ -131,21 +131,7 @@ func (a *App) checkoutRows(rows []sidebarRow, p *workspace.Project, indices []in
 		}
 		count, hidden := 0, 0
 		expanded := !a.checkoutCollapsed[g.Key] || query != ""
-		for _, j := range g.Sessions {
-			s := &a.state.Sessions[j]
-			if !groupMatch && !strings.Contains(strings.ToLower(s.Name+" "+s.Agent), query) {
-				continue
-			}
-			count++
-			if !open || !expanded {
-				continue
-			}
-			if query == "" && !a.showAll[g.MoreKey] && count > sessionsShown && !a.keepShown(s) {
-				hidden++
-				continue
-			}
-			rows = append(rows, sidebarRow{Session: s, Nth: count - 1 - hidden, Depth: 1})
-		}
+		rows, count, hidden = a.sessionTreeRows(rows, g.Sessions, query, groupMatch, open && expanded, query == "" && !a.showAll[g.MoreKey], 1)
 		total += count
 		if !open {
 			continue

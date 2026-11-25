@@ -28,7 +28,7 @@ func commandFor(agent, program, args string, p workspace.Project) ([]string, err
 }
 
 // The initial prompt is one argument, including newlines and shell characters.
-func commandWithPrompt(agent, program, args string, p workspace.Project, prompt string) ([]string, error) {
+func commandWithPrompt(agent, program, args string, p workspace.Project, prompt string, core ...bool) ([]string, error) {
 	var cmd []string
 	d, known := findAgentDef(agent)
 	switch {
@@ -44,7 +44,7 @@ func commandWithPrompt(agent, program, args string, p workspace.Project, prompt 
 				cmd = append(cmd, d.AddDir, dir)
 			}
 		}
-		cmd = append(cmd, extraBrief(d, cmd, args, p.Extra)...)
+		cmd = append(cmd, launchBrief(d, cmd, args, p.Extra, len(core) > 0 && core[0])...)
 		if agent == "Gemini CLI" && len(p.Extra) > 0 {
 			cmd = append(cmd, "--include-directories", strings.Join(p.Extra, ","))
 		}
@@ -114,6 +114,14 @@ func (a *App) newSessionForm() {
 
 func (a *App) createSession() {
 	f := a.sessionForm
+	if f.ParentID != "" {
+		if err := a.startSubagent(f); err != nil {
+			a.sessionForm.Error = err.Error()
+			return
+		}
+		a.sessionForm.Open = false
+		return
+	}
 	if err := a.startAgent(agentID(f.Agent), f.Name, f.Program, f.Args); err != nil {
 		a.sessionForm.Error = err.Error()
 		return
@@ -144,13 +152,17 @@ func (a *App) startAgent(agent, name, program, args string) error {
 // spawnAgent starts an agent in a new terminal of project p, leaving in
 // front what is: the desktop puts it there, a phone does not.
 func (a *App) spawnAgent(p workspace.Project, agent, name, program, args string) (workspace.Session, error) {
+	return a.spawnAgentChild(p, agent, name, program, args, "", "")
+}
+
+func (a *App) spawnAgentChild(p workspace.Project, agent, name, program, args, parent, prompt string) (workspace.Session, error) {
 	if agent != agentCustom {
 		program = a.state.AgentCommands[agent]
 	}
 	if d, ok := findAgentDef(agent); ok {
 		args = newSessionArgs(d, a.agentLaunch(agent), args)
 	}
-	command, err := commandFor(agent, program, args, p)
+	command, err := commandWithPrompt(agent, program, args, p, prompt, a.core != nil && !a.state.LocalTerminals)
 	if err != nil {
 		return workspace.Session{}, err
 	}
@@ -158,11 +170,17 @@ func (a *App) spawnAgent(p workspace.Project, agent, name, program, args string)
 	if name == "" {
 		name = agentLabel(agent) + " · " + time.Now().Format("15:04")
 	}
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Name: name, Agent: agent, Command: command, Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, ParentID: parent, Name: name, Agent: agent, Command: command, Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
 	if err = a.launch(s, p); err != nil {
 		return workspace.Session{}, err
 	}
 	a.terminals = append(a.terminals, s)
+	if parent != "" {
+		s.Origin = "herdr"
+		a.state.Sessions = append(a.state.Sessions, s)
+		a.live[s.ID].SessionID = s.ID
+		a.contentRevision++
+	}
 	a.state.LastAgent = agent
 	a.releaseHistories()
 	a.save()
@@ -182,6 +200,9 @@ func (a *App) spawnShell(p workspace.Project) (workspace.Session, error) {
 }
 
 func (a *App) launch(s workspace.Session, p workspace.Project) error {
+	if s.ParentID != "" && (a.core == nil || a.state.LocalTerminals) {
+		return errors.New(T("Subagents require herdr-core"))
+	}
 	if a.dataDirectory.Pending != nil && a.dataDirectory.Pending.Mode == datadir.MoveWorktrees {
 		return errors.New(T("Restart or cancel the data directory change before starting terminals"))
 	}
@@ -313,6 +334,7 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 }
 
 func (a *App) terminalExited(id string, l *liveSession, code int) {
+	delete(a.coreFinished, l.SessionID)
 	l.Running = false
 	l.Status = agentStatus{}
 	defer a.updateBadge()
@@ -353,7 +375,11 @@ func (a *App) selectSession(id string) {
 	a.preview = nil
 	a.previewRequest++
 	if a.state.ActiveSession == id {
-		a.restoreHistory(id)
+		if t, ok := a.coreFinished[id]; ok && a.core != nil && a.live[id] == nil {
+			a.restoreCoreFinished(id, t)
+		} else {
+			a.restoreHistory(id)
+		}
 	}
 	a.save()
 }
@@ -373,7 +399,7 @@ func (a *App) resumeCommand(s workspace.Session, p workspace.Project) ([]string,
 		// No conversation to resume: a new one, named from its start.
 		args = newSessionArgs(d, a.agentLaunch(s.Agent), "")
 	}
-	return commandFor(s.Agent, a.state.AgentCommands[s.Agent], args, p)
+	return commandWithPrompt(s.Agent, a.state.AgentCommands[s.Agent], args, p, "", a.core != nil && !a.state.LocalTerminals)
 }
 
 func (a *App) restartSession(id string) {
@@ -539,6 +565,12 @@ func (a *App) removeSession(id string) {
 			a.state.Removed = map[string]time.Time{}
 		}
 		a.state.Removed[id] = s.Updated
+	}
+	if t, ok := a.coreFinished[id]; ok {
+		if a.core != nil {
+			a.retireCore(a.core, t.Address, false)
+		}
+		delete(a.coreFinished, id)
 	}
 	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(x workspace.Session) bool { return x.ID == id })
 	a.forget(id)

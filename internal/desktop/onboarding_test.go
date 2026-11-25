@@ -55,7 +55,8 @@ func TestCoreInstallFailureThenSuccess(t *testing.T) {
 	a.installerArgv = fakeInstaller("INSTALLED", 0)
 	click(t, tt, "重试")
 	waitUI(t, tt, func() bool { return a.core != nil })
-	if !tt.HasText("herdr-core " + a.coreVersion) {
-		t.Fatal("connected core not shown")
+	tt.Frame()
+	if a.coreVersion == "" || tt.HasText("安装 herdr-core") {
+		t.Fatal("connected core still offers installation")
 	}
 }

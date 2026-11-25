@@ -58,15 +58,16 @@ type liveSession struct {
 	ShellCwd   string
 	shellNames []string
 	// A core terminal: its address, and Lost while the connection is down.
-	Conn      *coreConn
-	Address   string
-	Lost      bool
-	labeled   string
-	Status    agentStatus
-	baseline  baseline
-	gen       int
-	lastInput time.Time
-	StartErr  string // why the program could not start
+	Conn          *coreConn
+	Address       string
+	Lost          bool
+	labeled       string
+	labeledParent string
+	Status        agentStatus
+	baseline      baseline
+	gen           int
+	lastInput     time.Time
+	StartErr      string // why the program could not start
 	// title is what the program titled the terminal; titleBusy that it
 	// turned a spinner before it, as an agent at work does. reported: the
 	// program reports its own states (OSC 7501), which then win.
@@ -87,6 +88,7 @@ type projectForm struct {
 type sessionForm struct {
 	Open                              bool
 	Name, Agent, Program, Args, Error string
+	ParentID, Prompt                  string
 }
 
 // historyWrite saves a session's terminal snapshot, or deletes it.
@@ -156,6 +158,7 @@ type App struct {
 	discoveryRoots  *agents.Roots
 	catalogRefresh  chan struct{}
 	core            *hc.Client
+	coreFinished    map[string]hc.Terminal
 	ending          []*terminal.Terminal // local terminals closed but maybe not yet ended
 	coreVersion     string
 	coreRunning     bool     // connecting, connected or reconnecting
@@ -203,6 +206,9 @@ type App struct {
 	buckets  [][]int
 	// showAll lists all of a project's sessions, not the latest alone.
 	showAll              map[string]bool
+	sessionCollapsed     map[string]bool
+	sessionBranches      map[string]bool
+	forest               sessionForest
 	panel                string
 	showRight, focusMode bool
 	root                 string
@@ -325,7 +331,7 @@ func newApp(store *workspace.Store, state workspace.State) *App {
 	}
 	// Legacy Shell entries were terminal tabs, not agent conversations. Their
 	// files remain on disk; the new list only contains agent conversations.
-	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.Agent == "Shell" })
+	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.Agent == "Shell" && s.Origin != "herdr" })
 	started := time.Now()
 	keep := map[string]bool{}
 	for _, session := range a.state.Sessions {

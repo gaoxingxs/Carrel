@@ -17,6 +17,7 @@ type paletteItem struct {
 	Title, Hint string
 	Icon        string // an icon name, or an agent's name for its icon
 	Agent       bool
+	Depth       int // descendant depth for sidebar name matches
 	Run         func()
 	Hit         *conversationsearch.Hit
 }

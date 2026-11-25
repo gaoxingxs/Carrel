@@ -27,6 +27,9 @@ type Status struct {
 
 type Terminal struct {
 	Address    string            `json:"address"`
+	Parent     string            `json:"parent"`
+	Name       string            `json:"name"`
+	Argv       []string          `json:"argv"`
 	State      string            `json:"state"`
 	Cwd        string            `json:"cwd"`
 	CreatedMs  int64             `json:"created_ms"`
@@ -41,11 +44,13 @@ type Terminal struct {
 }
 
 type RunOptions struct {
-	Argv   []string          `json:"argv,omitempty"`
-	Cwd    string            `json:"cwd,omitempty"`
-	Env    map[string]string `json:"env,omitempty"`
-	Labels map[string]string `json:"labels,omitempty"`
-	Size   *Size             `json:"size,omitempty"`
+	Parent   string            `json:"parent,omitempty"`
+	NoNotify bool              `json:"no_notify,omitempty"`
+	Argv     []string          `json:"argv,omitempty"`
+	Cwd      string            `json:"cwd,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
+	Size     *Size             `json:"size,omitempty"`
 	// Display answers the program's queries of the terminal's colors
 	// from its start, before a viewer attaches.
 	Display *Display `json:"display,omitempty"`
@@ -79,7 +84,20 @@ func (c *Client) Get(ctx context.Context, address string) (Terminal, error) {
 	return t, err
 }
 
+// Read returns core's retained screen, including for an ended program which
+// cannot be attached. It is plain text, without the terminal's original colors.
+func (c *Client) Read(ctx context.Context, address string, lines int) (string, error) {
+	var result struct {
+		Text string `json:"text"`
+	}
+	err := c.Call(ctx, "terminal.read", map[string]any{"terminal": address, "lines": lines}, &result)
+	return result.Text, err
+}
+
 func (c *Client) List(ctx context.Context, labels map[string]string, all bool) ([]Terminal, error) {
+	if labels == nil {
+		labels = map[string]string{}
+	}
 	var r struct {
 		Terminals []Terminal `json:"terminals"`
 	}
@@ -243,6 +261,9 @@ type Event struct {
 
 // Subscribe streams events for terminals with these labels, one per line.
 func (c *Client) Subscribe(ctx context.Context, labels map[string]string, emit func(Event)) error {
+	if labels == nil {
+		labels = map[string]string{}
+	}
 	var r struct {
 		Channel uint32 `json:"channel"`
 	}
