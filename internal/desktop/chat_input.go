@@ -127,7 +127,7 @@ func chatSettle(agent, payload string) time.Duration {
 // chatMenu reports a CLI menu or questionnaire on screen. A numbered list in
 // the pasted message, shown in the CLI's input box, is not a menu.
 func chatMenu(screen, text string) bool {
-	if remote.ParseQuestion(screen) != nil {
+	if parseChatQuestion(screen) != nil {
 		return true
 	}
 	p := remote.ParsePrompt(screen)
@@ -181,6 +181,7 @@ func (v *chatView) entered(o *chatOutgoing) {
 		// A command adds none of the person's messages: entered, it is
 		// done, and counts for none after it.
 		o.state, o.at, o.want = outEntered, time.Now(), 0
+		v.commandWaiting = true
 		return
 	}
 	want := len(v.users)
@@ -391,25 +392,47 @@ func (a *App) confirmChat(id string, p *chatPaste, o *chatOutgoing, sameProcess 
 	}
 }
 
-// followCommand brings the terminal in front when an entered command opens
-// a screen of the CLI's own that the chat does not show as a question, as
-// /model's picker, so it can be used where it is; once the CLI leaves it,
-// the chat comes back. A command that opens none leaves the chat as it is.
+// followCommand waits for the command's interaction before releasing queued
+// messages. Known pickers stay in Chat; other screens and terminal-only output
+// remain accessible in the original terminal.
 func (a *App) followCommand(id string, l *liveSession, sameProcess func() bool) {
+	defer a.post(func() {
+		if v := a.chats[id]; v != nil {
+			v.commandWaiting = false
+			v.questionAfter = time.Time{}
+			a.syncChatQuestion(id, v)
+		}
+	})
 	term := l.Term
 	if term == nil {
 		return
 	}
 	for start := time.Now(); ; {
-		if time.Since(start) > 3*time.Second || !a.wait(150*time.Millisecond) {
+		if !a.wait(150 * time.Millisecond) {
 			return
 		}
 		screen := term.Text()
-		if q := remote.ParseQuestion(screen); q != nil && !q.Blind {
+		if q := parseChatQuestion(screen); q != nil && !q.Blind {
+			a.post(func() {
+				if v := a.chats[id]; v != nil && sameProcess() && v.active && !v.terminal {
+					v.question = q
+				}
+			})
 			return // the chat shows it as a question
 		}
 		if unshownScreen(screen) {
 			break
+		}
+		if time.Since(start) > 3*time.Second {
+			// Commands such as /help or /status may print only to the
+			// terminal, without a transcript message or an Escape footer.
+			// Show their real output instead of silently losing the result.
+			a.post(func() {
+				if v := a.chats[id]; v != nil && sameProcess() && v.active && !v.terminal && v.question == nil && !v.working {
+					v.terminal = true
+				}
+			})
+			return
 		}
 	}
 	opened, ran := onMain(a, func() bool {
@@ -427,7 +450,7 @@ func (a *App) followCommand(id string, l *liveSession, sameProcess func() bool) 
 
 // unshownScreen: the CLI shows a screen of its own the chat cannot answer.
 func unshownScreen(screen string) bool {
-	if q := remote.ParseQuestion(screen); q != nil {
+	if q := parseChatQuestion(screen); q != nil {
 		return q.Blind
 	}
 	return cliScreen(screen)

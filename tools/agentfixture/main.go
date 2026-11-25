@@ -20,6 +20,7 @@ func main() {
 	bell := flag.Bool("bell", false, "ring the bell and send an OSC 9 notification once ready")
 	chat := flag.Bool("chat", false, "exercise bracketed paste and JSONL on a raw Windows console")
 	questionnaire := flag.Bool("questionnaire", false, "exercise stateful questions without a model")
+	picker := flag.Bool("picker", false, "exercise slash commands and model selection without a model")
 	flag.Parse()
 	if *store == "" {
 		os.Exit(2)
@@ -34,6 +35,10 @@ func main() {
 	b, _ := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]any{"id": id, "cwd": cwd, "timestamp": now, "source": "cli"}})
 	if err := os.WriteFile(path, append(b, '\n'), 0600); err != nil {
 		panic(err)
+	}
+	if *picker {
+		runPicker(*store)
+		return
 	}
 	if *chat {
 		runChat(*store, path, *questionnaire)
@@ -79,6 +84,19 @@ func runChat(store, path string, questionnaire bool) {
 			return
 		}
 		input = append(input, b[:n]...)
+		// Codex on Windows receives ordinary console keys and Alt+Enter
+		// for a newline, rather than bracketed-paste frames.
+		if !strings.HasPrefix(string(input), "\x1b[200~") && !(len(input) < 6 && strings.HasPrefix("\x1b[200~", string(input))) {
+			if strings.HasSuffix(string(input), "\r") && !strings.HasSuffix(string(input), "\x1b\r") && !pastedAt.IsZero() {
+				if time.Since(pastedAt) >= 200*time.Millisecond {
+					break
+				}
+				input = input[:len(input)-1]
+			}
+			pastedAt = time.Now()
+			fmt.Print("\x1b[2J\x1b[HCARREL_CHAT_READY\r\n› " + strings.ReplaceAll(string(input), "\x1b\r", "\r\n") + "\r\n")
+			continue
+		}
 		if end := strings.Index(string(input), "\x1b[201~"); end >= 0 {
 			if pastedAt.IsZero() {
 				pastedAt = time.Now()
@@ -97,6 +115,9 @@ func runChat(store, path string, questionnaire bool) {
 	}
 	_ = os.WriteFile(filepath.Join(store, "chat-received.txt"), input, 0600)
 	text := strings.TrimSuffix(strings.TrimPrefix(string(input), "\x1b[200~"), "\x1b[201~\r")
+	if !strings.HasPrefix(string(input), "\x1b[200~") {
+		text = strings.ReplaceAll(strings.TrimSuffix(string(input), "\r"), "\x1b\r", "\n")
+	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		panic(err)

@@ -59,6 +59,8 @@ type chatView struct {
 	pasting                      int
 	outbox                       []*chatOutgoing
 	complete                     chatComplete
+	branches                     chatBranches
+	commandWaiting               bool
 	outKey                       int
 	loading, sending, active     bool
 	outline                      bool
@@ -137,6 +139,7 @@ func (a *App) chatFor(id string) *chatView {
 		// Input state continues here; workers resolve the current view by id.
 		v.draft, v.terminal, v.attachments = prev.draft, prev.terminal, prev.attachments
 		v.pickerTerminal = prev.pickerTerminal
+		v.commandWaiting = prev.commandWaiting
 		v.inputErr, v.pasting, v.sending, v.paste = prev.inputErr, prev.pasting, prev.sending, prev.paste
 		v.outbox, v.outKey = prev.outbox, prev.outKey
 		// The new transcript counts the person's messages afresh.
@@ -535,7 +538,7 @@ func (v *chatView) body(r agents.ChatRef) (string, bool) {
 // does not stop it; a prompt the CLI is showing does, as it needs an answer
 // first. Messages sent while another is on its way wait their turn.
 func (a *App) canChatSend(id string, v *chatView) bool {
-	return v.active && !v.terminal && a.chatProcessAvailable(id, v) && a.live[id].Status.State != "blocked" && v.question == nil && v.pasting == 0
+	return v.active && !v.terminal && !v.commandWaiting && a.gitMutation != "branch" && a.chatProcessAvailable(id, v) && a.live[id].Status.State != "blocked" && v.question == nil && v.pasting == 0
 }
 
 // canChatDeliver: a waiting message can go to the CLI now.
@@ -573,6 +576,7 @@ func (a *App) sendChat(id string, v *chatView, text string) bool {
 	v.outKey++
 	v.outbox = append(v.outbox, &chatOutgoing{key: v.outKey, text: text, draft: draft, attachments: attachments})
 	v.draft, v.attachments, v.inputErr = "", nil, ""
+	v.complete = chatComplete{}
 	v.list.ScrollToEnd()
 	a.pumpChat(id, v)
 	return true

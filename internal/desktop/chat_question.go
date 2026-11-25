@@ -68,7 +68,7 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 		return
 	}
 	l := a.live[id]
-	if v.questionReading || v.sending || time.Now().Before(v.questionAfter) {
+	if v.questionReading || v.sending || v.commandWaiting || time.Now().Before(v.questionAfter) {
 		return
 	}
 	v.questionReading = true
@@ -80,7 +80,7 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 	term, gen, detected, input := l.Term, l.gen, l.Detected, l.lastInput
 	go func() {
 		text := term.Text()
-		q := remote.ParseQuestion(text)
+		q := parseChatQuestion(text)
 		unshown := q == nil && cliScreen(text) || q != nil && q.Blind
 		if unshown {
 			q = nil
@@ -202,7 +202,8 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 			return false
 		}
 	}
-	if answer.Navigate != "" && answer.Navigate != shown.Previous && answer.Navigate != shown.Next && !(answer.Navigate == "\x1b" && shown.Cancel) {
+	pickerKey := shown.Editor == "picker" && (answer.Navigate == shown.Clear && shown.Clear != "" || strings.Contains(shown.Context, "←/→") && (answer.Navigate == "\x1b[D" || answer.Navigate == "\x1b[C"))
+	if answer.Navigate != "" && answer.Navigate != shown.Previous && answer.Navigate != shown.Next && !(answer.Navigate == "\x1b" && shown.Cancel) && !pickerKey {
 		return false
 	}
 	if answer.Navigate == "" {
@@ -221,7 +222,7 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 	term, gen, detected, root, input := l.Term, l.gen, l.Detected, l.ShellPID, l.lastInput
 	v.sending, v.questionErr = true, ""
 	go func() {
-		current := remote.ParseQuestion(term.Text())
+		current := parseChatQuestion(term.Text())
 		changed := errors.New(T("The question changed. Review it before answering."))
 		unconfirmed := errors.New(T("The CLI did not confirm the change. Your answer is saved; review and retry."))
 		stopped := errors.New(T("Answer paused because the terminal or input changed. Your draft is saved."))
@@ -235,7 +236,7 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 			if !a.checkChatProcess(detected, root) {
 				return stopped
 			}
-			fresh := remote.ParseQuestion(term.Text())
+			fresh := parseChatQuestion(term.Text())
 			if fresh == nil || current == nil || fresh.State != current.State {
 				current = fresh
 				return changed
@@ -270,13 +271,14 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 				if !alive() {
 					return stopped
 				}
-				next := remote.ParseQuestion(term.Text())
+				next := parseChatQuestion(term.Text())
 				if next == nil {
 					stable = ""
 					continue
 				}
 				if next.State == stable && time.Since(stableSince) >= 250*time.Millisecond {
-					if next.FP != shown.FP {
+					samePicker := shown.Editor == "picker" && next.Editor == "picker" && strings.Split(next.Context, "\n")[0] == strings.Split(shown.Context, "\n")[0]
+					if next.FP != shown.FP && !samePicker {
 						current = next
 						return changed
 					}
@@ -289,12 +291,16 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 					stable, stableSince = next.State, time.Now()
 				}
 			}
-			current = remote.ParseQuestion(term.Text())
+			current = parseChatQuestion(term.Text())
 			return unconfirmed
 		}
 		move := func(index int) error {
 			if current.Selected == index {
 				return nil
+			}
+			if current.Editor == "picker" {
+				label := current.Options[index].Label
+				return exchange(current.Move(index), func(q *remote.Question) bool { return q.Selected >= 0 && q.Options[q.Selected].Label == label })
 			}
 			return exchange(current.Move(index), func(q *remote.Question) bool { return q.Selected == index })
 		}
@@ -426,6 +432,22 @@ func (a *App) runChatQuestion(id string, v *chatView, answer chatQuestionAnswer)
 					}
 				}
 			} else if len(current.Options) > 0 {
+				if current.Editor == "picker" {
+					// A scrolled picker can shift its rows while moving. Confirm
+					// the requested row before sending the final Enter.
+					if err := move(answer.Choice); err != nil {
+						return err
+					}
+					confirm := "\r"
+					if current.Clear == "s" {
+						confirm = "s"
+					}
+					if err := send([]byte(confirm)); err != nil {
+						return err
+					}
+					finished = true
+					return nil
+				}
 				custom := current.Custom[answer.Choice]
 				if !custom && !answer.Notes && !current.InputActive {
 					if err := send(current.Keys(current.Options[answer.Choice].Key)); err != nil {

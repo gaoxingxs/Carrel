@@ -517,7 +517,7 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore bool) {
 	}
 	waitUI(t, tt, func() bool { return len(v.users) == 1 && len(v.refs) == 2 && !v.sending })
 	b, err := os.ReadFile(filepath.Join(store, "chat-received.txt"))
-	if err != nil || string(b) != "\x1b[200~中文提问\nsecond line\x1b[201~\r" {
+	if err != nil || string(b) != "中文提问\x1b\rsecond line\r" {
 		t.Fatalf("ConPTY input %q: %v", b, err)
 	}
 	if !questionnaire {
