@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"carrel/internal/conversationsearch"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -112,10 +113,10 @@ func TestGlobalContentSearchScopeAndJump(t *testing.T) {
 	tt.Frame()
 	waitUI(t, tt, func() bool { return !a.sideSearch.busy && len(a.sideSearch.result.Hits) == 1 })
 	saveShot(t, tt, "search-sidebar.png")
-	click(t, tt, T("All projects"))
+	click(t, tt, T("Current project"))
 	tt.Frame()
 	waitUI(t, tt, func() bool { return !a.sideSearch.busy && len(a.sideSearch.result.Hits) == 0 })
-	click(t, tt, T("Current project"))
+	click(t, tt, T("All projects"))
 	tt.Frame()
 	waitUI(t, tt, func() bool { return !a.sideSearch.busy && len(a.sideSearch.result.Hits) == 1 })
 	click(t, tt, "历史记录")
@@ -180,6 +181,95 @@ func TestSearchCancelsStaleQueriesAndRefreshes(t *testing.T) {
 	waitUI(t, tt, func() bool { return len(v.refs) == 4 })
 	if v.find.search.serial != serial {
 		t.Fatal("closed search still runs")
+	}
+}
+
+func TestSidebarSearchProjectsFirstAndBrowse(t *testing.T) {
+	a := testApp(t)
+	a.state.Projects = []workspace.Project{
+		{ID: "first", Name: "Carrel 主项目", Root: t.TempDir()},
+		{ID: "second", Name: "Carrel 空项目", Root: t.TempDir()},
+		{ID: "other", Name: "其他项目", Root: t.TempDir()},
+	}
+	a.state.ActiveProject = "first"
+	for i := range 12 {
+		a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: fmt.Sprint(i), ProjectID: "first", Name: fmt.Sprintf("会话 %02d", i), Agent: "Codex", Updated: time.Now().Add(-time.Duration(i) * time.Minute)})
+	}
+	a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: "other-session", ProjectID: "other", Name: "检查 Carrel", Agent: "Codex"})
+	a.search, a.searchOpen = "carrel", true
+	tt := ui.NewTester(a.view, 1440, 900)
+	tt.Frame()
+	a.sideSearch.result.Hits = []conversationsearch.Hit{{Source: "0", Snippet: "正文中提到了 Carrel"}}
+	a.sideSearch.version++
+	tt.Frame()
+	items := a.sidebarSearchItems()
+	if len(items) != 10 || items[0].Title != "Carrel 主项目" || items[1].Title != "Carrel 空项目" || items[8].Icon != "down" || items[9].Hit == nil {
+		t.Fatalf("projects must precede bounded sessions and content: %+v", items)
+	}
+	if _, ok := tt.Find(Tf("Project %s", "Carrel 空项目")); !ok {
+		t.Fatal("matching empty project is not visible before session/content results")
+	}
+	if _, ok := tt.Find(Tf("Project %s", "其他项目")); ok {
+		t.Fatal("a session match was misrepresented as a matching project")
+	}
+	if allocs := testing.AllocsPerRun(100, func() { a.sidebarSearchItems() }); allocs != 0 {
+		t.Fatalf("unchanged search rows allocate per frame: %g", allocs)
+	}
+	saveShot(t, tt, "search-projects-first.png")
+	click(t, tt, Tf("Show more · %d", 7))
+	items = a.sidebarSearchItems()
+	if len(items) != 16 || items[len(items)-1].Hit == nil {
+		t.Fatal("expanding sessions lost or mixed result groups")
+	}
+	click(t, tt, T("Current project"))
+	tt.Frame()
+	if !a.sideSearch.currentProject || a.sidebarSearchItems()[0].Title != "Carrel 主项目" {
+		t.Fatal("current-project scope not applied")
+	}
+	for _, it := range a.sidebarSearchItems() {
+		if it.Title == "Carrel 空项目" || it.Title == "检查 Carrel" {
+			t.Fatal("scope leaked another project")
+		}
+	}
+	click(t, tt, T("All projects"))
+	tt.Frame()
+	if a.sideSearch.currentProject || a.sideSearch.showNames {
+		t.Fatal("scope switch did not reset bounded results")
+	}
+	click(t, tt, Tf("Project %s", "Carrel 空项目"))
+	tt.Frame()
+	if a.state.ActiveProject != "second" || a.search != "" || a.searchOpen || !a.open["second"] {
+		t.Fatal("choosing a project did not return to its normal navigation")
+	}
+	// Keyboard selection uses the same project-first order and browse action.
+	click(t, tt, T("Search projects and conversations"))
+	tt.Type("carrel")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a.state.ActiveProject != "first" || a.search != "" || a.searchOpen {
+		t.Fatal("Enter did not open the first matching project")
+	}
+}
+
+func BenchmarkSidebarSearchFrame(b *testing.B) {
+	a := testApp(b)
+	root := b.TempDir()
+	now := time.Now()
+	for i := range 100 {
+		p := workspace.Project{ID: fmt.Sprint(i), Name: fmt.Sprintf("Carrel %03d", i), Root: root}
+		a.state.Projects = append(a.state.Projects, p)
+		for j := range 100 {
+			a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: fmt.Sprintf("%d-%d", i, j), ProjectID: p.ID, Name: fmt.Sprintf("会话 %03d", j), Agent: "Codex", Updated: now})
+		}
+	}
+	a.search, a.searchOpen = "carrel", true
+	tt := ui.NewTester(a.view, 1440, 900)
+	tt.Advance(time.Second)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		tt.Frame()
 	}
 }
 
