@@ -57,7 +57,7 @@ func (a *App) keyBindings() []keyBinding {
 		{"General", "Settings", ui.Cmd, ui.KeyComma, ",", a.openSettings},
 		{"General", "Keyboard shortcuts", appMod, ui.KeySlash, "/", a.toggleKeysDialog},
 		{"General", "Add project", appMod, ui.KeyO, "O", func() { a.editProject("") }},
-		{"General", "Refresh files and Git", appMod, ui.KeyR, "R", func() { a.refreshCatalog(); a.refresh() }},
+		{"General", "Refresh files and Git", appMod, ui.KeyR, "R", func() { a.refreshCatalog(); a.fsearch.stale = true; a.refresh() }},
 		{"Tabs", "New terminal", appMod, ui.KeyT, "T", a.createTerminal},
 		{"Tabs", "Close tab", appMod, ui.KeyW, "W", a.closeFrontTerminal},
 		{"Tabs", "Next tab", ui.Ctrl, ui.KeyTab, "Tab", func() { a.cycleTab(1) }},
@@ -70,6 +70,7 @@ func (a *App) keyBindings() []keyBinding {
 		{"Views", "Worktrees", appMod, ui.KeyN, "N", a.openWorktrees},
 		{"Views", "Focus mode", appMod, ui.KeyB, "B", func() { a.focusMode = !a.focusMode }},
 		{"Files and chat", "Save", ui.Cmd, 0, "S", nil},
+		{"Files and chat", "Search in files", appMod, 0, "F", nil},
 		{"Files and chat", "Search your messages", appMod, 0, "F", nil},
 	}
 }
@@ -106,6 +107,8 @@ func (a *App) shortcuts(c *ui.Context) {
 		if c.Shortcut(appMod, ui.KeyF) {
 			v.showAnchors()
 		}
+	} else if c.Shortcut(appMod, ui.KeyF) {
+		a.openFileSearch()
 	}
 	for _, k := range a.keyBindings() {
 		if k.fn != nil && c.Shortcut(k.mods, k.key) {

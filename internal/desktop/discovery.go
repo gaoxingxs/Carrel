@@ -554,7 +554,7 @@ func (a *App) snapshotTerminal(id string, l *liveSession) {
 func (a *App) createTerminal() {
 	a.hideUsage()
 	a.tasks.Open = false
-	p := a.currentProject()
+	p := a.workProject()
 	if p == nil {
 		a.editProject("")
 		return

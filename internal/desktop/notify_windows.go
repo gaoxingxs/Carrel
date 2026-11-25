@@ -1,0 +1,298 @@
+//go:build windows
+
+package desktop
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"sync"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// Windows shows an app's notification-area balloon as a toast. MyGo's
+// balloons carry the NIIF_USER flag, which puts the tray icon in the body as
+// a large picture beside the app's own in the header; Carrel's carry none.
+// A message-only window on a thread of its own owns their icons and hears
+// their clicks.
+
+var (
+	shell32              = windows.NewLazySystemDLL("shell32.dll")
+	user32               = windows.NewLazySystemDLL("user32.dll")
+	procShellNotifyIcon  = shell32.NewProc("Shell_NotifyIconW")
+	procSHChangeNotify   = shell32.NewProc("SHChangeNotify")
+	procRegisterClassEx  = user32.NewProc("RegisterClassExW")
+	procCreateWindowEx   = user32.NewProc("CreateWindowExW")
+	procDefWindowProc    = user32.NewProc("DefWindowProcW")
+	procGetMessage       = user32.NewProc("GetMessageW")
+	procDispatchMessage  = user32.NewProc("DispatchMessageW")
+	procPostMessage      = user32.NewProc("PostMessageW")
+	procLoadIcon         = user32.NewProc("LoadIconW")
+	procGetModuleHandleW = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
+)
+
+// notifyIconData is NOTIFYICONDATAW.
+type notifyIconData struct {
+	Size            uint32
+	Wnd             uintptr
+	ID              uint32
+	Flags           uint32
+	CallbackMessage uint32
+	Icon            uintptr
+	Tip             [128]uint16
+	State           uint32
+	StateMask       uint32
+	Info            [256]uint16
+	Version         uint32
+	InfoTitle       [64]uint16
+	InfoFlags       uint32
+	GUIDItem        windows.GUID
+	BalloonIcon     uintptr
+}
+
+type wndClassEx struct {
+	Size       uint32
+	Style      uint32
+	WndProc    uintptr
+	ClsExtra   int32
+	WndExtra   int32
+	Instance   uintptr
+	Icon       uintptr
+	Cursor     uintptr
+	Background uintptr
+	MenuName   *uint16
+	ClassName  *uint16
+	IconSm     uintptr
+}
+
+type winMsg struct {
+	Hwnd    uintptr
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      struct{ X, Y int32 }
+	Private uint32
+}
+
+const (
+	nimAdd, nimModify, nimDelete = 0, 1, 2
+	nifMessage, nifIcon, nifInfo = 0x01, 0x02, 0x10
+	niifNone                     = 0x00
+
+	wmUser              = 0x0400
+	wmApp               = 0x8000
+	wmTrayCallback      = wmApp + 1
+	wmWake              = wmApp + 2
+	ninBalloonTimeout   = wmUser + 4
+	ninBalloonUserClick = wmUser + 5
+	hwndMessage         = ^uintptr(2) // HWND_MESSAGE, -3
+
+	// balloonLinger is how long an icon stays for a toast that parks in
+	// the notification center, which never says it is done.
+	balloonLinger = 6 * time.Minute
+)
+
+// balloons shows the toasts; one serves the app.
+type balloons struct {
+	once    sync.Once
+	hwnd    uintptr
+	err     error
+	jobs    chan func()
+	onClick func(id string)
+	// shown maps an icon's number to its notification's ID, and back.
+	shown map[uint32]string
+	ids   map[string]uint32
+	icon  uintptr
+}
+
+var appBalloons = &balloons{}
+
+// start makes the window and its thread, once.
+func (b *balloons) start() error {
+	b.once.Do(func() {
+		b.jobs = make(chan func(), 16)
+		b.shown, b.ids = map[uint32]string{}, map[string]uint32{}
+		ready := make(chan error, 1)
+		go b.loop(ready)
+		b.err = <-ready
+	})
+	return b.err
+}
+
+func (b *balloons) loop(ready chan<- error) {
+	runtime.LockOSThread()
+	instance, _, _ := procGetModuleHandleW.Call(0)
+	// The app's icon from its resources, as the taskbar shows it.
+	b.icon, _, _ = procLoadIcon.Call(instance, 1)
+	if b.icon == 0 {
+		b.icon, _, _ = procLoadIcon.Call(0, 32512) // IDI_APPLICATION
+	}
+	name, _ := windows.UTF16PtrFromString("CarrelNotifications")
+	wc := wndClassEx{WndProc: windows.NewCallback(b.wndProc), Instance: instance, ClassName: name}
+	wc.Size = uint32(unsafe.Sizeof(wc))
+	if r, _, err := procRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+		ready <- err
+		return
+	}
+	hwnd, _, err := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0, 0, hwndMessage, 0, instance, 0)
+	if hwnd == 0 {
+		ready <- err
+		return
+	}
+	b.hwnd = hwnd
+	ready <- nil
+	var m winMsg
+	for {
+		r, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(r) <= 0 {
+			return
+		}
+		procDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+func (b *balloons) wndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
+	switch msg {
+	case wmWake:
+		for {
+			select {
+			case job := <-b.jobs:
+				job()
+			default:
+				return 0
+			}
+		}
+	case wmTrayCallback:
+		// Without NOTIFYICON_VERSION_4, wparam is the icon's number and
+		// lparam the event.
+		id := uint32(wparam)
+		switch uint32(lparam) & 0xffff {
+		case ninBalloonUserClick:
+			n := b.shown[id]
+			b.remove(id)
+			if n != "" && b.onClick != nil {
+				b.onClick(n)
+			}
+		case ninBalloonTimeout:
+			b.remove(id)
+		}
+		return 0
+	}
+	r, _, _ := procDefWindowProc.Call(hwnd, msg, wparam, lparam)
+	return r
+}
+
+// do runs job on the window's thread.
+func (b *balloons) do(job func()) {
+	b.jobs <- job
+	procPostMessage.Call(b.hwnd, wmWake, 0, 0)
+}
+
+func (b *balloons) data(id uint32) notifyIconData {
+	d := notifyIconData{Wnd: b.hwnd, ID: id}
+	d.Size = uint32(unsafe.Sizeof(d))
+	return d
+}
+
+func (b *balloons) remove(id uint32) {
+	if n, ok := b.shown[id]; ok {
+		delete(b.shown, id)
+		if b.ids[n] == id {
+			delete(b.ids, n)
+		}
+		d := b.data(id)
+		procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&d)))
+	}
+}
+
+// show puts up a toast under an ID: one shown again replaces the one before.
+func (b *balloons) show(id, title, body string, done func(error)) {
+	if err := b.start(); err != nil {
+		done(err)
+		return
+	}
+	b.do(func() {
+		if old, ok := b.ids[id]; ok {
+			b.remove(old)
+		}
+		// The lowest free number: Windows names a balloon's sender by its
+		// icon, and keeps settings for each name it saw.
+		n := uint32(1)
+		for _, used := b.shown[n]; used; _, used = b.shown[n] {
+			n++
+		}
+		d := b.data(n)
+		d.Flags, d.CallbackMessage, d.Icon = nifMessage|nifIcon, wmTrayCallback, b.icon
+		if r, _, err := procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&d))); r == 0 {
+			done(err)
+			return
+		}
+		b.shown[n], b.ids[id] = id, n
+		d.Flags |= nifInfo
+		copyUTF16(d.InfoTitle[:], title)
+		copyUTF16(d.Info[:], body)
+		d.InfoFlags = niifNone
+		if r, _, err := procShellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&d))); r == 0 {
+			b.remove(n)
+			done(err)
+			return
+		}
+		time.AfterFunc(balloonLinger, func() { b.do(func() { b.remove(n) }) })
+		done(nil)
+	})
+}
+
+// copyUTF16 copies s into a fixed field, cut to fit with its NUL.
+func copyUTF16(dst []uint16, s string) {
+	u, _ := windows.UTF16FromString(s)
+	if len(u) > len(dst) {
+		u = u[:len(dst)]
+		u[len(u)-1] = 0
+	}
+	copy(dst, u)
+}
+
+// desktopNotification shows a toast whose click reveals the terminal, and
+// MyGo's when Carrel's own cannot show.
+func (a *App) desktopNotification(id, title, body string) {
+	appBalloons.onClick = func(n string) {
+		a.post(func() { a.revealNotification(n) })
+	}
+	appBalloons.show(id, title, body, func(err error) {
+		if err != nil {
+			a.post(func() { a.mygoNotification(id, title, body) })
+		}
+	})
+}
+
+// refreshShellIcon has Explorer read the app's icon again when the
+// executable changed since the last start: an update keeps the path, and
+// the shell's icon cache, which toasts take their header from, would
+// keep the old icon.
+func refreshShellIcon(data string) {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	st, err := os.Stat(exe)
+	if err != nil {
+		return
+	}
+	stamp := exe + "\n" + strconv.FormatInt(st.Size(), 10) + "\n" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	file := filepath.Join(data, "shell-icon")
+	if old, err := os.ReadFile(file); err == nil && string(old) == stamp {
+		return
+	}
+	if p, err := windows.UTF16PtrFromString(exe); err == nil {
+		const shcneUpdateItem, shcnfPathW = 0x00002000, 0x0005
+		procSHChangeNotify.Call(shcneUpdateItem, shcnfPathW, uintptr(unsafe.Pointer(p)), 0)
+	}
+	const shcneAssocChanged, shcnfIDList = 0x08000000, 0x0000
+	procSHChangeNotify.Call(shcneAssocChanged, shcnfIDList, 0, 0)
+	_ = os.WriteFile(file, []byte(stamp), 0o600)
+}

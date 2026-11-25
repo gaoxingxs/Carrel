@@ -45,7 +45,17 @@ func TestTasksCaptureEditCompleteAndReturn(t *testing.T) {
 	if !strings.Contains(a.state.Task(id).Notes, "newlines") {
 		t.Fatal("notes not saved")
 	}
+	// Completing asks first: the circle is easily clicked by mistake.
 	click(t, tt, "Complete Ship a native task board")
+	if a.state.Task(id).Done || !a.confirmOpen {
+		t.Fatal("completing did not ask first")
+	}
+	click(t, tt, "Cancel")
+	if a.state.Task(id).Done || !tt.HasText("Ship a native task board") {
+		t.Fatal("cancel completed the task")
+	}
+	click(t, tt, "Complete Ship a native task board")
+	click(t, tt, "Complete")
 	if !a.state.Task(id).Done || tt.HasText("Ship a native task board") {
 		t.Fatal("completed card still visible")
 	}
@@ -91,12 +101,78 @@ func TestTasksCaptureEditCompleteAndReturn(t *testing.T) {
 	}
 }
 
+func TestTaskProjectsGroupCards(t *testing.T) {
+	taskEnglish(t)
+	a := testApp(t)
+	a.state.Projects = []workspace.Project{{ID: "a", Name: "Alpha", Root: t.TempDir()}, {ID: "b", Name: "Beta", Root: t.TempDir()}}
+	a.addTask("alpha one", "", 0, "a")
+	a.addTask("beta one", "", 0, "b")
+	a.addTask("loose one", "", 0, "")
+	a.addTask("alpha two", "", 0, "a")
+	a.addTask("gone project", "", 1, "missing")
+	a.showTasks()
+	tt := ui.NewTester(a.view, 1440, 900)
+	tt.Advance(time.Second)
+	var got []string
+	for _, r := range a.tasks.rows[0] {
+		if r.task < 0 {
+			got = append(got, "#"+r.project)
+		} else {
+			got = append(got, a.tasks.groups[0][r.task].Title)
+		}
+	}
+	if want := "#a,alpha two,alpha one,#b,beta one,#,loose one"; strings.Join(got, ",") != want {
+		t.Fatalf("rows = %s, want %s", strings.Join(got, ","), want)
+	}
+	// A quadrant with no project's task has no headings.
+	if len(a.tasks.rows[1]) != 1 || a.tasks.rows[1][0].task != 0 || a.state.Tasks[4].ProjectID != "" {
+		t.Fatalf("unassigned quadrant rows = %+v", a.tasks.rows[1])
+	}
+	for _, name := range []string{"Alpha", "Beta", "No project"} {
+		if !tt.HasText(name) {
+			t.Fatalf("heading %s missing", name)
+		}
+	}
+	saveTaskShot(t, tt, "tasks-projects.png")
+
+	// A captured task goes to the project chosen beside the field.
+	click(t, tt, "Task project")
+	tt.Advance(time.Second)
+	option, ok := tt.AccessByRole(ui.RoleOption, "Beta")
+	if !ok {
+		t.Fatal("project option missing")
+	}
+	tt.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+	typeField(t, tt, "New task", "beta two")
+	tt.Key(0, ui.KeyEnter)
+	if last := a.state.Tasks[len(a.state.Tasks)-1]; last.Title != "beta two" || last.ProjectID != "b" {
+		t.Fatalf("captured task = %+v", last)
+	}
+
+	// The editor moves an unstarted task to another project, or to none.
+	id := a.state.Tasks[0].ID
+	a.editTask(id, 0)
+	a.taskEdit.ProjectID = ""
+	a.saveTask()
+	if a.state.Task(id).ProjectID != "" {
+		t.Fatal("project not cleared")
+	}
+	a.state.Task(id).Worktree = filepath.Join(t.TempDir(), "tree")
+	a.state.Task(id).ProjectID = "a"
+	a.editTask(id, 0)
+	a.taskEdit.ProjectID = "b"
+	a.saveTask()
+	if a.state.Task(id).ProjectID != "a" {
+		t.Fatal("a started task left its worktree's project")
+	}
+}
+
 func TestTasksNativeScreens(t *testing.T) {
 	taskEnglish(t)
 	a := testApp(t)
 	a.state.Projects = []workspace.Project{{ID: "demo", Name: "Carrel", Root: t.TempDir()}}
 	for i, title := range []string{"Fix reconnect after the laptop wakes", "Design the first-run experience", "Review the release notes", "Explore a compact terminal layout", "Windows 路径与中文任务回归测试"} {
-		a.addTask(title, "", i%4)
+		a.addTask(title, "", i%4, "")
 	}
 	a.state.Tasks[0].ProjectID = "demo"
 	a.state.Tasks[0].Started = time.Now()
@@ -169,7 +245,7 @@ func saveTaskShot(t *testing.T, tt *ui.Tester, name string) {
 func TestTaskPrepareReusesCheckoutAndRejectsMissing(t *testing.T) {
 	taskEnglish(t)
 	a, p, _ := worktreeFixture(t)
-	id := a.addTask("修复 中文 path", "details", 0)
+	id := a.addTask("修复 中文 path", "details", 0, "")
 	task := *a.state.Task(id)
 	f := taskStartForm{Branch: taskBranch(task), Base: "HEAD"}
 	first, err := prepareTaskWorktree(context.Background(), a.store.Dir, p, task, f)
@@ -205,7 +281,7 @@ func TestTaskPrepareReusesCheckoutAndRejectsMissing(t *testing.T) {
 func TestTaskStartErrorsLeaveTaskPending(t *testing.T) {
 	taskEnglish(t)
 	a, p, tt := worktreeFixture(t)
-	id := a.addTask("Bad base", "", 0)
+	id := a.addTask("Bad base", "", 0, "")
 	exe, _ := os.Executable()
 	a.state.AgentCommands = map[string]string{"Codex": `"` + exe + `" -test.run=TestTaskAgentProcess`}
 	a.openTaskStart(id)
@@ -261,7 +337,7 @@ func TestTaskStartNativeAgentOnce(t *testing.T) {
 	a.state.AgentCommands = map[string]string{"Codex": `"` + exe + `" -test.run=TestTaskAgentProcess`}
 	out := filepath.Join(t.TempDir(), "invocation.json")
 	t.Setenv("CARREL_TASK_TEST_OUTPUT", out)
-	id := a.addTask("--help is task text", "中文\n'quoted' $(nothing) `literal`\nsecond line", 1)
+	id := a.addTask("--help is task text", "中文\n'quoted' $(nothing) `literal`\nsecond line", 1, "")
 	a.showTasks()
 	tt.Frame()
 	// A card shows its actions under the pointer.
@@ -352,7 +428,7 @@ func TestTaskLaunchFailureRetryKeepsWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.state.AgentCommands = map[string]string{"Codex": `"` + bad + `"`}
-	id := a.addTask("Retry a failed launch", "Keep edits", 0)
+	id := a.addTask("Retry a failed launch", "Keep edits", 0, "")
 	a.openTaskStart(id)
 	a.startTask()
 	waitUI(t, tt, func() bool { return !a.taskStart.Busy })

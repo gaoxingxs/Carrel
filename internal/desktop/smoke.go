@@ -88,7 +88,7 @@ func (a *App) startSmoke(dir string) {
 			ready := make(chan struct{})
 			a.post(func() {
 				for i, title := range []string{"Fix terminal reconnect", "Plan the next release", "Review documentation", "Explore a compact layout"} {
-					a.addTask(title, "Native UI verification", i)
+					a.addTask(title, "Native UI verification", i, "")
 				}
 				a.showTasks()
 				close(ready)

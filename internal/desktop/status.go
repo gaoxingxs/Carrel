@@ -337,8 +337,20 @@ func (a *App) showAlert(id, title, body string) {
 	if !a.focused {
 		a.win.FlashFrame(true)
 	}
-	n := mygo.NewNotification(mygo.NotificationOptions{ID: "terminal-" + id, Title: title, Body: body, Group: "agents"})
+	a.desktopNotification("terminal-"+id, title, body)
+}
+
+// mygoNotification shows a notification through MyGo.
+func (a *App) mygoNotification(id, title, body string) {
+	n := mygo.NewNotification(mygo.NotificationOptions{ID: id, Title: title, Body: body, Group: "agents"})
 	go func() { _ = n.Show() }()
+}
+
+// revealNotification brings forward what a clicked notification is about.
+func (a *App) revealNotification(id string) {
+	if tid, ok := strings.CutPrefix(id, "terminal-"); ok {
+		a.reveal(tid)
+	}
 }
 
 // reveal brings a terminal forward, from a notification or the attention list.

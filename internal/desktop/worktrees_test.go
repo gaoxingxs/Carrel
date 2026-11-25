@@ -272,6 +272,63 @@ func BenchmarkWorktreeMembership(b *testing.B) {
 	}
 }
 
+func TestWorktreeRemovedElsewhereLeavesSelection(t *testing.T) {
+	a, p, tt := worktreeFixture(t)
+	add := func(name string) string {
+		path := filepath.Join(filepath.Dir(p.Root), name)
+		if _, err := gitrepo.AddWorktree(a.ctx, p.Root, path, name, "HEAD", false); err != nil {
+			t.Fatal(err)
+		}
+		a.openWorktrees()
+		waitUI(t, tt, func() bool { return !a.worktrees.Loading })
+		a.worktrees.Open = false
+		a.chooseWorktree(p.ID, path)
+		if a.currentProject().Root != path {
+			t.Fatal("worktree not selected")
+		}
+		return path
+	}
+	remove := func(path string) {
+		if _, err := gitrepo.Run(a.ctx, p.Root, "worktree", "remove", "--force", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Removed before Git was read again: the + finds it.
+	first := add("merged")
+	remove(first)
+	if got := a.workProject(); got == nil || got.Root != p.Root || a.state.Project(p.ID).Worktree != "" {
+		t.Fatalf("new terminal still aimed at the removed worktree: %+v", got)
+	}
+	if w := a.state.Worktree(p.ID, first); w == nil || !w.Missing {
+		t.Fatal("removed worktree's record not kept as missing")
+	}
+	if !a.toast || a.viewCheckout != (checkoutKey{p.ID, ""}) {
+		t.Fatal("main checkout not put in view")
+	}
+
+	// Removed and then read from Git, also when already marked missing.
+	second := add("second")
+	remove(second)
+	a.state.Worktree(p.ID, second).Missing = true
+	a.openWorktrees()
+	waitUI(t, tt, func() bool { return !a.worktrees.Loading })
+	if a.state.Project(p.ID).Worktree != "" || a.currentProject().Root != p.Root {
+		t.Fatal("discovery left the removed worktree selected")
+	}
+
+	// A project not in front is cleared without being brought forward.
+	third := add("third")
+	other := workspace.Project{ID: workspace.ID(), Name: "Other", Root: t.TempDir()}
+	a.state.Projects = append(a.state.Projects, other)
+	a.selectProject(other.ID)
+	remove(third)
+	a.state.Worktree(p.ID, third).Missing = true
+	if !a.leaveMissingWorktree(a.state.Project(p.ID)) || a.state.ActiveProject != other.ID || a.state.Project(p.ID).Worktree != "" {
+		t.Fatal("background project selection")
+	}
+}
+
 func TestWorktreeCancelledCreateLeavesMainUntouched(t *testing.T) {
 	a, p, tt := worktreeFixture(t)
 	a.openWorktrees()

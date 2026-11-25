@@ -213,6 +213,8 @@ type App struct {
 	// names a file or folder to make or rename.
 	fileSel  string
 	fileForm fileForm
+	// fsearch finds text in the project's files, in the file panel.
+	fsearch fileSearch
 	// overview shows every running agent in the center, over the
 	// terminal; agentFilter narrows it to a group (0 all).
 	overview    bool
@@ -452,11 +454,8 @@ func Run(data, legacy, project, smoke string) error {
 		}
 		a.state.ActiveProject = a.addProject(p)
 	}
-	mygo.App.OnNotificationClick(func(id string) {
-		if tid, ok := strings.CutPrefix(id, "terminal-"); ok {
-			a.post(func() { a.reveal(tid) })
-		}
-	})
+	mygo.App.OnNotificationClick(func(id string) { a.post(func() { a.revealNotification(id) }) })
+	go refreshShellIcon(store.Dir)
 	mygo.App.OnSecondInstance(func(args []string, cwd string) {
 		if a.win != nil {
 			a.win.Show()

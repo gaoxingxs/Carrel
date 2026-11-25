@@ -122,7 +122,7 @@ func (a *App) createSession() {
 
 // startAgent starts an agent in a new terminal of the project in front.
 func (a *App) startAgent(agent, name, program, args string) error {
-	p := a.currentProject()
+	p := a.workProject()
 	if p == nil {
 		return nil
 	}

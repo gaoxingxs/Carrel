@@ -128,6 +128,12 @@ func (a *App) openDocument(path, title string, old func(ctx context.Context) (st
 
 // openDocumentAt is openDocument with the caret put at a place, when given.
 func (a *App) openDocumentAt(path, title string, old func(ctx context.Context) (string, error), at *editor.Pos) {
+	a.openDocumentRange(path, title, old, at, 0)
+}
+
+// openDocumentRange is openDocumentAt that also selects n bytes from the
+// place, as a search result shows its match.
+func (a *App) openDocumentRange(path, title string, old func(ctx context.Context) (string, error), at *editor.Pos, n int) {
 	if old == nil && isPicture(path) {
 		a.openPicture(path, title)
 		return
@@ -181,6 +187,10 @@ func (a *App) openDocumentAt(path, title string, old func(ctx context.Context) (
 			a.showDocument(p)
 			if at != nil {
 				d.state.GoTo(*at)
+				if n > 0 {
+					from := d.state.Cursor()
+					d.state.Select(from, from+n)
+				}
 			}
 		})
 	}()

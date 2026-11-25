@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -146,8 +147,53 @@ func (a *App) rememberWorktrees(project, source, common string, trees []gitrepo.
 		if s := a.terminalInfo(a.state.ActiveSession); s != nil && s.ProjectID == project {
 			a.followWorktree(project, s.Cwd)
 		}
+	}
+	// Another tool (git worktree remove, a merge script) took the folder.
+	if a.leaveMissingWorktree(p) {
+		changed = true
+	}
+	if changed {
 		a.save()
 	}
+}
+
+// leaveMissingWorktree selects the main checkout in place of a worktree
+// whose folder is gone, as removing it in Carrel does: new terminals then
+// start in a folder that exists, in view, while the worktree's own sessions
+// still fail on resume. It reports whether the selection changed.
+func (a *App) leaveMissingWorktree(p *workspace.Project) bool {
+	if p.Worktree == "" {
+		return false
+	}
+	if w := a.state.Worktree(p.ID, p.Worktree); w == nil || !w.Missing {
+		return false
+	}
+	if p.ID == a.state.ActiveProject {
+		a.chooseWorktree(p.ID, "")
+	} else {
+		p.Worktree = ""
+	}
+	return p.Worktree == ""
+}
+
+// workProject is the checkout a new terminal of the project in front starts
+// in. A selected worktree removed since the last Git read is found here, on
+// the click, rather than as a terminal that cannot start.
+func (a *App) workProject() *workspace.Project {
+	if p := a.state.Project(a.state.ActiveProject); p != nil && p.Worktree != "" {
+		if w := a.state.Worktree(p.ID, p.Worktree); w != nil && !w.Missing {
+			if _, err := os.Stat(w.Path); errors.Is(err, fs.ErrNotExist) {
+				w.Missing = true
+				a.worktreeContexts = nil
+				a.checkoutGroups = nil
+			}
+		}
+		if a.leaveMissingWorktree(p) {
+			a.notify(T("The worktree folder was already gone"))
+			a.save()
+		}
+	}
+	return a.currentProject()
 }
 
 func (a *App) chooseWorktree(project, path string) {

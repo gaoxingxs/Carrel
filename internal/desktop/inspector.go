@@ -62,7 +62,7 @@ func (a *App) inspector(c *ui.Context) {
 			if a.panel == panelGraph && a.commit == nil && p != nil {
 				a.graphActions(c)
 			}
-			iconButton(c, "refresh", "refresh", T("Refresh")+" · "+shortcut("R")).Size(heightSmall, heightSmall).OnClick(a.refresh)
+			iconButton(c, "refresh", "refresh", T("Refresh")+" · "+shortcut("R")).Size(heightSmall, heightSmall).OnClick(func() { a.fsearch.stale = true; a.refresh() })
 		})
 		if p == nil {
 			a.emptyPanel(c, "folder", T("Project files show here"))

@@ -55,7 +55,7 @@ func (a *App) paletteItems() []paletteItem {
 			a.panel, a.showRight, a.focusMode = panel.id, true, false
 		})
 	}
-	action(T("Refresh files and Git"), shortcut("R"), "refresh", func() { a.refreshCatalog(); a.refresh() })
+	action(T("Refresh files and Git"), shortcut("R"), "refresh", func() { a.refreshCatalog(); a.fsearch.stale = true; a.refresh() })
 	if s := a.reviewSession(); s != nil {
 		action(T("Review this session's changes"), "", "branch", func() { a.reviewChanges(s.ID) })
 	}

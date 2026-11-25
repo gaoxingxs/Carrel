@@ -55,6 +55,12 @@ func (a *App) filesView(c *ui.Context) {
 		})
 		return
 	}
+	a.fileSearchBox(c)
+	a.syncFileSearch(p.Roots())
+	if a.fsearch.Query != "" {
+		a.fileSearchResults(c, *p)
+		return
+	}
 	list := foldingList(c, "files", &a.fileList, a.fileRows, func(n treeNode) any { return treeKey(n.Root, n.Path) }, func(treeNode) float32 { return 24 }, func(n treeNode) {
 		a.fileRow(c, *p, n)
 	}).Grow(1).Padding(0, barRoom, 4, 0)

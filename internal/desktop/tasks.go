@@ -14,18 +14,30 @@ type taskBoard struct {
 	Open, ShowDone, focusInput bool
 	Draft, Query               string
 	Quadrant                   int
-	ready                      bool
-	count, remaining           int
-	query                      string
-	showDone                   bool
-	groups                     [4][]workspace.Task
-	lists                      [4]ui.ListState
+	// Project is the project a captured task goes to, if any.
+	Project          string
+	ready            bool
+	count, remaining int
+	projects         int
+	query            string
+	showDone         bool
+	groups           [4][]workspace.Task
+	// rows are each quadrant's cards under their projects' headings.
+	rows  [4][]taskRow
+	lists [4]ui.ListState
+}
+
+// taskRow is a project's heading (task -1) or a card in a quadrant.
+type taskRow struct {
+	project string
+	task    int
 }
 
 type taskEditor struct {
 	Open                    bool
 	ID, Title, Notes, Error string
 	Quadrant                int
+	ProjectID               string
 }
 
 type taskDrag string
@@ -54,10 +66,10 @@ func (a *App) toggleTasks() {
 // when the board is hidden. Each quadrant renders only its visible cards.
 func (a *App) taskGroups() {
 	b := &a.tasks
-	if b.ready && b.count == len(a.state.Tasks) && b.query == b.Query && b.showDone == b.ShowDone {
+	if b.ready && b.count == len(a.state.Tasks) && b.query == b.Query && b.showDone == b.ShowDone && b.projects == len(a.state.Projects) {
 		return
 	}
-	b.ready, b.count, b.query, b.showDone = true, len(a.state.Tasks), b.Query, b.ShowDone
+	b.ready, b.count, b.query, b.showDone, b.projects = true, len(a.state.Tasks), b.Query, b.ShowDone, len(a.state.Projects)
 	b.remaining = 0
 	for q := range b.groups {
 		b.groups[q] = b.groups[q][:0]
@@ -76,18 +88,55 @@ func (a *App) taskGroups() {
 			if done && !b.ShowDone {
 				continue
 			}
-			if query != "" && !strings.Contains(strings.ToLower(t.Title+"\n"+t.Notes), query) {
+			if query != "" && !strings.Contains(strings.ToLower(t.Title+"\n"+t.Notes+"\n"+a.taskProjectName(t.ProjectID)), query) {
 				continue
 			}
 			q := max(0, min(t.Quadrant, 3))
 			b.groups[q] = append(b.groups[q], t)
 		}
 	}
+	// Cards gather under their projects, in the sidebar's order, those of
+	// none last; each group keeps the order above.
+	rank := func(t workspace.Task) int {
+		if i := slices.IndexFunc(a.state.Projects, func(p workspace.Project) bool { return p.ID == t.ProjectID }); i >= 0 {
+			return i
+		}
+		return len(a.state.Projects)
+	}
+	for q := range b.groups {
+		g := b.groups[q]
+		slices.SortStableFunc(g, func(x, y workspace.Task) int { return rank(x) - rank(y) })
+		b.rows[q] = b.rows[q][:0]
+		// Headings show once a quadrant has a task with a project.
+		headed := len(g) > 0 && rank(g[0]) < len(a.state.Projects)
+		for i, t := range g {
+			if headed && (i == 0 || rank(g[i-1]) != rank(t)) {
+				b.rows[q] = append(b.rows[q], taskRow{project: a.taskProjectKey(t.ProjectID), task: -1})
+			}
+			b.rows[q] = append(b.rows[q], taskRow{task: i})
+		}
+	}
+}
+
+// taskProjectKey is the project a task's card goes under: its own while it
+// is in the list, else none.
+func (a *App) taskProjectKey(id string) string {
+	if a.state.Project(id) != nil {
+		return id
+	}
+	return ""
+}
+
+func (a *App) taskProjectName(id string) string {
+	if p := a.state.Project(id); p != nil {
+		return p.Name
+	}
+	return ""
 }
 
 func (a *App) tasksChanged() { a.tasks.ready = false; a.save() }
 
-func (a *App) addTask(title, notes string, quadrant int) string {
+func (a *App) addTask(title, notes string, quadrant int, project string) string {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return ""
@@ -97,16 +146,26 @@ func (a *App) addTask(title, notes string, quadrant int) string {
 		return ""
 	}
 	id := workspace.ID()
-	a.state.Tasks = append(a.state.Tasks, workspace.Task{ID: id, Title: title, Notes: strings.TrimSpace(notes), Quadrant: max(0, min(quadrant, 3)), Created: time.Now()})
+	a.state.Tasks = append(a.state.Tasks, workspace.Task{ID: id, Title: title, Notes: strings.TrimSpace(notes), Quadrant: max(0, min(quadrant, 3)), Created: time.Now(), ProjectID: a.taskProjectKey(project)})
 	a.tasksChanged()
 	return id
 }
 
 func (a *App) quickTask() {
-	if a.addTask(a.tasks.Draft, "", a.tasks.Quadrant) != "" {
+	if a.addTask(a.tasks.Draft, "", a.tasks.Quadrant, a.tasks.Project) != "" {
 		a.tasks.Draft = ""
 		a.tasks.focusInput = true
 	}
+}
+
+// completeTask marks a task done once the person confirms it: the circle
+// is easily clicked on the way to the card.
+func (a *App) completeTask(id string) {
+	t := a.state.Task(id)
+	if t == nil || t.Done || a.taskStart.Busy && a.taskStart.ID == id {
+		return
+	}
+	a.askWarning(Tf("Complete “%s”?", t.Title), "", T("Complete"), func() { a.setTaskDone(id, true) })
 }
 
 func (a *App) setTaskDone(id string, done bool) {
@@ -127,9 +186,9 @@ func (a *App) moveTask(id string, quadrant int) {
 }
 
 func (a *App) editTask(id string, quadrant int) {
-	f := taskEditor{Open: true, ID: id, Quadrant: quadrant}
+	f := taskEditor{Open: true, ID: id, Quadrant: quadrant, ProjectID: a.taskProjectKey(a.tasks.Project)}
 	if t := a.state.Task(id); t != nil {
-		f.Title, f.Notes, f.Quadrant = t.Title, t.Notes, t.Quadrant
+		f.Title, f.Notes, f.Quadrant, f.ProjectID = t.Title, t.Notes, t.Quadrant, a.taskProjectKey(t.ProjectID)
 	}
 	a.taskEdit = f
 }
@@ -145,9 +204,13 @@ func (a *App) saveTask() {
 		return
 	}
 	if f.ID == "" {
-		a.addTask(f.Title, f.Notes, f.Quadrant)
+		a.addTask(f.Title, f.Notes, f.Quadrant, f.ProjectID)
 	} else if t := a.state.Task(f.ID); t != nil {
 		t.Title, t.Notes, t.Quadrant = strings.TrimSpace(f.Title), strings.TrimSpace(f.Notes), f.Quadrant
+		// A started task's worktree belongs to its project.
+		if t.Worktree == "" {
+			t.ProjectID = a.taskProjectKey(f.ProjectID)
+		}
 		a.tasksChanged()
 	}
 	f.Open = false
@@ -247,8 +310,11 @@ func (a *App) taskCapture(c *ui.Context) {
 			input.Focus()
 			b.focusInput = false
 		}
+		if len(a.state.Projects) > 0 {
+			a.taskProjectPicker(c, "capture-project", &b.Project).Height(30).Width(160).Shrink(0)
+		}
 		names := quadrantNames()
-		if box.Bounds().W > 520 {
+		if box.Bounds().W > 700 {
 			ui.Text(c, names[b.Quadrant]).FontSize(textSmall).TextColor(muted).SingleLine().Shrink(0)
 		}
 		ui.Row(c.Key("quadrant-marks")).Height(30).Padding(0, 3).Gap(2).Radius(radiusControl).Background(fg.Alpha(.04)).Children(func() {
@@ -281,7 +347,7 @@ func (a *App) taskQuadrant(c *ui.Context, q int) {
 	if id, dropped := ui.Drop[taskDrag](box); dropped {
 		a.post(func() { a.moveTask(string(id), q) })
 	}
-	items := a.tasks.groups[q]
+	items, rows := a.tasks.groups[q], a.tasks.rows[q]
 	box.Transition(fade).Children(func() {
 		head := ui.Row(c.Key("head")).Height(heightBar).Shrink(0).Padding(0, 4, 0, 8).Gap(8)
 		head.Children(func() {
@@ -294,8 +360,19 @@ func (a *App) taskQuadrant(c *ui.Context, q int) {
 			iconButton(c, "add", "plus", T("Add task here")).Size(24, 24).OnClick(func() { a.editTask("", q) })
 		})
 		list := &a.tasks.lists[q]
-		list.Key = func(i int) any { return items[i].ID }
-		ui.List(c.Key("cards"), list, len(items), func(i int) { a.taskCard(c.Key(items[i].ID), items[i]) }).Grow(1).MinHeight(0).Gap(4).Children(func() {
+		list.Key = func(i int) any {
+			if r := rows[i]; r.task >= 0 {
+				return items[r.task].ID
+			}
+			return "project:" + rows[i].project
+		}
+		ui.List(c.Key("cards"), list, len(rows), func(i int) {
+			if r := rows[i]; r.task >= 0 {
+				a.taskCard(c.Key(items[r.task].ID), items[r.task])
+			} else {
+				a.taskGroupHeading(c.Key("project:"+r.project), r.project)
+			}
+		}).Grow(1).MinHeight(0).Gap(4).Children(func() {
 			if len(items) == 0 {
 				ui.Column(c).Fill().Center().Children(func() {
 					ui.Text(c, T("No tasks")).FontSize(textBody).TextColor(faint)
@@ -305,9 +382,39 @@ func (a *App) taskQuadrant(c *ui.Context, q int) {
 	})
 }
 
+// taskGroupHeading names the project the cards under it belong to.
+func (a *App) taskGroupHeading(c *ui.Context, project string) {
+	name := a.taskProjectName(project)
+	if name == "" {
+		name = T("No project")
+	}
+	ui.Row(c.Key("heading")).FillWidth().Height(24).Padding(6, 4, 0, 6).Gap(6).Children(func() {
+		icon(c, "folder").Size(12, 12).TextColor(faint)
+		ui.Text(c, name).FontSize(textSmall).FontWeight(600).TextColor(muted).SingleLine().MinWidth(0)
+	})
+}
+
+// taskProjectPicker chooses a task's project, or none.
+func (a *App) taskProjectPicker(c *ui.Context, key string, selected *string) ui.Element {
+	ids := make([]string, 0, len(a.state.Projects)+1)
+	ids = append(ids, "")
+	for _, p := range a.state.Projects {
+		ids = append(ids, p.ID)
+	}
+	if a.state.Project(*selected) == nil {
+		*selected = ""
+	}
+	name := func(id string) string {
+		if id == "" {
+			return T("No project")
+		}
+		return a.taskProjectName(id)
+	}
+	return dropdownOf(c, key, selected, ids, name, T("No project")).Label(T("Task project"))
+}
+
 func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 	busy := a.taskStart.Busy && a.taskStart.ID == t.ID
-	p := a.state.Project(t.ProjectID)
 	row := ui.Row(c.Key("card")).FillWidth().MinHeight(40).Padding(8, 6, 8, 10).Gap(10).AlignItems(ui.Start).Radius(radiusControl).
 		Background(controlFace).Border(1, edge)
 	hot := row.Hovered() || row.FocusWithin() || busy
@@ -330,19 +437,22 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 			if done {
 				icon(c, "check").Size(11, 11).TextColor(onAccent)
 			}
-		}).OnChange(func() { a.setTaskDone(t.ID, done) })
+		}).OnChange(func() {
+			if done {
+				a.completeTask(t.ID)
+			} else {
+				a.setTaskDone(t.ID, false)
+			}
+		})
 		ui.ButtonBase(c.Key("title")).Label(t.Title).Grow(1).MinWidth(0).Gap(3).Column().AlignItems(ui.Start).Drag(taskDrag(t.ID)).Children(func() {
 			title := ui.Text(c, t.Title).FontSize(textLabel).TextColor(fg).MaxLines(3).FillWidth()
 			if t.Done {
 				title.TextColor(faint).Strikethrough()
 			}
-			if p != nil || t.Notes != "" || !t.Started.IsZero() {
+			if t.Notes != "" || !t.Started.IsZero() {
 				ui.Row(c.Key("meta")).Height(16).Gap(6).MinWidth(0).Children(func() {
 					if !t.Started.IsZero() && !t.Done {
 						ui.Box(c).Size(6, 6).Radius(3).Background(accent)
-					}
-					if p != nil {
-						ui.Text(c, p.Name).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0)
 					}
 					if t.Notes != "" {
 						icon(c, "list").Size(12, 12).TextColor(faint).Tooltip(T("Task notes"))
@@ -398,8 +508,17 @@ func (a *App) taskDialogs(c *ui.Context) {
 		dialogTitle(c, T("Edit task"))
 		ui.TextInput(c.Key("task-title"), &f.Title).Label(T("Task title")).Placeholder(T("Task title")).Height(heightControl).AutoFocus()
 		ui.TextArea(c.Key("task-notes"), &f.Notes).Label(T("Task notes")).Placeholder(T("Details for the agent…")).Height(170)
-		name := quadrantNames()[max(0, min(f.Quadrant, 3))]
-		dropdown(c, "quadrant", &name, quadrantNames()).Label(T("Priority")).OnChange(func() { f.Quadrant = slices.Index(quadrantNames(), name) })
+		ui.Row(c.Key("task-options")).FillWidth().Gap(8).Children(func() {
+			name := quadrantNames()[max(0, min(f.Quadrant, 3))]
+			dropdown(c, "quadrant", &name, quadrantNames()).Label(T("Priority")).Grow(1).Basis(0).MinWidth(0).OnChange(func() { f.Quadrant = slices.Index(quadrantNames(), name) })
+			if len(a.state.Projects) > 0 {
+				started := false
+				if t := a.state.Task(f.ID); t != nil && t.Worktree != "" {
+					started = true
+				}
+				a.taskProjectPicker(c, "task-edit-project", &f.ProjectID).Label(T("Project")).Grow(1).Basis(0).MinWidth(0).Disabled(started)
+			}
+		})
 		if f.Error != "" {
 			ui.Text(c, f.Error).TextColor(red).FontSize(textBody)
 		}
