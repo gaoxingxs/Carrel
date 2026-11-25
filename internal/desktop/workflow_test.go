@@ -33,6 +33,7 @@ func TestAgentCommandsFollowTheRegistryAndSettings(t *testing.T) {
 	for _, name := range []string{"agy", "cbc", "codex"} {
 		fakeProgram(t, name)
 	}
+	t.Setenv("CODEX_HOME", t.TempDir())
 	extra := t.TempDir()
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir(), Extra: []string{extra}}
 	if !slices.Contains(agentNames, "Antigravity CLI") || !slices.Contains(agentNames, "CodeBuddy Code") || slices.Contains(agentNames, "Gemini CLI") {
@@ -44,8 +45,10 @@ func TestAgentCommandsFollowTheRegistryAndSettings(t *testing.T) {
 	}
 	// A command set in Settings keeps its arguments, before the folders
 	// and what the session adds.
+	codex, _ := findAgentDef("Codex")
+	brief := extraBrief(codex, []string{"codex"}, "", p.Extra)
 	cmd, err = commandFor("Codex", "codex --yolo", "resume\nabc", p)
-	if err != nil || !slices.Equal(cmd[1:], []string{"--yolo", "--add-dir", extra, "resume", "abc"}) {
+	if err != nil || !slices.Equal(cmd[1:], slices.Concat([]string{"--yolo", "--add-dir", extra}, brief, []string{"resume", "abc"})) {
 		t.Fatalf("codex: %v %v", cmd, err)
 	}
 
@@ -63,7 +66,7 @@ func TestAgentCommandsFollowTheRegistryAndSettings(t *testing.T) {
 	// Resuming goes through the registry and the setting.
 	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", ExternalID: "conv-1", Name: "x"}
 	cmd, err = a.resumeCommand(s, p)
-	if err != nil || !slices.Equal(cmd[1:], []string{"--yolo", "--add-dir", extra, "resume", "conv-1"}) {
+	if err != nil || !slices.Equal(cmd[1:], slices.Concat([]string{"--yolo", "--add-dir", extra}, brief, []string{"resume", "conv-1"})) {
 		t.Fatalf("resume: %v %v", cmd, err)
 	}
 }

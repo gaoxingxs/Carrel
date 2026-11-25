@@ -15,7 +15,13 @@ import (
 type agentDef struct {
 	Name, Program string
 	AddDir        string // repeated per extra folder; "" when it has none
-	Resume        []string
+	// Brief is the flag that adds to the agent's system prompt, where it
+	// is told of the project's extra folders: AddDir only lets it reach
+	// them, and it searches the working directory alone unless told. For
+	// Codex it is briefCodex, its developer instructions; "" for an agent
+	// told nothing.
+	Brief  string
+	Resume []string
 	// SessionFlag names a new conversation's ID at its start, which Carrel
 	// then knows before the agent writes its transcript.
 	SessionFlag string
@@ -28,11 +34,13 @@ type agentDef struct {
 }
 
 var agentDefs = []agentDef{
-	{Name: "Claude Code", Program: "claude", AddDir: "--add-dir", Resume: []string{"--resume"}, SessionFlag: "--session-id", Indexed: true},
-	{Name: "Codex", Program: "codex", AddDir: "--add-dir", Resume: []string{"resume"}, Indexed: true},
+	{Name: "Claude Code", Program: "claude", AddDir: "--add-dir", Brief: "--append-system-prompt", Resume: []string{"--resume"}, SessionFlag: "--session-id", Indexed: true},
+	{Name: "Codex", Program: "codex", AddDir: "--add-dir", Brief: briefCodex, Resume: []string{"resume"}, Indexed: true},
+	// Its --add-dir makes the folder part of the workspace it searches.
 	{Name: "Antigravity CLI", Program: "agy", AddDir: "--add-dir", Resume: []string{"--conversation"}, Indexed: true},
-	{Name: "CodeBuddy Code", Program: "cbc", AddDir: "--add-dir", Resume: []string{"--resume"}, SessionFlag: "--session-id", Indexed: true},
-	{Name: "Pi", Program: "pi", Resume: []string{"--session"}, SessionFlag: "--session-id", Indexed: true},
+	{Name: "CodeBuddy Code", Program: "cbc", AddDir: "--add-dir", Brief: "--append-system-prompt", Resume: []string{"--resume"}, SessionFlag: "--session-id", Indexed: true},
+	// Pi reaches any folder; it only needs telling.
+	{Name: "Pi", Program: "pi", Brief: "--append-system-prompt", Resume: []string{"--session"}, SessionFlag: "--session-id", Indexed: true},
 	{Name: "OpenCode", Program: "opencode", Resume: []string{"--session"}},
 	{Name: "Gemini CLI", Program: "gemini", Resume: []string{"--resume"}, Retired: true},
 }

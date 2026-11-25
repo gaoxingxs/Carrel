@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // Windows shows an app's notification-area balloon as a toast. MyGo's
@@ -32,6 +34,8 @@ var (
 	procDispatchMessage  = user32.NewProc("DispatchMessageW")
 	procPostMessage      = user32.NewProc("PostMessageW")
 	procLoadIcon         = user32.NewProc("LoadIconW")
+	procLoadImage        = user32.NewProc("LoadImageW")
+	procGetSystemMetrics = user32.NewProc("GetSystemMetrics")
 	procGetModuleHandleW = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
 )
 
@@ -127,8 +131,16 @@ func (b *balloons) start() error {
 func (b *balloons) loop(ready chan<- error) {
 	runtime.LockOSThread()
 	instance, _, _ := procGetModuleHandleW.Call(0)
-	// The app's icon from its resources, as the taskbar shows it.
-	b.icon, _, _ = procLoadIcon.Call(instance, 1)
+	// The app's small icon from its resources, as the notification area
+	// and a toast's header show it: the one drawn for that size, where
+	// LoadIcon's large one would be scaled down.
+	const imageIcon, smCxSmIcon, smCySmIcon = 1, 49, 50
+	cx, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
+	cy, _, _ := procGetSystemMetrics.Call(smCySmIcon)
+	b.icon, _, _ = procLoadImage.Call(instance, 1, imageIcon, cx, cy, 0)
+	if b.icon == 0 {
+		b.icon, _, _ = procLoadIcon.Call(instance, 1)
+	}
 	if b.icon == 0 {
 		b.icon, _, _ = procLoadIcon.Call(0, 32512) // IDI_APPLICATION
 	}
@@ -294,5 +306,38 @@ func refreshShellIcon(data string) {
 	}
 	const shcneAssocChanged, shcnfIDList = 0x08000000, 0x0000
 	procSHChangeNotify.Call(shcneAssocChanged, shcnfIDList, 0, 0)
+	forgetToastIcons("Carrel")
 	_ = os.WriteFile(file, []byte(stamp), 0o600)
+}
+
+// forgetToastIcons deletes the pictures Windows keeps of the icons of the
+// app's toasts. Windows names the sender of a notification-area toast after
+// the executable's path, and draws the toast's header from a picture of its
+// icon saved under HKCU\Software\Classes\AppUserModelId the first time, which
+// it never saves again: an update keeps the path, and its toasts would keep
+// the old icon. Without the picture, the next toast saves the icon anew.
+// name is the executable's description, as the keys name the app.
+func forgetToastIcons(name string) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId`, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	ids, _ := k.ReadSubKeyNames(-1)
+	for _, id := range ids {
+		if !strings.HasPrefix(id, "NotifyIconGeneratedAumid_") {
+			continue
+		}
+		sub, err := registry.OpenKey(k, id, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		shown, _, _ := sub.GetStringValue("DisplayName")
+		picture, _, _ := sub.GetStringValue("IconUri")
+		sub.Close()
+		// Only the picture Windows made for this key.
+		if shown == name && strings.EqualFold(filepath.Base(picture), id+".png") {
+			_ = os.Remove(picture)
+		}
+	}
 }

@@ -65,6 +65,8 @@ go tool mygo build -skip-installer
 
 MyGo CLI 会下载并校验终端 DLL，然后把它放入产物目录。普通 `go build` 不会自动准备这个动态库。无需 npm、Node、CGO 或 WebView2。
 
+Windows 可执行文件的图标、清单与版本资源来自仓库根目录的 `carrel_windows_*.syso`（MyGo 见到应用自带的 .syso 就不再生成自己的）：16–48 像素的图标按各自尺寸对齐像素单独绘制，不由大图缩小。修改 `mygo.json` 的名称、版本或标识，或修改图标后，运行 `go run ./tools/icon -syso` 重新生成；`go test ./tools/icon` 会发现过期的资源。
+
 Windows 构建使用 `mygo_nowebview` 去除 WebView2 代码。CI 和验收脚本已设置该标签；macOS 下此标签不改变后端。手机页面仍在手机浏览器中运行。
 
 ```powershell
@@ -113,6 +115,6 @@ Windows / AMD Ryzen 5 5600H 的本地测量：单个空闲终端时应用工作�
 - `internal/workspace`：项目与会话模型、持久化、受目录范围约束的文件访问。
 - `internal/gitrepo`：Git 子进程、状态与 diff 解析、基于父提交的图谱布局。
 - `internal/desktop`：原生视图、终端生命周期、后台任务、文件监听和交互测试。
-- `tools/icon`：使用 MyGo 原生矢量绘制器生成应用图标。
+- `tools/icon`：使用 MyGo 原生矢量绘制器生成应用图标，以及 Windows 可执行文件的资源（`-syso`）。
 
 布局参考了 [ZCode](https://github.com/zai-org/ZCode) 的项目工作区组织；界面与代码为本项目独立实现。

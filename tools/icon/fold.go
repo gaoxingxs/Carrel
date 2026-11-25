@@ -13,14 +13,18 @@ import (
 // and casts a soft shadow onto it.
 
 // look is one appearance of the folded C: its ground, its inks, and how
-// deep the shadow it casts.
+// deep the shadow it casts. ground paints the tile box, its corners of
+// radius rad, inside the icon's square r.
 type look struct {
-	ground                  func(p *ui.Painter, r ui.Rect)
+	ground                  func(p *ui.Painter, r, box ui.Rect, rad float32)
 	inkTop, inkLow          ui.Color
 	foldTop, foldLow        ui.Color
 	shadow                  ui.Color
 	shadowAlpha, shadowBlur float32
 	shadowDrop              float32
+	// edge outlines the tile of a small icon, a pixel wide, so that it
+	// shows on a window of its own color.
+	edge ui.Color
 }
 
 // layered are the icons drawn as ground, shadow and mark composited, by name.
@@ -30,20 +34,21 @@ var layered = map[string]look{
 		inkTop: ui.Hex("#2f27ad"), inkLow: ui.Hex("#1c1670"),
 		foldTop: ui.Hex("#a3a9ff"), foldLow: ui.Hex("#6d73f2"),
 		shadow: ui.Hex("#1a1660"), shadowAlpha: .10, shadowBlur: 44, shadowDrop: 14,
+		edge: ui.Hex("#5b5e80").Alpha(.20),
 	},
 	"fold-dark": {
 		ground: darkGround,
 		inkTop: ui.Hex("#8f96ff"), inkLow: ui.Hex("#5a5ff0"),
 		foldTop: ui.Hex("#e4e6ff"), foldLow: ui.Hex("#b6bbff"),
 		shadow: ui.Hex("#000000"), shadowAlpha: .55, shadowBlur: 30, shadowDrop: 26,
+		edge: ui.Hex("#ffffff").Alpha(.14),
 	},
 }
 
 // lightGround is a paper faintly tinted with the mark's indigo, never quite
 // white, falling into a cool shadow toward its foot.
-func lightGround(p *ui.Painter, r ui.Rect) {
+func lightGround(p *ui.Painter, r, box ui.Rect, rad float32) {
 	s := r.W / grid
-	box, rad := tile(r)
 	p.ClipPath(tilePath(box, rad, 0), func() {
 		p.FillGradient(box, ui.LinearGradient{Angle: 180, Oklab: true, Stops: []ui.GradientStop{
 			stop(ui.Hex("#f5f5fa"), 0),
@@ -66,9 +71,8 @@ func lightGround(p *ui.Painter, r ui.Rect) {
 }
 
 // darkGround is the same tile at night: deep indigo, darkest at its foot.
-func darkGround(p *ui.Painter, r ui.Rect) {
+func darkGround(p *ui.Painter, r, box ui.Rect, rad float32) {
 	s := r.W / grid
-	box, rad := tile(r)
 	p.ClipPath(tilePath(box, rad, 0), func() {
 		p.FillGradient(box, ui.LinearGradient{Angle: 180, Oklab: true, Stops: []ui.GradientStop{
 			stop(ui.Hex("#2b2d45"), 0),
@@ -92,12 +96,23 @@ const (
 	markLift  = 10
 )
 
-// mpen draws the mark in its own coordinates, a square of 1024.
-type mpen struct{ pen }
+// mpen draws the mark in its own coordinates, a square of 1024: a point v
+// of them is at ox + v*k pixels across and oy + v*k down.
+type mpen struct {
+	pen
+	k, ox, oy float32
+	snap      bool // the cursor on whole pixels, for a small icon
+}
 
-func (d mpen) mx(v float32) float32  { return d.x(512 + (v-markMidX)*markScale) }
-func (d mpen) my(v float32) float32  { return d.y(512 - markLift + (v-markMidY)*markScale) }
-func (d mpen) len(v float32) float32 { return v * markScale * d.s }
+// markPen places the mark at markScale about the icon's middle.
+func markPen(p *ui.Painter, r ui.Rect) mpen {
+	d := newPen(p, r)
+	return mpen{d, markScale * d.s, d.x(512 - markMidX*markScale), d.y(512 - markLift - markMidY*markScale), false}
+}
+
+func (d mpen) mx(v float32) float32  { return d.ox + v*d.k }
+func (d mpen) my(v float32) float32  { return d.oy + v*d.k }
+func (d mpen) len(v float32) float32 { return v * d.k }
 
 // vtx is a corner of an outline and the radius it is rounded to.
 type vtx struct{ x, y, r float32 }
@@ -164,7 +179,14 @@ func (d mpen) lower() *ui.Path {
 }
 
 func (d mpen) cursor() ui.Rect {
-	return ui.Rect{X: d.mx(652), Y: d.my(744), W: d.len(163), H: d.len(46)}
+	c := ui.Rect{X: d.mx(652), Y: d.my(744), W: d.len(163), H: d.len(46)}
+	if d.snap {
+		// On whole pixels, and a pixel tall at least, or it is a smudge.
+		round := func(v float32) float32 { return float32(math.Round(float64(v))) }
+		x0, y0 := round(c.X), round(c.Y)
+		c = ui.Rect{X: x0, Y: y0, W: max(1, round(c.X+c.W)-x0), H: max(1, round(c.Y+c.H)-y0)}
+	}
+	return c
 }
 
 func (l look) ink() ui.LinearGradient {
@@ -172,8 +194,8 @@ func (l look) ink() ui.LinearGradient {
 }
 
 // mark draws the folded C and the cursor.
-func (l look) mark(p *ui.Painter, r ui.Rect) {
-	d := mpen{newPen(p, r)}
+func (l look) mark(d mpen) {
+	p := d.p
 	body := d.body()
 	p.FillPathGradient(body, l.ink())
 	p.ClipPath(body, func() {
@@ -191,8 +213,8 @@ func (l look) mark(p *ui.Painter, r ui.Rect) {
 }
 
 // silhouette is the mark in black, for its shadow.
-func silhouette(p *ui.Painter, r ui.Rect) {
-	d := mpen{newPen(p, r)}
+func silhouette(d mpen) {
+	p := d.p
 	p.FillPath(d.body(), ui.Hex("#000000"))
 	p.Fill(d.cursor(), ui.Hex("#000000"), d.len(8))
 }
@@ -203,9 +225,9 @@ func (l look) render(size int) *image.RGBA {
 	draw := func(fn func(*ui.Painter, ui.Rect)) *image.RGBA {
 		return ui.Render(func(c *ui.Context) { ui.Box(c).Fill().Draw(fn) }, size, size, 1)
 	}
-	ground := draw(l.ground)
-	marked := draw(func(p *ui.Painter, r ui.Rect) { l.ground(p, r); l.mark(p, r) })
-	shape := draw(silhouette)
+	ground := draw(func(p *ui.Painter, r ui.Rect) { box, rad := tile(r); l.ground(p, r, box, rad) })
+	marked := draw(func(p *ui.Painter, r ui.Rect) { box, rad := tile(r); l.ground(p, r, box, rad); l.mark(markPen(p, r)) })
+	shape := draw(func(p *ui.Painter, r ui.Rect) { silhouette(markPen(p, r)) })
 
 	s := float32(size) / grid
 	n := size * size

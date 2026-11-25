@@ -193,7 +193,8 @@ func (a *App) branch() string {
 }
 
 func (a *App) sidebar(c *ui.Context) {
-	flat(ui.Column(c.Key("sidebar")).Fill()).Children(func() {
+	// Nothing under the foot: the window's gutter is its margin.
+	flat(ui.Column(c.Key("sidebar")).Fill()).Padding(cardInset, 0, 0, 0).Children(func() {
 		ui.Column(c.Key("sidebar-nav")).Shrink(0).Padding(6, 6, 4, 6).Gap(2).Children(func() {
 			a.searchEntry(c)
 			a.tasksButton(c)
@@ -310,9 +311,10 @@ func (a *App) searchEntry(c *ui.Context) {
 }
 
 // sidebarFoot keeps what is visited now and then under a rule at the foot
-// of the sidebar.
+// of the sidebar, its buttons as far under the rule as the window's edge is
+// under them: the gutter.
 func (a *App) sidebarFoot(c *ui.Context) {
-	paneBar(c, "sidebar-foot").Children(func() {
+	paneBar(c, "sidebar-foot").Height(1+gutter+heightRow).Padding(gutter, 6, 0, 6).Children(func() {
 		iconButton(c, "settings", "settings", T("Settings")+" · "+cmdShortcut(",")).OnClick(a.openSettings)
 		a.keysButton(c)
 		a.usageButton(c)

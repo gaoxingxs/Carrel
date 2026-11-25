@@ -44,6 +44,7 @@ func commandWithPrompt(agent, program, args string, p workspace.Project, prompt 
 				cmd = append(cmd, d.AddDir, dir)
 			}
 		}
+		cmd = append(cmd, extraBrief(d, cmd, args, p.Extra)...)
 		if agent == "Gemini CLI" && len(p.Extra) > 0 {
 			cmd = append(cmd, "--include-directories", strings.Join(p.Extra, ","))
 		}
