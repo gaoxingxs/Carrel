@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,112 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestCodexTerminalMessagesAttachToChatAfterDelayedDiscovery(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	start := time.Now().Add(-2 * time.Minute)
+	var ids []string
+	var records []agents.Record
+	for i, message := range []string{"First terminal message", "Second terminal message"} {
+		id := fixtureTerminal(t, a, p)
+		ids = append(ids, id)
+		at := start.Add(time.Duration(i) * time.Minute)
+		a.processChanged(id, agentproc.Agent{PID: 100 + i, Name: "Codex", Started: at})
+		r := agents.Record{Agent: "Codex", ID: id, Cwd: p.Root, Created: at.Add(2 * time.Second), Updated: at.Add(5 * time.Second), Path: filepath.Join(p.Root, id+".jsonl")}
+		var data []byte
+		for _, item := range []struct{ role, text string }{{"user", message}, {"assistant", "Reply to " + message}} {
+			line, err := json.Marshal(map[string]any{"type": "response_item", "payload": map[string]any{"type": "message", "role": item.role, "content": []map[string]string{{"type": "input_text", "text": item.text}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data = append(data, append(line, '\n')...)
+		}
+		if err := os.WriteFile(r.Path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		a.live[id].Term.Feed([]byte(message + "\r\nReply to " + message))
+		records = append(records, r)
+	}
+	// The first pane is already in Chat when both transcripts are discovered;
+	// the second stays in Terminal until discovery has finished.
+	a.chatFor(ids[1])
+	a.state.ActiveSession = ids[0]
+	tt := ui.NewTester(a.view, 1200, 800)
+	click(t, tt, T("Chat"))
+	a.catalogRecords, a.catalogLoaded = records, true
+	a.mergeCatalog()
+	if len(a.state.Sessions) != 2 {
+		t.Fatalf("unbound placeholders remain: %d sessions", len(a.state.Sessions))
+	}
+	for i, id := range ids {
+		if a.live[id].SessionID != records[i].Key() {
+			t.Fatalf("terminal %d attached to %q, want %q", i, a.live[id].SessionID, records[i].Key())
+		}
+		a.state.ActiveSession = id
+		term := a.live[id].Term
+		tt.Frame()
+		if i == 0 && a.chats[id].terminal {
+			t.Fatal("attaching the transcript switched away from Chat")
+		}
+		if i == 1 {
+			if !a.chats[id].terminal {
+				t.Fatal("attaching the transcript switched away from Terminal")
+			}
+			click(t, tt, T("Chat"))
+		}
+		v := waitChat(t, a, id, tt, 1)
+		if len(v.refs) != 2 || len(v.outbox) != 0 || a.live[id].Term != term {
+			t.Fatalf("terminal conversation changed: refs=%d outbox=%d", len(v.refs), len(v.outbox))
+		}
+		for _, ref := range v.refs {
+			if _, ok := tt.Find(ref.Preview); !ok {
+				t.Fatalf("terminal %d message not rendered: %q", i, ref.Preview)
+			}
+		}
+	}
+}
+
+func TestReattachedCodexPlaceholderBindsExistingTranscript(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	id := fixtureTerminal(t, a, p)
+	agent := agentproc.Agent{PID: 123, Name: "Codex", Started: time.Now().Add(-time.Minute)}
+	a.processChanged(id, agent)
+	placeholder := a.live[id].SessionID
+	// Reattachment restores the placeholder before discovering its process.
+	a.live[id].Detected = agentproc.Agent{}
+	r := agents.Record{Agent: "Codex", ID: "reattached", Cwd: p.Root, Created: agent.Started.Add(time.Second), Updated: time.Now()}
+	a.catalogRecords, a.catalogLoaded = []agents.Record{r}, true
+	a.mergeCatalog()
+	a.processChanged(id, agent)
+	if a.live[id].SessionID != r.Key() || a.state.Session(placeholder) != nil {
+		t.Fatal("idle restored terminal did not bind to the already loaded transcript")
+	}
+}
+
+func TestConcurrentCodexTranscriptsRemainUnboundWhenAmbiguous(t *testing.T) {
+	a := testApp(t)
+	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	start := time.Now()
+	var ids []string
+	for i := range 2 {
+		id := fixtureTerminal(t, a, p)
+		ids = append(ids, id)
+		a.processChanged(id, agentproc.Agent{PID: 100 + i, Name: "Codex", Started: start})
+		a.catalogRecords = append(a.catalogRecords, agents.Record{Agent: "Codex", ID: id, Cwd: p.Root, Created: start.Add(time.Second), Updated: start})
+	}
+	a.mergeCatalog()
+	for _, id := range ids {
+		if s := a.state.Session(a.live[id].SessionID); s == nil || s.ExternalID != "" {
+			t.Fatal("overlapping process and transcript times must not guess a conversation")
+		}
+	}
+}
 
 func fixtureTerminal(t testing.TB, a *App, p workspace.Project) string {
 	t.Helper()

@@ -72,11 +72,18 @@ func (a *App) mergeCatalog() {
 	if a.dropVanished() {
 		changed = true
 	}
-	for id, l := range a.live {
-		if l.Running && l.Detected.Name != "" {
-			if a.associateConversation(id, l) {
-				changed = true
+	// One binding can disambiguate another terminal from the same catalog
+	// batch. Finish that work regardless of map order, without waiting for
+	// another transcript write.
+	for {
+		bound := false
+		for id, l := range a.live {
+			if l.Running && l.Detected.Name != "" && a.associateConversation(id, l) {
+				bound, changed = true, true
 			}
+		}
+		if !bound {
+			break
 		}
 	}
 	if changed {
@@ -163,31 +170,10 @@ func (a *App) projectForCwd(cwd string) string {
 	return id
 }
 
-func (a *App) associateConversation(terminalID string, l *liveSession) bool {
-	// Keep a confirmed binding for the lifetime of this process. A provider's
-	// in-process /new or interactive picker cannot be identified by PID alone.
-	if s := a.state.Session(l.SessionID); s != nil && s.ExternalID != "" {
-		return false
-	}
-	info := a.terminalInfo(terminalID)
-	if info == nil {
-		return false
-	}
-	cwd := info.Cwd
-	if dir := l.Term.Dir(); dir != "" {
-		cwd = dir
-	}
-	if l.ShellCwd != "" {
-		cwd = l.ShellCwd
-	}
-	if l.Detected.Cwd != "" {
-		cwd = l.Detected.Cwd
-	}
-	if cwd == "" {
-		if p := a.state.Project(info.ProjectID); p != nil {
-			cwd = p.Root
-		}
-	}
+// conversationCandidates uses the same directory, time and resume rules for
+// every terminal. A transcript may be discovered after several agents start.
+func (a *App) conversationCandidates(terminalID string, l *liveSession) []workspace.Session {
+	cwd := a.terminalCwd(terminalID, l)
 	var matches []workspace.Session
 	for _, s := range a.state.Sessions {
 		if s.ExternalID == "" || s.Agent != l.Detected.Name {
@@ -222,9 +208,27 @@ func (a *App) associateConversation(terminalID string, l *liveSession) bool {
 		}
 		return false
 	})
+	return matches
+}
+
+func (a *App) associateConversation(terminalID string, l *liveSession) bool {
+	// Keep a confirmed binding for the lifetime of this process. A provider's
+	// in-process /new or interactive picker cannot be identified by PID alone.
+	if s := a.state.Session(l.SessionID); s != nil && s.ExternalID != "" {
+		return false
+	}
+	if a.terminalInfo(terminalID) == nil {
+		return false
+	}
+	matches := a.conversationCandidates(terminalID, l)
+	if len(matches) == 0 {
+		return false
+	}
 	if l.Detected.ResumeID == "" {
-		// Several agents in the same cwd are ambiguous without provider IDs,
-		// but for those already bound to their conversations.
+		// Only a transcript that could belong to another unbound process is
+		// ambiguous. An earlier conversation cannot belong to a later process;
+		// binding it also makes that process's own conversation unambiguous.
+		shared := map[string]bool{}
 		for otherID, other := range a.live {
 			if otherID == terminalID || !other.Running || other.Detected.Name != l.Detected.Name {
 				continue
@@ -232,14 +236,11 @@ func (a *App) associateConversation(terminalID string, l *liveSession) bool {
 			if bound := a.state.Session(other.SessionID); bound != nil && bound.ExternalID != "" {
 				continue
 			}
-			otherCwd := other.Detected.Cwd
-			if ot := a.terminalInfo(otherID); ot != nil && otherCwd == "" {
-				otherCwd = ot.Cwd
-			}
-			if workspace.SamePath(otherCwd, cwd) {
-				return false
+			for _, s := range a.conversationCandidates(otherID, other) {
+				shared[s.ID] = true
 			}
 		}
+		matches = slices.DeleteFunc(matches, func(s workspace.Session) bool { return shared[s.ID] })
 	}
 	if len(matches) != 1 {
 		return false
@@ -418,6 +419,9 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 		if s := a.state.Session(l.SessionID); s != nil && s.Agent == agent.Name {
 			l.Detected = agent
 			l.DetectedAt = agent.Started
+			// The catalog may already have loaded before process detection.
+			// A restored placeholder must bind even if the CLI is now idle.
+			a.mergeCatalog()
 			return
 		}
 	}
