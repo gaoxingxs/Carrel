@@ -227,7 +227,7 @@ func (a *App) paletteView(c *ui.Context) {
 		})
 		p.filter()
 		if strings.TrimSpace(p.Query) != "" {
-			ui.Row(c).Padding(4, 12).Children(func() { a.searchScope(c, &p.search, p.Query, nil) })
+			ui.Row(c).Padding(4, 12).Gap(4).Children(func() { a.searchScope(c, &p.search, p.Query, nil) })
 			a.searchStatus(c, &p.search)
 		}
 		defer paletteFoot(c)

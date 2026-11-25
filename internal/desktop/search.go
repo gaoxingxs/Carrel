@@ -35,6 +35,9 @@ type contentSearch struct {
 	rowsVersion    uint64
 	rowsQuery      string
 	rowsRevision   uint64
+	rowsProject    string
+	rowsScoped     bool
+	showNames      bool
 	selected       int
 }
 
@@ -400,6 +403,10 @@ func highlightedText(c *ui.Context, text, query string) ui.Element {
 	return highlightedTextAt(c, text, query, -1)
 }
 func highlightedTextAt(c *ui.Context, text, query string, active int) ui.Element {
+	return highlightedTextLayout(c, text, query, active, false)
+}
+
+func highlightedTextLayout(c *ui.Context, text, query string, active int, singleLine bool) ui.Element {
 	box := ui.Column(c.Key("highlighted-text"))
 	type cached struct {
 		text, query string
@@ -433,20 +440,35 @@ func highlightedTextAt(c *ui.Context, text, query string, active int) ui.Element
 			cache.spans = append(cache.spans, ui.Span{Text: text[last:]})
 		}
 	}
-	box.Children(func() { ui.RichText(c, cache.spans...).FillWidth() })
+	box.Children(func() {
+		label := ui.RichText(c, cache.spans...).FillWidth()
+		if singleLine {
+			label.SingleLine()
+		}
+	})
 	return box
 }
 
 func (a *App) searchScope(c *ui.Context, s *contentSearch, query string, done func()) {
-	label := T("All projects")
-	if s.currentProject {
-		label = T("Current project")
+	for _, scope := range []struct {
+		label   string
+		current bool
+	}{{"All projects", false}, {"Current project", true}} {
+		active := s.currentProject == scope.current
+		b := button(c, scope.label, T(scope.label)).Height(26).FontSize(textSmall)
+		if active {
+			b.Background(fillSelected).TextColor(fg)
+		}
+		b.OnClick(func() {
+			if s.currentProject == scope.current {
+				return
+			}
+			s.currentProject = scope.current
+			s.selected, s.showNames = 0, false
+			s.result = conversationsearch.Result{}
+			a.globalSearch(s, query, 0, done)
+		})
 	}
-	button(c, "search-scope", label).Height(24).FontSize(textSmall).OnClick(func() {
-		s.currentProject = !s.currentProject
-		s.result = conversationsearch.Result{}
-		a.globalSearch(s, query, 0, done)
-	})
 }
 func (a *App) searchStatus(c *ui.Context, s *contentSearch) {
 	if s.busy {
@@ -469,13 +491,13 @@ func (a *App) searchStatus(c *ui.Context, s *contentSearch) {
 
 func (a *App) sidebarSearchResults(c *ui.Context) {
 	s := &a.sideSearch
-	ui.Row(c).Padding(2, 8).Children(func() { a.searchScope(c, s, a.search, nil) })
+	ui.Row(c).Padding(2, 8).Gap(4).Children(func() { a.searchScope(c, s, a.search, nil) })
 	a.searchStatus(c, s)
 	items := a.sidebarSearchItems()
 	ui.List(c.Key("search-results"), &a.searchList, len(items), func(i int) {
 		it := items[i]
-		if it.Hit != nil && (i == 0 || items[i-1].Hit == nil) {
-			ui.Text(c, T("Conversation content")).FontSize(textMicro).TextColor(faint).Padding(8, 9, 3, 9)
+		if i == 0 || sidebarSearchGroup(it) != sidebarSearchGroup(items[i-1]) {
+			ui.Text(c, T(sidebarSearchGroup(it))).FontSize(textMicro).TextColor(faint).Padding(8, 9, 3, 9)
 		}
 		label := it.Label
 		if label == "" {
@@ -491,7 +513,13 @@ func (a *App) sidebarSearchResults(c *ui.Context) {
 		b.Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
 				ui.Row(c).FillWidth().Gap(8).Children(func() {
-					ui.Text(c, it.Title).FontSize(textSmall).TextColor(muted).SingleLine().Grow(1).MinWidth(0)
+					if it.Icon != "" {
+						icon(c, it.Icon).Size(15, 15).TextColor(muted)
+					}
+					title := highlightedTextLayout(c, it.Title, strings.TrimSpace(a.search), -1, true).FontSize(textSmall).TextColor(fg).Grow(1).MinWidth(0)
+					if it.Icon == "folder" {
+						title.FontWeight(600)
+					}
 					if it.Hint != "" {
 						ui.Text(c, it.Hint).FontSize(textMicro).TextColor(faint).SingleLine().MaxWidth(75)
 					}
@@ -512,6 +540,22 @@ func (a *App) sidebarSearchResults(c *ui.Context) {
 			button(c, "search-next", T("Next")).Height(28).Disabled(!s.result.More || s.busy).OnClick(func() { a.globalSearch(s, a.search, s.offset+len(s.result.Hits), nil) })
 		})
 	}
+}
+
+func sidebarSearchGroup(it paletteItem) string {
+	if it.Hit != nil {
+		return "Conversation content"
+	}
+	if it.Icon == "folder" {
+		return "Projects"
+	}
+	return "Sessions"
+}
+
+func (a *App) openSearchProject(id string) {
+	a.search, a.searchOpen = "", false
+	a.sideSearch.stop()
+	a.selectProject(id)
 }
 
 func (a *App) sidebarSearchKey(k ui.TextKey) bool {
@@ -547,16 +591,31 @@ func (a *App) sidebarSearchKey(k ui.TextKey) bool {
 // Rebuild result rows only when the query or results change, never per frame.
 func (a *App) sidebarSearchItems() []paletteItem {
 	s := &a.sideSearch
-	if s.rows != nil && s.rowsVersion == s.version && s.rowsQuery == a.search && s.rowsRevision == a.contentRevision {
+	project := ""
+	if s.currentProject {
+		project = a.state.ActiveProject
+	}
+	if s.rows != nil && s.rowsVersion == s.version && s.rowsQuery == a.search && s.rowsRevision == a.contentRevision && s.rowsProject == project && s.rowsScoped == s.currentProject {
 		return s.rows
 	}
+	if s.rowsQuery != a.search || s.rowsProject != project || s.rowsScoped != s.currentProject {
+		s.showNames, s.selected = false, 0
+		a.searchList.ScrollTo(0, ui.Start)
+	}
 	items := make([]paletteItem, 0, 80)
+	query := strings.TrimSpace(a.search)
+	lowerQuery := strings.ToLower(query)
+	// Project matches are independent of their sessions and always come first.
+	for _, p := range a.state.Projects {
+		if (project == "" || p.ID == project) && strings.Contains(strings.ToLower(p.Name), lowerQuery) {
+			items = append(items, paletteItem{Title: p.Name, Label: Tf("Project %s", p.Name), Icon: "folder", Run: func() { a.openSearchProject(p.ID) }})
+		}
+	}
+	names := make([]paletteItem, 0, 16)
+	projectName := ""
 	for _, r := range a.sidebarRows() {
 		if r.Project != nil {
-			p := *r.Project
-			if !s.currentProject || p.ID == a.state.ActiveProject {
-				items = append(items, paletteItem{Title: p.Name, Label: Tf("Project %s", p.Name), Icon: "folder", Run: func() { a.selectProject(p.ID) }})
-			}
+			projectName = r.Project.Name
 		}
 		if r.Session != nil {
 			v := *r.Session
@@ -565,18 +624,22 @@ func (a *App) sidebarSearchItems() []paletteItem {
 				if len(a.checkoutGroups[v.ProjectID]) > 0 {
 					depth--
 				}
-				items = append(items, paletteItem{Title: v.Name, Label: Tf("Session %s", v.Name), Icon: "chat", Depth: max(0, depth), Run: func() { a.selectSession(v.ID) }})
+				names = append(names, paletteItem{Title: v.Name, Hint: projectName, Label: Tf("Session %s", v.Name), Icon: "chat", Depth: max(0, depth), Run: func() { a.selectSession(v.ID) }})
 			}
 		}
 	}
-	cut := min(6, len(items))
-	// Content hits may interrupt name groups, but never a parent/child path.
-	for cut < len(items) && items[cut].Depth > 0 {
+	cut := min(6, len(names))
+	// Keep each parent/child path together when shortening the session group.
+	for cut < len(names) && names[cut].Depth > 0 {
 		cut++
 	}
-	moreNames := append([]paletteItem(nil), items[cut:]...)
-	items = items[:cut]
-	query := s.query
+	if s.showNames {
+		cut = len(names)
+	}
+	items = append(items, names[:cut]...)
+	if cut < len(names) {
+		items = append(items, paletteItem{Title: Tf("Show more · %d", len(names)-cut), Icon: "down", Run: func() { s.showNames = true; s.rows = nil }})
+	}
 	for _, hit := range s.result.Hits {
 		h := hit
 		if session := a.state.Session(h.Source); session != nil {
@@ -584,11 +647,12 @@ func (a *App) sidebarSearchItems() []paletteItem {
 			if p := a.state.Project(session.ProjectID); p != nil {
 				hint = p.Name
 			}
-			items = append(items, paletteItem{Title: session.Name, Hint: hint, Hit: &h, Run: func() { a.openSearchHit(h, query) }})
+			items = append(items, paletteItem{Title: session.Name, Hint: hint, Icon: "chat", Hit: &h, Run: func() { a.openSearchHit(h, query) }})
 		}
 	}
-	items = append(items, moreNames...)
 	s.rows, s.rowsVersion, s.rowsQuery = items, s.version, a.search
 	s.rowsRevision = a.contentRevision
+	s.rowsProject, s.rowsScoped = project, s.currentProject
+	s.selected = min(s.selected, max(0, len(items)-1))
 	return items
 }
