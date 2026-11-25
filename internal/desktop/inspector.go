@@ -155,6 +155,7 @@ func (a *App) changesView(c *ui.Context) {
 		a.problemPanel(c, "branch", title, detail, nil)
 		return
 	}
+	a.commitComposer(c)
 	if len(a.git.Changes) == 0 {
 		a.emptyPanel(c, "check", T("Nothing changed"))
 		return
@@ -303,7 +304,7 @@ func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index in
 func (a *App) indexButtons(c *ui.Context, ch gitrepo.Change, size float32, shown bool) {
 	reveal := func(e ui.Element) ui.Element {
 		on := shown || e.Focused() || e.Hovered()
-		return e.Opacity(e.AnimateTo("shown", map[bool]float32{true: 1, false: 0}[on], ui.Animation{Duration: 100 * time.Millisecond, NonMotion: true}))
+		return e.Disabled(a.gitWriting()).Opacity(e.AnimateTo("shown", map[bool]float32{true: 1, false: 0}[on], ui.Animation{Duration: 100 * time.Millisecond, NonMotion: true}))
 	}
 	if ch.Index != " " && ch.Index != "?" {
 		reveal(iconButton(c, "unstage", "arrow", Tf("Unstage %s", ch.Path)).Size(size, size)).OnClick(func() { a.changeIndex(ch, false) })

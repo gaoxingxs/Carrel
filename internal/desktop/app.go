@@ -239,11 +239,15 @@ type App struct {
 	graphStale bool // the history was not read with the last status
 	// graphUI is the history panel's own state: the branch shown, its
 	// search, a sync running, a hash copied.
-	graphUI        graphUI
-	loading        bool
-	request        uint64
-	gitRequest     uint64
-	previewRequest uint64
+	graphUI         graphUI
+	gitMutation     string // an index write, commit or push in progress
+	commitDrafts    map[string]*commitDraft
+	commitGenerator func(context.Context, string, []string, string) (string, error)
+	pushForm        *pushForm
+	loading         bool
+	request         uint64
+	gitRequest      uint64
+	previewRequest  uint64
 	// docs are the files open to edit, by path; shown what showed them
 	// when they were last released.
 	docs  map[string]*document
@@ -936,7 +940,11 @@ func (a *App) openFile(root, path string) {
 	}()
 }
 func (a *App) changeIndex(ch gitrepo.Change, stage bool) {
+	if a.gitWriting() {
+		return
+	}
 	root := a.root
+	a.gitMutation = "index"
 	go func() {
 		var err error
 		if stage {
@@ -945,6 +953,7 @@ func (a *App) changeIndex(ch gitrepo.Change, stage bool) {
 			err = gitrepo.Unstage(a.ctx, root, ch.Path)
 		}
 		a.post(func() {
+			a.gitMutation = ""
 			if err != nil {
 				a.notify(err.Error())
 			}

@@ -51,6 +51,7 @@ func field(c *ui.Context, label string, fn func()) {
 	ui.Column(c).Gap(6).Children(func() { ui.Text(c, label).FontSize(textBody).TextColor(muted); fn() })
 }
 func (a *App) dialogs(c *ui.Context) {
+	a.pushDialog(c)
 	a.usageDialogs(c)
 	a.taskDialogs(c)
 	modal(c, "project-dialog", &a.projectForm.Open, 590, func() {

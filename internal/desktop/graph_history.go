@@ -91,20 +91,21 @@ func isHead(refs []gitrepo.Ref) bool {
 func (a *App) graphActions(c *ui.Context) {
 	iconButton(c, "graph-current", "locate", T("Go to current commit")).Size(heightSmall, heightSmall).Disabled(len(a.graph) == 0).OnClick(func() { a.goToCurrentCommit(c.Now()) })
 	a.syncButton(c, "fetch", "cloud-download", T("Fetch"), 0, a.root != "", func() { a.syncGit("fetch") })
-	_, behind, upstream := branchSync(a.git.Branch)
+	ahead, behind, upstream := branchSync(a.git.Branch)
 	label := T("Pull")
 	if !upstream {
 		label = T("No upstream to pull from")
 	}
 	a.syncButton(c, "pull", "pull", label, behind, upstream, func() { a.syncGit("pull") })
+	a.syncButton(c, "push", "push", T("Push"), ahead, a.root != "" && a.gitError == "", a.openPush)
 }
 
 // syncButton is a quick action that talks to a remote: a spinner while it
 // runs, and a count beside it when there is one.
 func (a *App) syncButton(c *ui.Context, id, glyph, label string, count int, usable bool, run func()) {
-	running := a.graphUI.sync == id
+	running := a.graphUI.sync == id || a.gitMutation == id
 	e := ui.ButtonBase(c.Key("sync-"+id)).Label(label).Tooltip(label).Height(heightSmall).MinWidth(heightSmall).Padding(0, 6).Gap(3).Center().Radius(radiusControl).
-		TextColor(muted).Background(fillHover.Alpha(0)).Disabled(!usable || a.graphUI.sync != "")
+		TextColor(muted).Background(fillHover.Alpha(0)).Disabled(!usable || a.gitWriting())
 	if e.Hovered() && usable {
 		e.Background(fillHover).TextColor(fg)
 	}
@@ -125,7 +126,7 @@ func (a *App) syncButton(c *ui.Context, id, glyph, label string, count int, usab
 func (a *App) syncGit(kind string) {
 	g := &a.graphUI
 	root := a.root
-	if g.sync != "" || root == "" {
+	if a.gitWriting() || root == "" {
 		return
 	}
 	g.sync = kind
