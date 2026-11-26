@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -75,6 +76,11 @@ func runOutput(ctx context.Context, timeout time.Duration, root string, env []st
 		defer cancel()
 	}
 	base := []string{"--no-optional-locks", "-c", "core.quotepath=false", "-c", "color.ui=false", "-C", root}
+	if runtime.GOOS == "windows" {
+		// Worktree paths and ref names can exceed MAX_PATH. Do not depend
+		// on the user's global Git configuration to read those repositories.
+		base = append(base, "-c", "core.longpaths=true")
+	}
 	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
 	cmd.Stdin = input
 	cmd.WaitDelay = 2 * time.Second

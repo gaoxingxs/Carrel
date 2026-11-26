@@ -106,6 +106,13 @@ func TestLocalTerminalDetectsAgent(t *testing.T) {
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("local terminal: %q", term.Text())
+			procs, err := agentproc.Snapshot()
+			t.Logf("process snapshot: %v; self=%d", err, os.Getpid())
+			for _, p := range procs {
+				if p.Parent == os.Getpid() || strings.Contains(p.Name, "codex") || strings.Contains(p.Name, "bash") || strings.Contains(p.Name, "zsh") {
+					t.Logf("process: %+v", p)
+				}
+			}
 		}
 	})
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") || strings.Contains(term.Text(), "$") })

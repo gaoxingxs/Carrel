@@ -113,15 +113,19 @@ func TestChosenShellRunsInNewTerminals(t *testing.T) {
 	a.createTerminal()
 	term := a.live[a.state.ActiveSession].Term
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), ">") || strings.Contains(term.Text(), "$") })
-	tt.Type("echo SHELL_IS_%COMSPEC%$0")
+	command, want := "echo SHELL_IS_%COMSPEC%", "shell_is_"+strings.ToLower(os.Getenv("COMSPEC"))
+	if cmd.Name == "bash" {
+		command, want = `printf 'SHELL_IS_%s\n' "${0##*/}"`, "shell_is_bash"
+	}
+	tt.Type(command)
 	tt.Key(0, ui.KeyEnter)
-	// cmd expands %COMSPEC% and leaves $0; bash the other way round.
+	// Check the shell's output, allowing bash's $0 to be an absolute path.
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Frame()
 		time.Sleep(20 * time.Millisecond)
 		text := strings.ToLower(term.Text())
-		if strings.Contains(text, `shell_is_c:\windows\system32\cmd.exe$0`) || strings.Contains(text, "shell_is_%comspec%bash") {
+		if strings.Contains(text, want) {
 			return
 		}
 	}

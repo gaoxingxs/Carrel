@@ -43,7 +43,7 @@ func TestChatFullSearchInlineHighlightAndTools(t *testing.T) {
 	f.Close()
 	tt := ui.NewTester(a.view, 1440, 900)
 	v := waitChat(t, a, id, tt, 2)
-	tt.Key(ui.Ctrl, ui.KeyF)
+	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Frame()
 	field, ok := tt.AccessByRole(ui.RoleTextField, T("Search messages"))
 	if !ok || field.Bounds.Y > 240 {
@@ -136,7 +136,7 @@ func TestGlobalContentSearchScopeAndJump(t *testing.T) {
 	}
 	a.search = ""
 	tt.Frame()
-	tt.Key(ui.Ctrl, ui.KeyK)
+	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Type("跨项目唯一内容")
 	tt.Frame()
 	waitUI(t, tt, func() bool { return !a.palette.search.busy && len(a.palette.search.result.Hits) == 1 })

@@ -112,14 +112,14 @@ func TestTaskProjectSearchDuplicateNames(t *testing.T) {
 		a.taskProjectPicker(c, "project", "Project", &a.tasks.Project, false).Width(350)
 	}, 600, 400)
 	click(t, tt, "Project")
-	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("two")
 	tt.Key(0, ui.KeyEnter)
 	if a.tasks.Project != "second" {
 		t.Fatalf("duplicate project chosen by label instead of ID: %q", a.tasks.Project)
 	}
 	click(t, tt, "Project")
-	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("No project")
 	tt.Key(0, ui.KeyEnter)
 	if a.tasks.Project != "" {

@@ -100,12 +100,12 @@ func TestChatHistoryEditingAndCompletion(t *testing.T) {
 	if v.draft != "first line\nsecond line" {
 		t.Fatal("Up replaced a multiline draft before its first line")
 	}
-	tt.Key(ui.Ctrl, ui.KeyHome)
+	tt.Key(ui.Cmd, ui.KeyHome)
 	tt.Key(ui.Shift, ui.KeyDown)
 	if v.draft != "first line\nsecond line" {
 		t.Fatal("selection changed draft")
 	}
-	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("/mo")
 	waitUI(t, tt, func() bool { return len(v.complete.items) > 0 })
 	tt.Key(0, ui.KeyUp)
@@ -116,7 +116,7 @@ func TestChatHistoryEditingAndCompletion(t *testing.T) {
 	if typedInput(conn) != "" || v.complete.sigil != 0 {
 		t.Fatal("completion dismissal reached CLI")
 	}
-	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("draft")
 	tt.Key(0, ui.KeyUp)
 	waitUI(t, tt, func() bool { return v.draft == "old message" })

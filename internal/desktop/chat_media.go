@@ -256,6 +256,12 @@ func chatPictures(text string, bases []string) []chatPic {
 			continue
 		}
 		path := resolveLink(name, bases, nil)
+		if path != "" {
+			path = filepath.Clean(path)
+			if canonical, err := filepath.EvalSymlinks(path); err == nil {
+				path = canonical
+			}
+		}
 		if path == "" || seen[strings.ToLower(path)] {
 			continue
 		}

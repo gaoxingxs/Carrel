@@ -98,7 +98,7 @@ func TestGraphPushReviewsCurrentBranchAndPublishes(t *testing.T) {
 		t.Fatal("remote branch field missing")
 	}
 	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
-	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("feature/publish")
 	if f.Plan.Target != "feature/publish" {
 		t.Fatalf("remote branch edit failed: %q", f.Plan.Target)

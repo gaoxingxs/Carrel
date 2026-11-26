@@ -5,6 +5,7 @@ package agentproc
 import (
 	"context"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -13,7 +14,13 @@ import (
 func Snapshot() ([]Process, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	b, err := exec.CommandContext(ctx, "ps", "-ax", "-o", "pid=,ppid=,comm=,args=").Output()
+	name := "comm"
+	if runtime.GOOS == "darwin" {
+		// comm is a path on macOS and is truncated to the column width;
+		// ucomm is the executable name, independent of path length/spaces.
+		name = "ucomm"
+	}
+	b, err := exec.CommandContext(ctx, "ps", "-axww", "-o", "pid=,ppid=,"+name+"=,args=").Output()
 	if err != nil {
 		return nil, err
 	}

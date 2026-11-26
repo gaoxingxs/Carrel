@@ -18,25 +18,12 @@ import (
 // it ignores, as MyGo kills it only a moment later, in this process.
 var job windows.Handle
 
-var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
-
-// Contain puts this process in a job that ends its programs with it. It
-// does nothing where a program could then not leave the job, inside a job
-// of another's that forbids it: the core server must outlive the window.
+// Contain puts this process in a job that ends its programs with it.
+// Windows 8+ supports nesting inside a launcher's job. Detached children
+// leave our immediate job and remain in any outer job that forbids breakaway.
 func Contain() {
 	if job != 0 {
 		return
-	}
-	var inJob int32
-	if ok, _, _ := isProcessInJob.Call(uintptr(windows.CurrentProcess()), 0, uintptr(unsafe.Pointer(&inJob))); ok == 0 {
-		return
-	}
-	if inJob != 0 {
-		var outer windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-		if windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&outer)), uint32(unsafe.Sizeof(outer)), nil) != nil ||
-			outer.BasicLimitInformation.LimitFlags&(windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK|windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK) == 0 {
-			return
-		}
 	}
 	h, err := windows.CreateJobObject(nil, nil)
 	if err != nil {

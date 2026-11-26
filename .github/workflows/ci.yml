@@ -39,3 +39,9 @@ jobs:
         with:
           name: Carrel-windows-amd64
           path: dist/windows-amd64
+      - name: Upload test diagnostics
+        uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: diagnostics-${{ matrix.os }}
+          path: artifacts

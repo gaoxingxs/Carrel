@@ -29,7 +29,6 @@ func TestChatHerdrCoreKeyboard(t *testing.T) {
 }
 
 func testChatPTYKeyboard(t *testing.T, useCore bool) {
-	t.Helper()
 	if runtime.GOOS != "windows" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires Windows ConPTY")
 	}
@@ -68,6 +67,15 @@ func testChatPTYKeyboard(t *testing.T, useCore bool) {
 	}
 	id := a.state.ActiveSession
 	term := a.live[id].Term
+	t.Cleanup(func() {
+		if t.Failed() {
+			l := a.live[id]
+			t.Logf("picker terminal: %q; detected=%+v", term.Text(), l.Detected)
+			if v := a.chats[id]; v != nil {
+				t.Logf("picker chat: draft=%q sending=%v commandWaiting=%v question=%+v", v.draft, v.sending, v.commandWaiting, v.question)
+			}
+		}
+	})
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") })
 	tt.Type("& '" + fixture + "' --picker --store '" + store + "'")
 	tt.Key(0, ui.KeyEnter)

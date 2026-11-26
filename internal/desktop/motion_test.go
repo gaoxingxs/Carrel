@@ -77,6 +77,7 @@ func TestRenameMouseSelectionPaint(t *testing.T) {
 					}
 				}
 				if pixels < 100 {
+					saveShot(t, tt, "selection-"+theme+map[bool]string{true: "-file", false: "-session"}[file]+".png")
 					t.Fatalf("mouse selection has no visible highlight: %d", pixels)
 				}
 			})
