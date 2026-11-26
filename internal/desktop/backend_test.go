@@ -115,7 +115,9 @@ func TestLocalTerminalDetectsAgent(t *testing.T) {
 			}
 		}
 	})
-	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") || strings.Contains(term.Text(), "$") })
+	// The first PowerShell/.NET startup on a fresh Windows runner can
+	// exceed the normal UI deadline while other packages build and test.
+	waitUIFor(t, tt, 30*time.Second, func() bool { return strings.Contains(term.Text(), "PS ") || strings.Contains(term.Text(), "$") })
 	runFixture(tt, fixture, t.TempDir())
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "CARREL_FIXTURE_READY") })
 	waitUI(t, tt, detected(a, id, "Codex"))

@@ -18,6 +18,11 @@ func TestProjectBranchLabelsLoadOffscreenAndFit(t *testing.T) {
 	if _, err := gitrepo.Run(context.Background(), root, "init", "-b", name); err != nil {
 		t.Fatal(err)
 	}
+	// The app must support long refs even when the repository has not
+	// opted into Git for Windows' long-path handling.
+	if _, err := gitrepo.Run(context.Background(), root, "config", "core.longpaths", "false"); err != nil {
+		t.Fatal(err)
+	}
 	a.state.Projects = []workspace.Project{{ID: "git", Name: "Repository with a long name", Root: root}, {ID: "plain", Name: "Folder", Root: t.TempDir()}}
 	a.refreshProjectBranches()
 	tt := ui.NewTester(func(c *ui.Context) { a.drain(); c.SetTheme(a.theme); a.sidebar(c) }, 252, 400)

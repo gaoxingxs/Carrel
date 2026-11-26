@@ -63,15 +63,31 @@ func TestRenameMouseSelectionPaint(t *testing.T) {
 				if !ok {
 					t.Fatal("input missing")
 				}
+				// Collapse autofocus selection, then let focus/hover paint settle.
+				tt.ClickAt(r.X+9, r.Y+r.H/2)
+				tt.Advance(time.Second)
+				before := tt.Image()
 				tt.Press(r.X+9, r.Y+r.H/2)
 				tt.Move(r.X+r.W-10, r.Y+r.H/2)
 				tt.Release(r.X+r.W-10, r.Y+r.H/2)
+				tt.Key(ui.Cmd, ui.KeyC)
+				want := a.renameText
+				if file {
+					want = a.fileForm.Name
+				}
+				if got := tt.Clipboard(); got != want {
+					t.Fatalf("mouse selection copied %q, want %q", got, want)
+				}
 				img := tt.Image()
 				pixels := 0
 				for y := int(r.Y) + 4; y < int(r.Y+r.H)-4; y++ {
 					for x := int(r.X) + 4; x < int(r.X+r.W)-4; x++ {
 						p := img.RGBAAt(x, y)
-						if int(p.B)-int(p.R) > 30 && int(p.G)-int(p.R) > 20 {
+						q := before.RGBAAt(x, y)
+						// A visible fill must change more than a caret's pixels.
+						// Its hue depends on the palette and native theme.
+						dr, dg, db := int(p.R)-int(q.R), int(p.G)-int(q.G), int(p.B)-int(q.B)
+						if max(dr, -dr, dg, -dg, db, -db) > 12 {
 							pixels++
 						}
 					}

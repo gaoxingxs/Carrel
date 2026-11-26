@@ -53,7 +53,9 @@ func TestTerminalNativePaint(t *testing.T) {
 	for y := 0; y < 90; y++ {
 		for x := 0; x < 600; x++ {
 			r, g, b, _ := img.At(x, y).RGBA()
-			if g > r*2 && g > b*2 {
+			// DarkTheme's green is #0dbc79: it contains blue too. Font
+			// antialiasing varies, so require a clearly green-dominant glyph.
+			if g > r+30*257 && g > b+30*257 {
 				colored++
 			}
 		}

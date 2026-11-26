@@ -20,7 +20,12 @@ import (
 
 func waitUI(t *testing.T, tt *ui.Tester, done func() bool) {
 	t.Helper()
-	until := time.Now().Add(8 * time.Second)
+	waitUIFor(t, tt, 8*time.Second, done)
+}
+
+func waitUIFor(t *testing.T, tt *ui.Tester, timeout time.Duration, done func() bool) {
+	t.Helper()
+	until := time.Now().Add(timeout)
 	for !done() && time.Now().Before(until) {
 		time.Sleep(10 * time.Millisecond)
 		tt.Frame()
