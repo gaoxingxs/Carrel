@@ -38,6 +38,8 @@ func runPicker(store string) {
 			fmt.Fprintf(&screen, "CARREL_PICKER_READY\r\n› %s\r\n? for shortcuts", draft)
 		} else if stage == 3 {
 			screen.WriteString("CARREL_TASK_WORKING\r\nWorking · esc to interrupt\r\n› ")
+		} else if stage == 4 {
+			screen.WriteString("\x1b[31m■ Selected model is at capacity. Please try a different model.\x1b[0m\r\n\r\n› \r\n? for shortcuts")
 		} else {
 			title, options := "Select Model and Effort", []string{"fixture/a", "fixture/b", "fixture/c"}
 			if stage == 2 {
@@ -58,7 +60,10 @@ func runPicker(store string) {
 		if err != nil {
 			return
 		}
-		if stage == 0 {
+		if stage == 0 || stage == 4 {
+			if stage == 4 {
+				stage, draft = 0, ""
+			}
 			switch {
 			case key == "\r":
 				if strings.TrimSpace(draft) == "/model" && time.Since(pasted) >= 200*time.Millisecond {
@@ -66,6 +71,9 @@ func runPicker(store string) {
 				}
 				if strings.TrimSpace(draft) == "/work" && time.Since(pasted) >= 200*time.Millisecond {
 					stage = 3
+				}
+				if strings.TrimSpace(draft) == "/fail" && time.Since(pasted) >= 200*time.Millisecond {
+					stage = 4
 				}
 			case strings.HasPrefix(key, "\x1b[200~"):
 				draft += strings.TrimSuffix(strings.TrimPrefix(key, "\x1b[200~"), "\x1b[201~")

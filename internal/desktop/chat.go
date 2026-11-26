@@ -54,6 +54,7 @@ type chatView struct {
 	list                         ui.ListState
 	md                           markdown.Options
 	draft, err, inputErr         string
+	cliError                     chatErrorState
 	history                      chatHistory
 	composerFocused, escaping    bool
 	status                       agents.ChatStatus
@@ -377,6 +378,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 					v.err = msg
 					if reset {
 						v.reset(g)
+						v.loading = true
 					}
 					v.append(refs)
 					if reset || len(refs) > 0 {
@@ -395,7 +397,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 							}
 						}
 					}
-					v.loading = false
+					v.loading = more
 				}) {
 					return false
 				}
@@ -480,6 +482,9 @@ func (v *chatView) append(refs []agents.ChatRef) {
 		v.questionUntil = time.Now().Add(3 * time.Second)
 	}
 	for _, r := range refs {
+		if !v.loading && (r.Kind == "agent" || r.Kind == "user") {
+			v.cliError.dismiss()
+		}
 		if r.Kind == "result" && r.CallID != "" && v.calls[r.CallID] {
 			v.results[r.CallID] = r
 			continue

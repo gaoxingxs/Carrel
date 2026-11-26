@@ -53,7 +53,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		}
 		v.md.Theme.CodeFont = a.monoFont()
 		// The top leaves room for the floating switch, the right for the rail.
-		v.working = l.Running && !l.History && l.Status.State == "working" && len(v.rows) > 0
+		v.working = l.Running && !l.History && l.Status.State == "working" && len(v.rows) > 0 && v.refs[len(v.refs)-1].Kind != "error" && a.chatLiveError(id, v) == ""
 		v.workingSince = l.Status.Since
 		v.settleOutbox()
 		a.pumpChat(id, v)
@@ -81,6 +81,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		}
 	})
 	if l.Running && !l.History {
+		a.chatErrorNotice(c, id, v)
 		a.chatQuestion(c, id, v)
 		a.chatComposer(c, id, v, focus)
 	}
@@ -127,6 +128,18 @@ func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
 				return
 			}
 			if a.chatSearchText(c, v, r, text, ready) {
+				a.chatMessageActions(c, r, text, ready, hot, false)
+				return
+			}
+			if r.Kind == "error" {
+				shown, long := chatExcerpt(text)
+				ui.Row(c.Key("error")).FillWidth().MinWidth(0).Gap(8).Padding(10, 12).Radius(radiusControl).Background(red.Alpha(.06)).Border(1, red.Alpha(.25)).Children(func() {
+					icon(c, "alert").Size(16, 16).TextColor(red).Shrink(0)
+					ui.Text(c, shown).FontSize(textBody).TextColor(red).Selectable().Grow(1).MinWidth(0)
+				})
+				if long {
+					button(c, "full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatDetail(v, text) })
+				}
 				a.chatMessageActions(c, r, text, ready, hot, false)
 				return
 			}

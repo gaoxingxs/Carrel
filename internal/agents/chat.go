@@ -82,14 +82,21 @@ func chatLineMode(agent string, line []byte, status *ChatStatus, child bool) []C
 		CallIDCamel                                         string `json:"callId"`
 		Timestamp                                           json.RawMessage
 		IsSidechain, IsMeta                                 bool
+		IsAPIErrorMessage                                   bool
 		Message, Payload, Content, Arguments, Input, Output json.RawMessage
 		ModelID, Provider, ThinkingLevel, Effort            json.RawMessage
 		ProviderData                                        struct {
 			SkipRun         bool
+			Error           json.RawMessage
 			Model, RawUsage json.RawMessage
 		}
 	}
-	if json.Unmarshal(line, &r) != nil || r.IsSidechain && !child || r.IsMeta || r.ProviderData.SkipRun {
+	if json.Unmarshal(line, &r) != nil || r.IsSidechain && !child || r.IsMeta {
+		return nil
+	}
+	// CodeBuddy also marks failed API replies skipRun: visible diagnostics
+	// that must not be sent back to the model.
+	if r.ProviderData.SkipRun && !(agent == "CodeBuddy Code" && r.Type == "message" && r.Role == "assistant" && chatErrorText(r.ProviderData.Error) != "") {
 		return nil
 	}
 	if r.CallID == "" {
@@ -130,6 +137,7 @@ func chatLineMode(agent string, line []byte, status *ChatStatus, child bool) []C
 			Content                    json.RawMessage
 			Model, Provider, Usage     json.RawMessage
 			IsError                    bool
+			StopReason, ErrorMessage   string
 		}
 		if json.Unmarshal(r.Message, &m) != nil {
 			return nil
@@ -150,8 +158,29 @@ func chatLineMode(agent string, line []byte, status *ChatStatus, child bool) []C
 			base.Text, base.Error = chatContent(m.Content), m.IsError
 			return []ChatMessage{base}
 		}
-		return chatMessages(base, role, m.Content)
+		if agent == "Claude Code" && role == "assistant" && (r.IsAPIErrorMessage || rawString(m.Model) == "<synthetic>") {
+			text := chatContent(m.Content)
+			if r.IsAPIErrorMessage || strings.HasPrefix(strings.ToLower(text), "api error") {
+				return chatError(base, text)
+			}
+		}
+		messages := chatMessages(base, role, m.Content)
+		if agent == "Pi" && role == "assistant" && m.StopReason == "error" && strings.TrimSpace(m.ErrorMessage) != "" {
+			diagnostic := base
+			if diagnostic.ID != "" {
+				diagnostic.ID += ":error"
+			}
+			messages = append(messages, chatError(diagnostic, m.ErrorMessage)...)
+		}
+		return messages
 	case "Codex":
+		if r.Type == "event_msg" {
+			var event struct{ Type, Message string }
+			if json.Unmarshal(r.Payload, &event) == nil && event.Type == "error" {
+				return chatError(base, event.Message)
+			}
+			return nil
+		}
 		if r.Type != "response_item" {
 			return nil
 		}
@@ -181,6 +210,18 @@ func chatLineMode(agent string, line []byte, status *ChatStatus, child bool) []C
 	case "CodeBuddy Code":
 		switch r.Type {
 		case "message":
+			if r.Role == "assistant" && chatErrorText(r.ProviderData.Error) != "" {
+				text := chatContent(r.Content)
+				if text == "" || text == "[]" || text == "null" {
+					text = chatErrorText(r.ProviderData.Error)
+				}
+				if !chatAborted(text) {
+					return chatError(base, text)
+				}
+			}
+			if r.ProviderData.SkipRun {
+				return nil
+			}
 			return chatMessages(base, r.Role, r.Content)
 		case "function_call":
 			base.Kind, base.Tool, base.Text = "tool", r.Name, chatJSON(r.Arguments)

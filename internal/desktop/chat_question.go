@@ -65,6 +65,7 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 	}
 	if !a.chatProcessAvailable(id, v) {
 		v.question, v.questionSent = nil, ""
+		v.cliError = chatErrorState{}
 		return
 	}
 	l := a.live[id]
@@ -80,6 +81,7 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 	term, gen, detected, input := l.Term, l.gen, l.Detected, l.lastInput
 	go func() {
 		text := term.Text()
+		cliError := parseChatTerminalError(detected.Name, text)
 		q := parseChatQuestion(text)
 		unshown := q == nil && cliScreen(text) || q != nil && q.Blind
 		if unshown {
@@ -91,6 +93,7 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 				return
 			}
 			if l.lastInput == input {
+				v.cliError.observe(cliError, input, detected, gen)
 				v.question = q
 				if q == nil || q.FP != v.questionSent || v.questionNavigationState != "" && q.State != v.questionNavigationState {
 					v.questionSent = ""

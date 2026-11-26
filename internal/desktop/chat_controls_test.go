@@ -79,12 +79,22 @@ func testChatPTYKeyboard(t *testing.T, useCore bool) {
 	}
 	a.state.Session(a.live[id].SessionID).SourcePath = paths[0]
 	v := a.chatFor(id)
+	// A provider failure can exist only on the terminal screen. Switching
+	// to Chat must still show it through both ConPTY and herdr-core.
+	tt.Type("/fail")
+	time.Sleep(250 * time.Millisecond)
+	tt.Key(0, ui.KeyEnter)
+	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), capacityError) })
 	v.terminal = false
 	tt.Frame()
+	waitUI(t, tt, func() bool { return tt.HasText(capacityError) })
 	// A working turn handles bare Escape without terminating the CLI.
 	typeField(t, tt, T("Message"), "/work")
 	tt.Key(0, ui.KeyEnter)
 	waitUI(t, tt, func() bool { return !v.sending && strings.Contains(term.Text(), "CARREL_TASK_WORKING") })
+	if tt.HasText(capacityError) {
+		t.Fatal("previous failure survived the new turn")
+	}
 	tt.Key(0, ui.KeyEscape)
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "CARREL_PICKER_READY") })
 	interrupted, err := os.ReadFile(filepath.Join(store, "interrupted.txt"))
