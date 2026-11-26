@@ -115,3 +115,65 @@ func TestAgentActivityDoesNotClaimOldToolsAreRunning(t *testing.T) {
 		t.Fatal("restarted terminal reused prior process activity")
 	}
 }
+
+func TestAgentActivityReopenRefillsUnchangedCards(t *testing.T) {
+	a := testApp(t)
+	a.state.Projects = []workspace.Project{{ID: "p", Root: t.TempDir()}}
+	t.Cleanup(func() { clear(a.live) })
+	paths := map[string]string{}
+	appendReply := func(id, text string) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{"type": "event_msg", "payload": map[string]string{"type": "task_complete", "last_agent_message": text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.OpenFile(paths[id], os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A new turn replaces the previous final answer.
+		_, err = f.Write(append([]byte("{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n"), append(line, '\n')...))
+		_ = f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"x", "y"} {
+		paths[id] = filepath.Join(t.TempDir(), id+".jsonl")
+		appendReply(id, id)
+		a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: id, ProjectID: "p", Agent: "Codex", SourcePath: paths[id]})
+		a.live[id] = &liveSession{Running: true, SessionID: id, Detected: agentproc.Agent{Name: "Codex", PID: 123}}
+	}
+	pump := func(done func() bool) {
+		t.Helper()
+		for until := time.Now().Add(3 * time.Second); !done(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(until) {
+				t.Fatal("activity summaries did not arrive")
+			}
+			a.drain()
+		}
+	}
+	replied := func(x, y string) bool {
+		views := a.boardActivity.views
+		return views["x"] != nil && views["y"] != nil && views["x"].value.Text == x && views["y"].value.Text == y
+	}
+	a.overview = true
+	a.syncAgentActivities()
+	pump(func() bool { return replied("x", "y") })
+	appendReply("y", "updated")
+	// Hold the worker at its next UI post. The empty source list from
+	// closing the board is then replaced by reopening before it is read.
+	for until := time.Now().Add(3 * time.Second); len(a.updates) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("worker did not report the new reply")
+		}
+	}
+	a.overview = false
+	a.syncAgentActivities()
+	if len(a.boardActivity.views) != 0 {
+		t.Fatal("hidden board retained activity")
+	}
+	a.overview = true
+	a.syncAgentActivities()
+	pump(func() bool { return replied("x", "updated") })
+}

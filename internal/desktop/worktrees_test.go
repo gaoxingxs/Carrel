@@ -198,6 +198,54 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	}
 }
 
+func TestWorktreeDetachedRemovalUI(t *testing.T) {
+	i18n.Set("")
+	t.Cleanup(func() { i18n.Set("zh") })
+	a, p, tt := worktreeFixture(t)
+	path := filepath.Join(filepath.Dir(p.Root), "fix-detached")
+	if _, err := gitrepo.Run(a.ctx, p.Root, "worktree", "add", "--detach", path, "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	a.openWorktrees()
+	waitUI(t, tt, func() bool { return !a.worktrees.Loading })
+	w := a.state.Worktree(p.ID, path)
+	if w == nil || w.Managed || w.Branch != "" {
+		t.Fatalf("detached discovery: %+v", w)
+	}
+	a.worktrees.Open = false
+	a.chooseWorktree(p.ID, path)
+	tt.Frame()
+	if err := tt.RightClick("Switch to worktree fix-detached"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Remove worktree"); err != nil {
+		t.Fatal(err)
+	}
+	waitUI(t, tt, func() bool { return a.confirmOpen })
+	if a.confirmText != T("Remove this worktree folder? Its conversation history stays.") || a.confirmWarning != "" {
+		t.Fatalf("detached confirmation: %q %q", a.confirmText, a.confirmWarning)
+	}
+	tt.Advance(time.Second)
+	click(t, tt, "Confirm")
+	waitUI(t, tt, func() bool { return !a.worktrees.Busy })
+	if a.worktrees.Error != "" {
+		t.Fatal(a.worktrees.Error)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("detached checkout not removed: %v", err)
+	}
+	if !a.state.Worktree(p.ID, path).Missing || a.currentProject().Root != p.Root {
+		t.Fatal("removed checkout still selected or not marked missing")
+	}
+	tt.Advance(time.Second)
+	if _, ok := tt.Find("Switch to worktree fix-detached"); ok {
+		t.Fatal("removed detached checkout still listed")
+	}
+	if _, err := gitrepo.Run(a.ctx, p.Root, "rev-parse", "--verify", "refs/heads/main"); err != nil {
+		t.Fatalf("removal touched main branch: %v", err)
+	}
+}
+
 func TestWorktreeExternalDiscoveryAndSessions(t *testing.T) {
 	a, p, tt := worktreeFixture(t)
 	path := filepath.Join(filepath.Dir(p.Root), "external")

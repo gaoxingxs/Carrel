@@ -120,6 +120,34 @@ func TestChatBranchBlockedSiblingIsBusy(t *testing.T) {
 	}
 }
 
+func TestChatBranchPendingInteractionIsBusy(t *testing.T) {
+	a := testApp(t)
+	root := t.TempDir()
+	a.state.Sessions = []workspace.Session{{ID: "question", Cwd: root, Agent: "Codex"}}
+	a.live["question"] = &liveSession{Running: true, SessionID: "question", Status: agentStatus{State: "idle"}}
+	t.Cleanup(func() { clear(a.live) })
+	v := &chatView{}
+	a.chats = map[string]*chatView{"question": v}
+	for _, command := range []bool{false, true} {
+		v.question, v.commandWaiting = parseChatQuestion(claudeModelPicker), command
+		if command {
+			v.question = nil
+		} else if v.question == nil {
+			t.Fatal("question fixture not recognized")
+		}
+		if !a.chatBranchBusy(root) {
+			t.Errorf("pending interaction allowed branch switch (command=%v)", command)
+		}
+		if a.chatBranchBusy(filepath.Join(root, "other-checkout")) {
+			t.Fatal("unrelated checkout blocked")
+		}
+	}
+	v.question, v.commandWaiting = nil, false
+	if a.chatBranchBusy(root) {
+		t.Fatal("finished interaction still blocked branch switch")
+	}
+}
+
 func TestChatCommandWithoutPickerReturnsToChat(t *testing.T) {
 	a, id, _ := chatFixture(t, 1)
 	tt := ui.NewTester(a.view, 1200, 900)

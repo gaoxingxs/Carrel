@@ -203,9 +203,6 @@ func RemoveWorktree(ctx context.Context, root, path, expectedCommon string, dele
 	if trees[index].Locked || trees[index].Prunable {
 		return "", errors.New(i18n.T("The worktree is locked or missing"))
 	}
-	if trees[index].Detached {
-		return "", errors.New(i18n.T("Attach HEAD to a branch before removing this worktree"))
-	}
 	actual, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", err
@@ -238,6 +235,18 @@ func RemoveWorktree(ctx context.Context, root, path, expectedCommon string, dele
 	confirmed := slices.Sorted(slices.Values(deleteIgnored))
 	if len(changed) > 0 || len(ignored) > 0 && !slices.Equal(ignored, confirmed) {
 		return "", &DirtyWorktreeError{Changed: changed, Ignored: ignored}
+	}
+	if trees[index].Detached {
+		// A detached checkout is disposable when a branch (local or remote)
+		// or tag already retains its history. Other worktree HEADs and reflogs
+		// are temporary too, so they must not count as preserved history.
+		unretained, err := Run(ctx, path, "rev-list", "--max-count=1", "HEAD", "--not", "--branches", "--tags", "--remotes", "--")
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(unretained) != "" {
+			return "", errors.New(i18n.T("This detached worktree has commits not saved on any branch or tag. Create a branch or tag before removing it"))
+		}
 	}
 	if _, err = runTimed(ctx, time.Minute, root, nil, "worktree", "remove", "--", path); err != nil {
 		return "", err

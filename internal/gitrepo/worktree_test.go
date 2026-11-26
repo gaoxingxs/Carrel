@@ -79,15 +79,6 @@ func TestWorktreeLifecycleAndProtection(t *testing.T) {
 		t.Fatal("removed locked checkout")
 	}
 	run("worktree", "unlock", path)
-	if _, err := Run(ctx, path, "switch", "--detach"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := RemoveWorktree(ctx, root, path, common, nil); err == nil {
-		t.Fatal("removed detached HEAD")
-	}
-	if _, err := Run(ctx, path, "switch", "feat/中文"); err != nil {
-		t.Fatal(err)
-	}
 	for _, name := range []string{"a.txt", "untracked.txt"} {
 		full := filepath.Join(path, name)
 		if err := os.WriteFile(full, []byte("keep\n"), 0600); err != nil {
@@ -141,6 +132,101 @@ func TestWorktreeLifecycleAndProtection(t *testing.T) {
 	}
 	if run("status", "--porcelain") != "" {
 		t.Fatal("main checkout changed")
+	}
+}
+
+func TestWorktreeDetachedRemoval(t *testing.T) {
+	for _, ref := range []string{"main", "refs/heads/saved", "refs/tags/saved", "refs/remotes/origin/saved", "unreferenced"} {
+		t.Run(ref, func(t *testing.T) {
+			root, run := worktreeRepo(t)
+			ctx := context.Background()
+			path := filepath.Join(filepath.Dir(root), "分离 HEAD")
+			run("worktree", "add", "--detach", path, "HEAD")
+			_, common, err := GitDirs(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ref != "main" {
+				if _, err := Run(ctx, path, "commit", "--allow-empty", "-qm", "detached work"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			head, err := Run(ctx, path, "rev-parse", "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			head = strings.TrimSpace(head)
+			if strings.HasPrefix(ref, "refs/") {
+				run("update-ref", ref, head)
+			}
+			if ref == "unreferenced" {
+				// A second detached checkout and a deleted branch's reflog
+				// cannot substitute for a lasting reference to these commits.
+				run("worktree", "add", "--detach", filepath.Join(filepath.Dir(root), "other"), head)
+				run("branch", "temporary", head)
+				run("branch", "-D", "temporary")
+				if _, err := RemoveWorktree(ctx, root, path, common, nil); err == nil {
+					t.Fatal("removed detached commits with no branch or tag")
+				}
+				if _, err := os.Stat(filepath.Join(path, "a.txt")); err != nil {
+					t.Fatalf("refused removal changed files: %v", err)
+				}
+				// Saving the commit is sufficient; no checkout switch needed.
+				run("tag", "-a", "recovered", "-m", "keep detached work", head)
+			}
+			refs := run("show-ref")
+			branch, err := RemoveWorktree(ctx, root, path, common, nil)
+			if err != nil || branch != "" {
+				t.Fatalf("remove detached checkout: branch=%q err=%v", branch, err)
+			}
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("checkout remains: %v", err)
+			}
+			if run("show-ref") != refs || run("status", "--porcelain") != "" {
+				t.Fatal("removal changed refs or main checkout")
+			}
+		})
+	}
+}
+
+func TestWorktreeDetachedFilesProtected(t *testing.T) {
+	root, run := worktreeRepo(t)
+	ctx := context.Background()
+	path := filepath.Join(filepath.Dir(root), "detached")
+	run("worktree", "add", "--detach", path, "HEAD")
+	_, common, err := GitDirs(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, staged := range []bool{false, true} {
+		if err := os.WriteFile(filepath.Join(path, "a.txt"), []byte("keep edits\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if staged {
+			if _, err := Run(ctx, path, "add", "a.txt"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var dirty *DirtyWorktreeError
+		if _, err := RemoveWorktree(ctx, root, path, common, nil); !errors.As(err, &dirty) || !slices.Equal(dirty.Changed, []string{"a.txt"}) {
+			t.Fatalf("staged=%v: lost edits or wrong error: %v", staged, err)
+		}
+	}
+	if _, err := Run(ctx, path, "restore", "--staged", "--worktree", "a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(path, "cache"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "cache", "output"), []byte("keep output\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var dirty *DirtyWorktreeError
+	if _, err := RemoveWorktree(ctx, root, path, common, nil); !errors.As(err, &dirty) || !slices.Equal(dirty.Ignored, []string{"cache/"}) {
+		t.Fatalf("ignored files not protected: %v", err)
+	}
+	if _, err := RemoveWorktree(ctx, root, path, common, []string{"cache/"}); err != nil {
+		t.Fatalf("confirmed ignored files: %v", err)
 	}
 }
 

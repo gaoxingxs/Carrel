@@ -55,7 +55,7 @@ func (a *App) chatBranchBusy(root string) bool {
 		if l.Running && (l.Status.State == "working" || l.Status.State == "blocked" || l.Lost) {
 			return true
 		}
-		if v := a.chats[id]; v != nil && (v.sending || len(v.outbox) > 0) {
+		if v := a.chats[id]; v != nil && (v.sending || len(v.outbox) > 0 || v.question != nil || v.commandWaiting) {
 			return true
 		}
 	}

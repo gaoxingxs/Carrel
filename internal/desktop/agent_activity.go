@@ -81,10 +81,14 @@ func (a *App) readAgentActivities(targets <-chan []activitySource) {
 	}
 	readers := map[string]*reader{}
 	for {
+		resend := false
 		select {
 		case <-a.ctx.Done():
 			return
 		case sources := <-targets:
+			// The UI can close and reopen before this worker consumes the
+			// empty list. Its new views still need our unchanged summaries.
+			resend = true
 			next := make(map[string]*reader, len(sources))
 			for _, source := range sources {
 				r := readers[source.ID]
@@ -107,7 +111,7 @@ func (a *App) readAgentActivities(targets <-chan []activitySource) {
 				return
 			}
 			_ = r.log.Scan(a.ctx)
-			if r.log.Value != r.sent {
+			if r.log.Value != r.sent || resend {
 				r.sent = r.log.Value
 				changed = append(changed, activityView{r.source, r.sent})
 			}
