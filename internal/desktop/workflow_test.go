@@ -64,6 +64,9 @@ func TestAgentCommandsFollowTheRegistryAndSettings(t *testing.T) {
 		t.Fatalf("codex setting: %v", a.state.AgentCommands)
 	}
 	// Resuming goes through the registry and the setting.
+	a.findAgents()
+	tt := ui.NewTester(a.view, 1200, 800)
+	waitUI(t, tt, func() bool { return a.codexBriefAllowed })
 	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", ExternalID: "conv-1", Name: "x"}
 	cmd, err = a.resumeCommand(s, p)
 	if err != nil || !slices.Equal(cmd[1:], slices.Concat([]string{"--yolo", "--add-dir", extra}, brief, []string{"resume", "conv-1"})) {

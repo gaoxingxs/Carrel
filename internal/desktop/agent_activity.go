@@ -26,11 +26,15 @@ type activityBoard struct {
 }
 
 // The board has one worker, independent of Chat readers (which pause while
-// it is open). Without a board or phone consumer, it releases all readers.
+// it is open). Unfinished tasks keep their own readers while running; without
+// a board, phone or tracked task consumer, all readers are released.
 func (a *App) syncAgentActivities() {
 	var sources []activitySource
-	if a.overviewShown() || a.phoneRunning() {
+	if a.overviewShown() || a.phoneRunning() || len(a.tasks.tracked) > 0 {
 		for id, l := range a.live {
+			if !a.overviewShown() && !a.phoneRunning() && !a.taskTracksTerminal(id, l) {
+				continue
+			}
 			if !l.Running || l.History || l.Lost {
 				continue
 			}
@@ -121,6 +125,7 @@ func (a *App) readAgentActivities(targets <-chan []activitySource) {
 					v.value = update.value
 				}
 			}
+			a.syncTaskTracking()
 		})
 		select {
 		case <-a.ctx.Done():

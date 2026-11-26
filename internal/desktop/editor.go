@@ -273,7 +273,7 @@ func (a *App) saveDocument(d *document, force bool) { a.writeDocument(d, force, 
 // writeDocument saves d, over what changed on disk with force. Auto save
 // does not ask over a change on disk: the edits wait, marked.
 func (a *App) writeDocument(d *document, force, auto bool) {
-	if d == nil || d.saving || d.state.ReadOnly || a.worktrees.Busy || a.sessionEnding {
+	if d == nil || d.saving || d.state.ReadOnly || a.worktrees.Busy || a.taskMergeBusy() || a.sessionEnding {
 		return
 	}
 	d.saving = true

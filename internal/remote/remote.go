@@ -7,7 +7,6 @@
 package remote
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -77,6 +76,7 @@ type Server struct {
 	pausedTill time.Time
 	peers      map[*peer]struct{}
 	board      []byte
+	boardValue Board
 	info       Info
 	hosts      []string
 	host       Host
@@ -309,18 +309,22 @@ func (s *Server) SetBoard(b Board) {
 	if b.Launch == nil {
 		b.Launch = []string{}
 	}
+	s.mu.Lock()
+	if s.board != nil && slices.Equal(b.Agents, s.boardValue.Agents) && slices.Equal(b.Projects, s.boardValue.Projects) && slices.Equal(b.Launch, s.boardValue.Launch) {
+		s.mu.Unlock()
+		return
+	}
 	data, err := json.Marshal(struct {
 		T string `json:"t"`
 		Board
 	}{"board", b})
 	if err != nil {
-		return
-	}
-	s.mu.Lock()
-	if bytes.Equal(data, s.board) {
 		s.mu.Unlock()
 		return
 	}
+	// Retain values, not caller-owned backing arrays. Repeated native paints
+	// can compare the snapshot without another JSON allocation/encoding.
+	s.boardValue = Board{Agents: slices.Clone(b.Agents), Projects: slices.Clone(b.Projects), Launch: slices.Clone(b.Launch)}
 	s.board = data
 	peers := make([]*peer, 0, len(s.peers))
 	for p := range s.peers {

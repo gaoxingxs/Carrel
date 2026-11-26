@@ -84,13 +84,22 @@ func (a *App) startSmoke(dir string) {
 		if err == nil {
 			_ = os.WriteFile(filepath.Join(dir, "native-window.png"), png, 0600)
 		}
+		taskTrackingOK := false
 		if os.Getenv("CARREL_SMOKE_TASKS") == "1" {
 			ready := make(chan struct{})
+			var tracked string
 			a.post(func() {
 				for i, title := range []string{"Fix terminal reconnect", "Plan the next release", "Review documentation", "Explore a compact layout"} {
-					a.addTask(title, "Native UI verification", i, "")
+					id := a.addTask(title, "Native UI verification", i, p.ID)
+					if i == 0 {
+						tracked = id
+						task := a.state.Task(id)
+						task.TerminalID, task.Started = s.ID, time.Now()
+					}
 				}
 				a.showTasks()
+				a.setStatus(s.ID, a.live[s.ID], agentStatus{State: "working"})
+				a.setStatus(s.ID, a.live[s.ID], agentStatus{State: "blocked", Kind: "permission"})
 				close(ready)
 			})
 			select {
@@ -100,6 +109,17 @@ func (a *App) startSmoke(dir string) {
 			time.Sleep(time.Second)
 			if board, e := a.win.CapturePage(); e == nil {
 				_ = os.WriteFile(filepath.Join(dir, "native-tasks.png"), board, 0600)
+			}
+			checked := make(chan bool, 1)
+			a.post(func() {
+				task := a.state.Task(tracked)
+				waiting := task != nil && task.Status == "waiting"
+				a.setStatus(s.ID, a.live[s.ID], agentStatus{State: "done"})
+				checked <- waiting && task.Status == "review" && !task.Done && len(task.History) == 3
+			})
+			select {
+			case taskTrackingOK = <-checked:
+			case <-time.After(5 * time.Second):
 			}
 		}
 		chatOK, activityOK := false, false
@@ -159,6 +179,9 @@ func (a *App) startSmoke(dir string) {
 		report["goSysBytes"], report["goHeapIdleUnreleasedBytes"], report["goStackBytes"], report["numGC"] = mem.Sys, mem.HeapIdle-mem.HeapReleased, mem.StackSys, mem.NumGC
 		report["ptyReadyMilliseconds"] = readyMilliseconds
 		report["attentionBadge"] = attention
+		if os.Getenv("CARREL_SMOKE_TASKS") == "1" {
+			report["taskTracking"] = taskTrackingOK
+		}
 		if os.Getenv("CARREL_SMOKE_CHAT") == "1" {
 			report["chatAnchorsAndTerminal"] = chatOK
 			report["agentActivity"] = activityOK
@@ -271,6 +294,7 @@ func (a *App) smokeChat(dir, id string) bool {
 			return false
 		}
 		s.Agent, s.SourcePath = "Claude Code", path
+		a.tasks.Open = false
 		a.live[id].SessionID = id
 		a.chatFor(id).terminal = false
 		return true

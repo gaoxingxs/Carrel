@@ -80,10 +80,9 @@ func (c *coreConn) claimDesktopSize() {
 	_ = c.applySize()
 }
 
-// applySize runs under c.mu. The native terminal's Resize is synchronized
-// with its reader, like Feed; ResizeByConn keeps window paints from
-// changing this grid. The window's requests still update cols/rows, so
-// restoring it uses the latest window size, including changes while away.
+// applySize runs under c.mu and requests a size from the core. Once attached,
+// only the output reader applies sizes, after all output at the previous size.
+// ResizeByConn keeps native paints from changing the grid out of order.
 func (c *coreConn) applySize() error {
 	if c.closed {
 		return nil
@@ -92,7 +91,7 @@ func (c *coreConn) applySize() error {
 	if n := len(c.phoneSizes); n > 0 {
 		cols, rows = c.phoneSizes[n-1].cols, c.phoneSizes[n-1].rows
 	}
-	if c.screen != nil {
+	if c.stream == nil && c.screen != nil {
 		c.screen.Resize(cols, rows)
 	}
 	if c.stream != nil && c.applied != [2]int{cols, rows} {

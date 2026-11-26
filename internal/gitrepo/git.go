@@ -67,8 +67,13 @@ func runInput(ctx context.Context, timeout time.Duration, root string, env []str
 }
 
 func runOutput(ctx context.Context, timeout time.Duration, root string, env []string, input io.Reader, limit int, truncate bool, args ...string) (string, bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	// Interactive writes may wait for hooks, credentials or signing. Their
+	// caller owns cancellation; only bounded reads add a deadline.
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 	base := []string{"--no-optional-locks", "-c", "core.quotepath=false", "-c", "color.ui=false", "-C", root}
 	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
 	cmd.Stdin = input

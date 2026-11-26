@@ -427,17 +427,12 @@ func (a *App) followCommand(id string, l *liveSession, sameProcess func() bool) 
 			// Commands such as /help or /status may print only to the
 			// terminal, without a transcript message or an Escape footer.
 			// Show their real output instead of silently losing the result.
-			a.post(func() {
-				if v := a.chats[id]; v != nil && sameProcess() && v.active && !v.terminal && v.question == nil && !v.working {
-					v.terminal = true
-				}
-			})
-			return
+			break
 		}
 	}
 	opened, ran := onMain(a, func() bool {
 		v := a.chats[id]
-		if v == nil || !sameProcess() || v.terminal || !v.active {
+		if v == nil || !sameProcess() || v.terminal || !v.active || v.question != nil || v.working {
 			return false
 		}
 		v.terminal, v.pickerTerminal = true, true
@@ -488,7 +483,7 @@ func (a *App) followScreen(id string, term *terminal.Terminal, sameProcess func(
 		}
 	}
 	a.post(func() {
-		if v := a.chats[id]; v != nil && v.pickerTerminal && v.terminal {
+		if v := a.chats[id]; v != nil && v.pickerTerminal && v.terminal && sameProcess() {
 			v.terminal, v.pickerTerminal = false, false
 		}
 	})

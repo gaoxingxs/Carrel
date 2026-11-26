@@ -52,7 +52,7 @@ func (a *App) chatBranchBusy(root string) bool {
 		if s == nil || !workspace.Within(root, s.Cwd) {
 			continue
 		}
-		if l.Running && (l.Status.State == "working" || l.Lost) {
+		if l.Running && (l.Status.State == "working" || l.Status.State == "blocked" || l.Lost) {
 			return true
 		}
 		if v := a.chats[id]; v != nil && (v.sending || len(v.outbox) > 0) {

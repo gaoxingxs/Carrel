@@ -10,10 +10,11 @@ import (
 )
 
 func (a *App) view(c *ui.Context) {
-	a.drain()
+	a.drainUpdates()
 	a.syncChatViews()
 	a.syncSearch()
 	a.releaseDocuments()
+	a.syncTaskTracking()
 	a.markSeen()
 	a.syncAgentActivities()
 	a.syncPhone()

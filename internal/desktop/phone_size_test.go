@@ -155,7 +155,8 @@ func TestPhoneSizeCoreProcess(t *testing.T) {
 	}
 	defer term.Close()
 	c.screen = term
-	stream, err := client.Attach(ctx, record.Address, 120, 30, 0, nil)
+	_ = c.Resize(120, 30)
+	stream, err := client.AttachOrdered(ctx, record.Address, 120, 30, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,6 +191,15 @@ func TestPhoneSizeCoreProcess(t *testing.T) {
 					got, err := client.Get(ctx, record.Address)
 					if err != nil || got.Cols != cols || got.Rows != rows {
 						t.Fatalf("process size: %+v, %v", got, err)
+					}
+					for {
+						if x, y := term.Size(); x == cols && y == rows {
+							break
+						}
+						if ctx.Err() != nil {
+							t.Fatalf("desktop never consumed core resize to %dx%d", cols, rows)
+						}
+						time.Sleep(time.Millisecond)
 					}
 					return
 				}

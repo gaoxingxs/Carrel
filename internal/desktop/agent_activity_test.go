@@ -62,7 +62,7 @@ func TestAgentActivityUpdatesWithoutOpeningChat(t *testing.T) {
 		t.Fatal("activity hid the approval request")
 	}
 	l.Status = agentStatus{}
-	feed(map[string]any{"type": "message", "role": "assistant", "phase": "final", "content": []map[string]string{{"type": "output_text", "text": "已找到失败原因，正在等待下一步确认。"}}})
+	feed(map[string]any{"type": "message", "role": "assistant", "phase": "final_answer", "content": []map[string]string{{"type": "output_text", "text": "已找到失败原因，正在等待下一步确认。"}}})
 	waitUI(t, tt, func() bool { return strings.HasPrefix(a.agentCards()[0].Title, "已回复：") })
 	// No board or phone consumer: discard snapshots and stop the timer.
 	a.overview = false

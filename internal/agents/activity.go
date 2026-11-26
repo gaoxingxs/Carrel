@@ -110,8 +110,11 @@ func (r *ActivityReader) accept(line []byte, fallback int64) {
 		Type                string
 		Timestamp           json.RawMessage
 		IsSidechain, IsMeta bool
-		Payload             struct{ Type, Phase string }
-		Message             struct {
+		Payload             struct {
+			Type, Phase      string
+			LastAgentMessage string `json:"last_agent_message"`
+		}
+		Message struct {
 			StopReason string
 			ClaudeStop string `json:"stop_reason"`
 		}
@@ -132,13 +135,16 @@ func (r *ActivityReader) accept(line []byte, fallback int64) {
 			if r.Value.State != "finished" {
 				r.Value = Activity{State: "finished", At: at}
 			}
+			if r.Value.Text == "" {
+				r.Value.Text = activityText(meta.Payload.LastAgentMessage, 320)
+			}
 			r.pending = nil
 		case "turn_aborted":
 			r.Value, r.pending = Activity{State: "interrupted", At: at}, nil
 		}
 		return
 	}
-	final := r.Agent == "Codex" && meta.Payload.Phase == "final" || r.Agent == "Claude Code" && meta.Message.ClaudeStop == "end_turn" || r.Agent == "Pi" && meta.Message.StopReason == "stop"
+	final := r.Agent == "Codex" && (meta.Payload.Phase == "final" || meta.Payload.Phase == "final_answer") || r.Agent == "Claude Code" && meta.Message.ClaudeStop == "end_turn" || r.Agent == "Pi" && meta.Message.StopReason == "stop"
 	messages := ChatLine(r.Agent, line)
 	for _, m := range messages {
 		switch m.Kind {

@@ -243,7 +243,7 @@ func (a *App) renameEntry(n treeNode) {
 func (a *App) submitFileForm() {
 	f := a.fileForm
 	p := a.currentProject()
-	if p == nil || f.Busy || a.worktrees.Busy {
+	if p == nil || f.Busy || a.worktrees.Busy || a.taskMergeBusy() {
 		return
 	}
 	project := *p

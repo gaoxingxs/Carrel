@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"carrel/internal/i18n"
 )
@@ -40,7 +39,7 @@ func CommitStaged(ctx context.Context, root, message string) error {
 	if !slices.ContainsFunc(status.Changes, Change.Staged) {
 		return errors.New(i18n.T("Stage changes before committing"))
 	}
-	_, err = runInput(ctx, 2*time.Minute, root, syncEnv, strings.NewReader(message), "commit", "--file=-")
+	_, err = runInput(ctx, 0, root, syncEnv, strings.NewReader(message), "commit", "--file=-")
 	return err
 }
 
@@ -128,6 +127,6 @@ func Push(ctx context.Context, root string, p PushPlan) error {
 		args = append(args, "--set-upstream")
 	}
 	args = append(args, "--", p.Remote, "refs/heads/"+p.Branch+":refs/heads/"+p.Target)
-	_, err = runTimed(ctx, 2*time.Minute, root, syncEnv, args...)
+	_, err = runTimed(ctx, 0, root, syncEnv, args...)
 	return err
 }

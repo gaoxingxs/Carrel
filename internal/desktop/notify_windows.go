@@ -37,6 +37,10 @@ var (
 	procLoadImage        = user32.NewProc("LoadImageW")
 	procGetSystemMetrics = user32.NewProc("GetSystemMetrics")
 	procGetModuleHandleW = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
+	procDestroyWindow    = user32.NewProc("DestroyWindow")
+	procDestroyIcon      = user32.NewProc("DestroyIcon")
+	procPostQuitMessage  = user32.NewProc("PostQuitMessage")
+	procUnregisterClass  = user32.NewProc("UnregisterClassW")
 )
 
 // notifyIconData is NOTIFYICONDATAW.
@@ -109,9 +113,13 @@ type balloons struct {
 	jobs    chan func()
 	onClick func(id string)
 	// shown maps an icon's number to its notification's ID, and back.
-	shown map[uint32]string
-	ids   map[string]uint32
-	icon  uintptr
+	shown      map[uint32]string
+	ids        map[string]uint32
+	icon       uintptr
+	done       chan struct{}
+	expires    map[uint32]*time.Timer
+	generation map[uint32]uint64
+	serial     uint64
 }
 
 var appBalloons = &balloons{}
@@ -120,7 +128,9 @@ var appBalloons = &balloons{}
 func (b *balloons) start() error {
 	b.once.Do(func() {
 		b.jobs = make(chan func(), 16)
+		b.done = make(chan struct{})
 		b.shown, b.ids = map[uint32]string{}, map[string]uint32{}
+		b.expires, b.generation = map[uint32]*time.Timer{}, map[uint32]uint64{}
 		ready := make(chan error, 1)
 		go b.loop(ready)
 		b.err = <-ready
@@ -130,6 +140,7 @@ func (b *balloons) start() error {
 
 func (b *balloons) loop(ready chan<- error) {
 	runtime.LockOSThread()
+	defer close(b.done)
 	instance, _, _ := procGetModuleHandleW.Call(0)
 	// The app's small icon from its resources, as the notification area
 	// and a toast's header show it: the one drawn for that size, where
@@ -138,6 +149,9 @@ func (b *balloons) loop(ready chan<- error) {
 	cx, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
 	cy, _, _ := procGetSystemMetrics.Call(smCySmIcon)
 	b.icon, _, _ = procLoadImage.Call(instance, 1, imageIcon, cx, cy, 0)
+	if b.icon != 0 {
+		defer procDestroyIcon.Call(b.icon)
+	}
 	if b.icon == 0 {
 		b.icon, _, _ = procLoadIcon.Call(instance, 1)
 	}
@@ -151,12 +165,19 @@ func (b *balloons) loop(ready chan<- error) {
 		ready <- err
 		return
 	}
+	defer procUnregisterClass.Call(uintptr(unsafe.Pointer(name)), instance)
 	hwnd, _, err := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0, 0, hwndMessage, 0, instance, 0)
 	if hwnd == 0 {
 		ready <- err
 		return
 	}
 	b.hwnd = hwnd
+	defer procDestroyWindow.Call(hwnd)
+	defer func() {
+		for id := range b.shown {
+			b.remove(id)
+		}
+	}()
 	ready <- nil
 	var m winMsg
 	for {
@@ -201,8 +222,21 @@ func (b *balloons) wndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 
 // do runs job on the window's thread.
 func (b *balloons) do(job func()) {
-	b.jobs <- job
-	procPostMessage.Call(b.hwnd, wmWake, 0, 0)
+	select {
+	case <-b.done:
+		return
+	case b.jobs <- job:
+		procPostMessage.Call(b.hwnd, wmWake, 0, 0)
+	}
+}
+
+func shutdownNotifications() {
+	b := appBalloons
+	if b.done == nil {
+		return
+	}
+	b.do(func() { procPostQuitMessage.Call(0) })
+	<-b.done
 }
 
 func (b *balloons) data(id uint32) notifyIconData {
@@ -212,6 +246,11 @@ func (b *balloons) data(id uint32) notifyIconData {
 }
 
 func (b *balloons) remove(id uint32) {
+	if timer := b.expires[id]; timer != nil {
+		timer.Stop()
+		delete(b.expires, id)
+	}
+	delete(b.generation, id)
 	if n, ok := b.shown[id]; ok {
 		delete(b.shown, id)
 		if b.ids[n] == id {
@@ -223,12 +262,13 @@ func (b *balloons) remove(id uint32) {
 }
 
 // show puts up a toast under an ID: one shown again replaces the one before.
-func (b *balloons) show(id, title, body string, done func(error)) {
+func (b *balloons) show(id, title, body string, onClick func(string), done func(error)) {
 	if err := b.start(); err != nil {
 		done(err)
 		return
 	}
 	b.do(func() {
+		b.onClick = onClick
 		if old, ok := b.ids[id]; ok {
 			b.remove(old)
 		}
@@ -254,9 +294,18 @@ func (b *balloons) show(id, title, body string, done func(error)) {
 			done(err)
 			return
 		}
-		time.AfterFunc(balloonLinger, func() { b.do(func() { b.remove(n) }) })
+		b.serial++
+		generation := b.serial
+		b.generation[n] = generation
+		b.expires[n] = time.AfterFunc(balloonLinger, func() { b.do(func() { b.expire(n, generation) }) })
 		done(nil)
 	})
+}
+
+func (b *balloons) expire(id uint32, generation uint64) {
+	if b.generation[id] == generation {
+		b.remove(id)
+	}
 }
 
 // copyUTF16 copies s into a fixed field, cut to fit with its NUL.
@@ -272,10 +321,9 @@ func copyUTF16(dst []uint16, s string) {
 // desktopNotification shows a toast whose click reveals the terminal, and
 // MyGo's when Carrel's own cannot show.
 func (a *App) desktopNotification(id, title, body string) {
-	appBalloons.onClick = func(n string) {
+	appBalloons.show(id, title, body, func(n string) {
 		a.post(func() { a.revealNotification(n) })
-	}
-	appBalloons.show(id, title, body, func(err error) {
+	}, func(err error) {
 		if err != nil {
 			a.post(func() { a.mygoNotification(id, title, body) })
 		}

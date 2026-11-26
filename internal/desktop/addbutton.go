@@ -25,9 +25,7 @@ func (a *App) startHere(agent string) {
 		a.createTerminal()
 		return
 	}
-	if err := a.startAgent(agent, "", "", ""); err != nil {
-		a.notify(err.Error())
-	}
+	a.startAgent(agent, "", "", "")
 }
 
 // addMenuShown: the + button of key has its menu open, so it stays though

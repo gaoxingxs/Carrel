@@ -67,6 +67,7 @@ func TestTasksCaptureEditCompleteAndReturn(t *testing.T) {
 	if a.state.Task(id).Done {
 		t.Fatal("restore failed")
 	}
+	click(t, tt, "Priorities")
 	from, ok := tt.Find("Ship a native task board")
 	if !ok {
 		t.Fatal("drag source missing")
@@ -104,6 +105,7 @@ func TestTasksCaptureEditCompleteAndReturn(t *testing.T) {
 func TestTaskProjectsGroupCards(t *testing.T) {
 	taskEnglish(t)
 	a := testApp(t)
+	a.tasks.View = 1
 	a.state.Projects = []workspace.Project{{ID: "a", Name: "Alpha", Root: t.TempDir()}, {ID: "b", Name: "Beta", Root: t.TempDir()}}
 	a.addTask("alpha one", "", 0, "a")
 	a.addTask("beta one", "", 0, "b")
@@ -170,6 +172,7 @@ func TestTaskProjectsGroupCards(t *testing.T) {
 func TestTasksNativeScreens(t *testing.T) {
 	taskEnglish(t)
 	a := testApp(t)
+	a.tasks.View = 1
 	a.state.Projects = []workspace.Project{{ID: "demo", Name: "Carrel", Root: t.TempDir()}}
 	for i, title := range []string{"Fix reconnect after the laptop wakes", "Design the first-run experience", "Review the release notes", "Explore a compact terminal layout", "Windows 路径与中文任务回归测试"} {
 		a.addTask(title, "", i%4, "")

@@ -1,5 +1,5 @@
-// Package conversationsearch indexes local transcripts on demand. A single
-// worker owns SQLite; no transcript bodies or postings stay in the UI heap.
+// Package conversationsearch indexes local transcripts on demand. Workers
+// share SQLite in bounded batches; no transcript bodies stay in the UI heap.
 package conversationsearch
 
 import (
@@ -48,6 +48,8 @@ type Index struct {
 	stamps    map[string]sourceStamp
 	checked   map[string]time.Time
 	versions  map[string]uint64
+	catalog   atomic.Pointer[map[string]bool]
+	closed    bool
 }
 type sourceStamp struct {
 	agent, path string
@@ -68,12 +70,16 @@ func (s *Index) acquire(ctx context.Context) error {
 func (s *Index) Close() error {
 	s.gate <- struct{}{}
 	defer func() { <-s.gate }()
+	s.closed = true
 	if s.db != nil {
 		return s.db.Close()
 	}
 	return nil
 }
 func (s *Index) open(ctx context.Context) error {
+	if s.closed {
+		return errors.New("conversation index is closed")
+	}
 	if s.db != nil {
 		return nil
 	}
@@ -90,6 +96,7 @@ PRAGMA synchronous=NORMAL;
 PRAGMA cache_size=-4096;
 PRAGMA temp_store=FILE;
 PRAGMA busy_timeout=1000;
+PRAGMA secure_delete=ON;
 CREATE TABLE IF NOT EXISTS sources(id TEXT PRIMARY KEY, agent TEXT, path TEXT, checkpoint BLOB);
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, source TEXT, mid TEXT, ref BLOB, UNIQUE(source,mid));
 CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, message INTEGER, start INTEGER, body TEXT);
@@ -210,33 +217,60 @@ func (s *Index) deleteMessages(ctx context.Context, tx *sql.Tx, source, mid stri
 const chunkBytes = 8192
 const overlapBytes = 1028
 
-func (s *Index) syncSource(ctx context.Context, src Source, batchDone func() error) (retErr error) {
+func (s *Index) syncSource(ctx context.Context, src Source, batchDone func() error) error {
+	for {
+		more, err := s.syncBatch(ctx, src)
+		if err != nil {
+			return err
+		}
+		if batchDone != nil {
+			if err := batchDone(); err != nil {
+				return err
+			}
+		}
+		if !more {
+			return nil
+		}
+	}
+}
+
+func (s *Index) syncBatch(ctx context.Context, src Source) (more bool, retErr error) {
+	if err := s.acquire(ctx); err != nil {
+		return false, err
+	}
+	defer func() { <-s.gate }()
+	if err := s.open(ctx); err != nil {
+		return false, err
+	}
+	if !s.retained(src.ID) {
+		return false, nil
+	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	if old, ok := s.stamps[src.ID]; ok && old.agent == src.Agent && old.path == src.Path && src.Version != 0 && s.versions[src.ID] == src.Version && time.Since(s.checked[src.ID]) < 2*time.Second {
-		return nil
+		return false, nil
 	}
 	info, err := os.Stat(src.Path)
 	if err != nil {
 		delete(s.stamps, src.ID)
-		return err
+		return false, err
 	}
 	stamp := sourceStamp{src.Agent, src.Path, info.Size(), info.ModTime().UnixNano()}
 	defer func() {
-		if retErr == nil {
+		if retErr == nil && !more {
 			s.checked[src.ID], s.versions[src.ID] = time.Now(), src.Version
 		}
 	}()
 	if old, ok := s.stamps[src.ID]; ok && old == stamp {
-		return nil
+		return false, nil
 	}
 	reader := agents.ChatIndex{Agent: src.Agent, Path: src.Path}
 	var agent, path string
 	var data []byte
 	err = s.db.QueryRowContext(ctx, "SELECT agent,path,checkpoint FROM sources WHERE id=?", src.ID).Scan(&agent, &path, &data)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
+		return false, err
 	}
 	if agent == src.Agent && path == src.Path {
 		var cp agents.ChatCheckpoint
@@ -244,7 +278,7 @@ func (s *Index) syncSource(ctx context.Context, src Source, batchDone func() err
 			reader.Restore(cp)
 		}
 	}
-	for {
+	{
 		type record struct {
 			ref  agents.ChatRef
 			text string
@@ -259,15 +293,15 @@ func (s *Index) syncSource(ctx context.Context, src Source, batchDone func() err
 		_, reset, more, err := reader.Scan(ctx)
 		s.BytesRead.Add(reader.BytesRead - before)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if !reset && len(batch) == 0 && reader.BytesRead == before {
 			s.stamps[src.ID] = stamp
-			return nil
+			return false, nil
 		}
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
-			return err
+			return false, err
 		}
 		err = func() error {
 			if reset {
@@ -323,20 +357,15 @@ func (s *Index) syncSource(ctx context.Context, src Source, batchDone func() err
 		}()
 		if err != nil {
 			tx.Rollback()
-			return err
+			return false, err
 		}
 		if err = tx.Commit(); err != nil {
-			return err
-		}
-		if batchDone != nil {
-			if err := batchDone(); err != nil {
-				return err
-			}
+			return false, err
 		}
 		if !more {
 			s.stamps[src.ID] = stamp
-			return nil
 		}
+		return more, nil
 	}
 }
 
@@ -350,13 +379,6 @@ func (s *Index) Search(ctx context.Context, sources []Source, query string, offs
 	}
 	if len(query) > 1024 {
 		return result, errors.New("search text exceeds 1024 bytes")
-	}
-	if err := s.acquire(ctx); err != nil {
-		return result, err
-	}
-	defer func() { <-s.gate }()
-	if err := s.open(ctx); err != nil {
-		return result, err
 	}
 	last := time.Now()
 	report := func() error {
@@ -397,10 +419,17 @@ func (s *Index) Search(ctx context.Context, sources []Source, query string, offs
 }
 
 func (s *Index) find(ctx context.Context, sources []Source, query string, offset, limit int) (Result, error) {
+	if err := s.acquire(ctx); err != nil {
+		return Result{}, err
+	}
+	defer func() { <-s.gate }()
+	if err := s.open(ctx); err != nil {
+		return Result{}, err
+	}
 	out := Result{}
 	allowed := make(map[string]bool, len(sources))
 	for _, src := range sources {
-		if src.Path != "" {
+		if src.Path != "" && s.retained(src.ID) {
 			allowed[src.ID] = true
 		}
 	}

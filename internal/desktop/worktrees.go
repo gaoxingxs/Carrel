@@ -176,24 +176,42 @@ func (a *App) leaveMissingWorktree(p *workspace.Project) bool {
 	return p.Worktree == ""
 }
 
-// workProject is the checkout a new terminal of the project in front starts
-// in. A selected worktree removed since the last Git read is found here, on
-// the click, rather than as a terminal that cannot start.
+// workProject uses the last background discovery result; no disk I/O on UI.
 func (a *App) workProject() *workspace.Project {
 	if p := a.state.Project(a.state.ActiveProject); p != nil && p.Worktree != "" {
-		if w := a.state.Worktree(p.ID, p.Worktree); w != nil && !w.Missing {
-			if _, err := os.Stat(w.Path); errors.Is(err, fs.ErrNotExist) {
-				w.Missing = true
-				a.worktreeContexts = nil
-				a.checkoutGroups = nil
-			}
-		}
 		if a.leaveMissingWorktree(p) {
 			a.notify(T("The worktree folder was already gone"))
 			a.save()
 		}
 	}
 	return a.currentProject()
+}
+
+// withWorkProject validates the selected folder off-thread before a launch.
+// Ignore a late result when the person has switched to a different checkout.
+func (a *App) withWorkProject(ready func(*workspace.Project)) {
+	p := a.state.Project(a.state.ActiveProject)
+	if p == nil || p.Worktree == "" {
+		ready(a.workProject())
+		return
+	}
+	id, path := p.ID, p.Worktree
+	go func() {
+		_, err := os.Stat(path)
+		a.post(func() {
+			p := a.state.Project(id)
+			if p == nil || a.state.ActiveProject != id || p.Worktree != path {
+				return
+			}
+			if errors.Is(err, fs.ErrNotExist) {
+				if w := a.state.Worktree(id, path); w != nil {
+					w.Missing = true
+					a.worktreeContexts, a.checkoutGroups = nil, nil
+				}
+			}
+			ready(a.workProject())
+		})
+	}()
 }
 
 func (a *App) chooseWorktree(project, path string) {
@@ -315,6 +333,9 @@ func (a *App) createWorktree() {
 				return
 			}
 			record := workspace.Worktree{ProjectID: f.ProjectID, Path: path, Source: f.Root, Common: f.Common, Branch: strings.TrimSpace(f.Branch), Base: base, Managed: true, ManagedParent: parent}
+			if f.Mode != 1 {
+				record.CreatedBranch = record.Branch
+			}
 			if w := a.state.Worktree(f.ProjectID, path); w != nil {
 				*w = record
 			} else {
@@ -393,7 +414,7 @@ func (a *App) askRemoveWorktree(project, path string) {
 	copy := *w
 	remove := func() { a.removeWorktree(copy, nil) }
 	// Another tool's branch is that tool's: only the folder goes.
-	if !w.Managed && w.Branch != "" {
+	if (!w.Managed || w.CreatedBranch == "" || w.Branch != w.CreatedBranch) && w.Branch != "" {
 		a.ask(Tf("Remove this worktree folder? Branch %s stays, as does its conversation history.", w.Branch), remove)
 		return
 	}
@@ -450,7 +471,7 @@ func (a *App) removeWorktree(w workspace.Worktree, deleteIgnored []string) {
 			branch, err = w.Branch, gitrepo.PruneWorktrees(a.ctx, w.Source)
 			note = T("The worktree folder was already gone")
 		}
-		if err == nil && branch != "" && w.Managed {
+		if err == nil && branch != "" && w.Managed && branch == w.CreatedBranch && branch == w.Branch {
 			note, branchErr = gitrepo.DeleteBranch(a.ctx, w.Source, branch)
 		}
 		a.post(func() {
@@ -761,7 +782,7 @@ func (a *App) checkoutProject(p workspace.Project, cwd string) workspace.Project
 }
 
 func (a *App) worktreeLaunchBlocked() bool {
-	return a.worktrees.Busy || a.taskStart.Busy || a.dataDirectory.Busy || a.dataDirectory.Pending != nil && a.dataDirectory.Pending.Mode == datadir.MoveWorktrees
+	return a.worktrees.Busy || a.taskStart.Busy || a.taskMergeBusy() || a.dataDirectory.Busy || a.dataDirectory.Pending != nil && a.dataDirectory.Pending.Mode == datadir.MoveWorktrees
 }
 
 func (a *App) inCurrentWorktree(s workspace.Session) bool {

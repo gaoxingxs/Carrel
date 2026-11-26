@@ -35,6 +35,31 @@ func activityJSON(kind string, payload any) string {
 	return string(b) + "\n"
 }
 
+// Captured from the installed Codex JSONL, with message/IDs sanitized.
+func TestActivityCodexRecordedFinalAnswer(t *testing.T) {
+	data, err := os.ReadFile("testdata/codex-final-answer.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for _, completionOnly := range []bool{false, true} {
+		r, feed := activityFixture(t, "Codex")
+		feed(activityToolLine("pending", "exec_command", `{"cmd":"test"}`))
+		if !completionOnly {
+			feed(lines[0] + "\n")
+		}
+		feed(lines[1] + "\n")
+		if r.Value.State != "finished" || r.Value.Text != "Regression fixture: task finished." || r.Value.Tool != "" || len(r.pending) != 0 {
+			t.Fatalf("completionOnly=%v: %+v", completionOnly, r.Value)
+		}
+		feed(activityJSON("event_msg", map[string]string{"type": "task_started"}))
+		feed(activityJSON("event_msg", map[string]string{"type": "task_complete"}))
+		if r.Value.Text != "" {
+			t.Fatal("a new empty turn reused the previous answer")
+		}
+	}
+}
+
 func activityToolLine(id, tool, input string) string {
 	return activityJSON("response_item", map[string]string{"type": "function_call", "call_id": id, "name": tool, "arguments": input})
 }

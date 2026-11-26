@@ -117,6 +117,8 @@ type App struct {
 	launchPick, launchBase string
 	taskEdit               taskEditor
 	taskStart              taskStartForm
+	taskMerge              *taskMergeForm
+	codexBriefAllowed      bool // refreshed with CLI discovery, conservatively false until read
 	dataDirectory          dataDirectoryForm
 	worktrees              worktreeForm
 	worktreeProject        *workspace.Project
@@ -343,6 +345,7 @@ func newApp(store *workspace.Store, state workspace.State) *App {
 		_ = store.Sweep(keep, started)
 	}()
 	go a.writer()
+	a.pruneSearchSources()
 	return a
 }
 
@@ -407,6 +410,9 @@ func (a *App) writer() {
 
 // forget deletes the snapshots of sessions removed from the workspace.
 func (a *App) forget(ids ...string) {
+	if len(ids) > 0 {
+		a.pruneSearchSources()
+	}
 	for _, id := range ids {
 		delete(a.historyPending, id)
 		a.historyVersion[id]++
@@ -603,6 +609,16 @@ func (a *App) post(fn func()) {
 	}
 }
 func (a *App) drain() {
+	if a.drainUpdates() {
+		a.syncTaskTracking()
+		a.syncAgentActivities()
+		a.syncPhone()
+	}
+}
+
+// A paint publishes after its own state updates; the native event loop uses
+// drain to keep background consumers current even when painting is paused.
+func (a *App) drainUpdates() bool {
 	updated := false
 	for {
 		select {
@@ -610,12 +626,7 @@ func (a *App) drain() {
 			fn()
 			updated = true
 		default:
-			// Native paints stop while minimized. Publish once per batch on
-			// the main thread as well; SetBoard skips unchanged snapshots.
-			if updated {
-				a.syncPhone()
-			}
-			return
+			return updated
 		}
 	}
 }
@@ -651,6 +662,7 @@ func (a *App) shutdown() {
 		return
 	}
 	a.cancel()
+	shutdownNotifications()
 	if a.searchIndex != nil {
 		_ = a.searchIndex.Close()
 	}
@@ -1072,6 +1084,7 @@ func (a *App) removeProject(id string) {
 			a.forget(s.ID)
 		}
 		a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.ProjectID == id })
+		a.pruneSearchSources()
 		a.fileTabs = slices.DeleteFunc(a.fileTabs, func(p *preview) bool { return p.ProjectID == id })
 		a.state.Projects = slices.DeleteFunc(a.state.Projects, func(p workspace.Project) bool { return p.ID == id })
 		maps.DeleteFunc(a.state.GitRepos, func(key, _ string) bool { return key == id || strings.HasPrefix(key, id+"|") })

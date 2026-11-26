@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -16,6 +17,29 @@ import (
 
 const chatSearchPage = 200
 const globalSearchPage = 60
+
+func (a *App) retainSearchSources() {
+	var ids []string
+	for _, s := range a.state.Sessions {
+		ids = append(ids, s.ID)
+	}
+	a.searchIndex.Retain(ids)
+}
+
+func (a *App) pruneSearchSources() {
+	if a.searchIndex == nil {
+		a.searchIndex = conversationsearch.New(filepath.Join(a.store.Dir, "conversation-search-v1.db"))
+	}
+	a.retainSearchSources()
+	index, path := a.searchIndex, filepath.Join(a.store.Dir, "conversation-search-v1.db")
+	go func() {
+		if _, err := os.Stat(path); err == nil {
+			if err := index.Prune(a.ctx); err != nil && a.ctx.Err() == nil {
+				a.post(func() { a.notify(err.Error()) })
+			}
+		}
+	}()
+}
 
 // Owned by the UI. A request captures immutable values, never this struct.
 type contentSearch struct {
@@ -90,6 +114,7 @@ func (a *App) requestContentSearch(s *contentSearch, sources []conversationsearc
 		a.searchIndex = conversationsearch.New(filepath.Join(a.store.Dir, "conversation-search-v1.db"))
 	}
 	index := a.searchIndex
+	a.retainSearchSources()
 	ctx, cancel := context.WithCancel(a.ctx)
 	s.cancel = cancel
 	serial := s.serial

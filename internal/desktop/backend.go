@@ -151,7 +151,14 @@ func (c *coreConn) Read(p []byte) (int, error) {
 	if s == nil {
 		return 0, io.EOF
 	}
-	return s.Read(p)
+	return s.ReadResized(p, func(size hc.Size) {
+		c.mu.Lock()
+		screen := c.screen
+		c.mu.Unlock()
+		if screen != nil {
+			screen.Resize(size.Cols, size.Rows)
+		}
+	})
 }
 
 func (c *coreConn) Write(p []byte) (int, error) {
@@ -288,6 +295,14 @@ func (a *App) coreReady(c *hc.Client, terms []hc.Terminal) {
 			continue
 		}
 		id := t.Labels[labelID]
+		if _, removed := a.state.Removed[id]; removed {
+			a.retireCore(c, t.Address, t.State == "live")
+			continue
+		}
+		if _, removed := a.state.Removed[t.Labels[labelSession]]; removed {
+			a.retireCore(c, t.Address, t.State == "live")
+			continue
+		}
 		if !terminalID.MatchString(id) {
 			continue
 		}
@@ -391,7 +406,7 @@ func (a *App) attachCore(id string, live *liveSession, t hc.Terminal) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 		defer cancel()
-		s, err := c.Attach(ctx, address, cols, rows, 2000, display)
+		s, err := c.AttachOrdered(ctx, address, cols, rows, 2000, display)
 		if err != nil {
 			// A short-lived child can finish between the list and attach.
 			// Core refuses attachment after exit but retains the final screen.
@@ -466,7 +481,7 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 		t, err := c.Run(ctx, opts)
 		var stream *hc.Stream
 		if err == nil {
-			stream, err = c.Attach(ctx, t.Address, cols, rows, 0, opts.Display)
+			stream, err = c.AttachOrdered(ctx, t.Address, cols, rows, 0, opts.Display)
 		}
 		if err != nil {
 			why := err.Error()

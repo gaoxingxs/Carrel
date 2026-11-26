@@ -18,7 +18,9 @@ type commitDraft struct {
 	Cancel               context.CancelFunc
 }
 
-func (a *App) gitWriting() bool { return a.gitMutation != "" || a.graphUI.sync != "" }
+func (a *App) gitWriting() bool {
+	return a.gitMutation != "" || a.graphUI.sync != "" || a.taskMergeBusy()
+}
 
 func (a *App) currentCommitDraft() *commitDraft {
 	root := a.gitTop

@@ -44,7 +44,11 @@ func commandWithPrompt(agent, program, args string, p workspace.Project, prompt 
 				cmd = append(cmd, d.AddDir, dir)
 			}
 		}
-		cmd = append(cmd, launchBrief(d, cmd, args, p.Extra, len(core) > 0 && core[0])...)
+		var configured []bool
+		if len(core) > 1 {
+			configured = core[1:2]
+		}
+		cmd = append(cmd, launchBrief(d, cmd, args, p.Extra, len(core) > 0 && core[0], configured...)...)
 		if agent == "Gemini CLI" && len(p.Extra) > 0 {
 			cmd = append(cmd, "--include-directories", strings.Join(p.Extra, ","))
 		}
@@ -122,16 +126,25 @@ func (a *App) createSession() {
 		a.sessionForm.Open = false
 		return
 	}
-	if err := a.startAgent(agentID(f.Agent), f.Name, f.Program, f.Args); err != nil {
-		a.sessionForm.Error = err.Error()
-		return
-	}
-	a.sessionForm.Open = false
+	a.withWorkProject(func(p *workspace.Project) {
+		if err := a.startAgentIn(p, agentID(f.Agent), f.Name, f.Program, f.Args); err != nil {
+			a.sessionForm.Error = err.Error()
+			return
+		}
+		a.sessionForm.Open = false
+	})
 }
 
 // startAgent starts an agent in a new terminal of the project in front.
-func (a *App) startAgent(agent, name, program, args string) error {
-	p := a.workProject()
+func (a *App) startAgent(agent, name, program, args string) {
+	a.withWorkProject(func(p *workspace.Project) {
+		if err := a.startAgentIn(p, agent, name, program, args); err != nil {
+			a.notify(err.Error())
+		}
+	})
+}
+
+func (a *App) startAgentIn(p *workspace.Project, agent, name, program, args string) error {
 	if p == nil {
 		return nil
 	}
@@ -162,7 +175,7 @@ func (a *App) spawnAgentChild(p workspace.Project, agent, name, program, args, p
 	if d, ok := findAgentDef(agent); ok {
 		args = newSessionArgs(d, a.agentLaunch(agent), args)
 	}
-	command, err := commandWithPrompt(agent, program, args, p, prompt, a.core != nil && !a.state.LocalTerminals)
+	command, err := commandWithPrompt(agent, program, args, p, prompt, a.core != nil && !a.state.LocalTerminals, !a.codexBriefAllowed)
 	if err != nil {
 		return workspace.Session{}, err
 	}
@@ -340,6 +353,8 @@ func (a *App) terminalExited(id string, l *liveSession, code int) {
 	defer a.updateBadge()
 	l.Lost = false
 	l.ExitCode = code
+	a.recordTaskTerminal(id, l)
+	a.syncAgentActivities()
 	if code == -1 && l.Conn == nil || l.StartErr != "" {
 		a.taskLaunchFailed(id)
 	}
@@ -399,7 +414,7 @@ func (a *App) resumeCommand(s workspace.Session, p workspace.Project) ([]string,
 		// No conversation to resume: a new one, named from its start.
 		args = newSessionArgs(d, a.agentLaunch(s.Agent), "")
 	}
-	return commandWithPrompt(s.Agent, a.state.AgentCommands[s.Agent], args, p, "", a.core != nil && !a.state.LocalTerminals)
+	return commandWithPrompt(s.Agent, a.state.AgentCommands[s.Agent], args, p, "", a.core != nil && !a.state.LocalTerminals, !a.codexBriefAllowed)
 }
 
 func (a *App) restartSession(id string) {
@@ -553,18 +568,20 @@ func (a *App) removeSession(id string) {
 	if s == nil {
 		return
 	}
-	if tid, l := a.sessionTerminal(id); l != nil && l.Running && tid != id {
+	// Capture the record before closing: terminal cleanup can update state.
+	copy := *s
+	if tid, l := a.sessionTerminal(id); l != nil && !l.History {
 		a.closeTerminal(tid)
 	}
 	if l := a.live[id]; l != nil {
 		_ = l.Term.Close()
 		delete(a.live, id)
 	}
-	if s.ExternalID != "" {
+	if copy.ExternalID != "" || copy.Origin == "herdr" {
 		if a.state.Removed == nil {
 			a.state.Removed = map[string]time.Time{}
 		}
-		a.state.Removed[id] = s.Updated
+		a.state.Removed[id] = copy.Updated
 	}
 	if t, ok := a.coreFinished[id]; ok {
 		if a.core != nil {

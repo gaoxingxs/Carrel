@@ -19,7 +19,7 @@ func extraBrief(d agentDef, cmd []string, args string, extra []string) []string 
 	return launchBrief(d, cmd, args, extra, false)
 }
 
-func launchBrief(d agentDef, cmd []string, args string, extra []string, core bool) []string {
+func launchBrief(d agentDef, cmd []string, args string, extra []string, core bool, configured ...bool) []string {
 	if len(extra) == 0 && !core || d.Brief == "" {
 		return nil
 	}
@@ -43,7 +43,14 @@ func launchBrief(d agentDef, cmd []string, args string, extra []string, core boo
 	}
 	if d.Brief == briefCodex {
 		// An override would replace instructions of the person's own.
-		if codexHasInstructions() {
+		hasInstructions := true
+		if len(configured) > 0 {
+			hasInstructions = configured[0]
+		} else {
+			// Command preparation on a background worker can read it freshly.
+			hasInstructions = codexHasInstructions()
+		}
+		if hasInstructions {
 			return nil
 		}
 		return []string{"-c", briefCodex + "=" + tomlString(text)}

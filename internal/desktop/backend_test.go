@@ -96,10 +96,18 @@ func TestLocalTerminalDetectsAgent(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "本地", Root: shellDir(t)}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
+	if runtime.GOOS == "windows" {
+		a.state.Shell = []string{"powershell.exe", "-NoLogo", "-NoProfile"}
+	}
 	tt := ui.NewTester(a.view, 1200, 700)
 	a.createTerminal()
 	id := a.state.ActiveSession
 	term := a.live[id].Term
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("local terminal: %q", term.Text())
+		}
+	})
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") || strings.Contains(term.Text(), "$") })
 	runFixture(tt, fixture, t.TempDir())
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "CARREL_FIXTURE_READY") })

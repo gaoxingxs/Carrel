@@ -38,7 +38,8 @@ func (a *App) findAgents() {
 			_, err := exec.LookPath(program)
 			found[name] = err == nil
 		}
-		a.post(func() { a.agentsFound = found })
+		briefAllowed := !codexHasInstructions()
+		a.post(func() { a.agentsFound, a.codexBriefAllowed = found, briefAllowed })
 	}()
 }
 

@@ -13,9 +13,12 @@ type Worktree struct {
 	Source    string `json:"source"`
 	Common    string `json:"common"`
 	Branch    string `json:"branch,omitempty"`
-	Base      string `json:"base,omitempty"`
-	Managed   bool   `json:"managed,omitempty"`
-	Missing   bool   `json:"missing,omitempty"`
+	// CreatedBranch is the branch Carrel created, independent of the checkout.
+	// Empty on legacy/adopted trees: folder ownership is not branch ownership.
+	CreatedBranch string `json:"createdBranch,omitempty"`
+	Base          string `json:"base,omitempty"`
+	Managed       bool   `json:"managed,omitempty"`
+	Missing       bool   `json:"missing,omitempty"`
 	// ManagedParent is the canonical allocation directory at creation time.
 	// Empty identifies worktrees created in the legacy sibling directory.
 	ManagedParent string `json:"managedParent,omitempty"`

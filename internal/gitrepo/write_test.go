@@ -33,6 +33,39 @@ func writeTestRepo(t *testing.T) (string, func(...string) string, func(string, s
 	return root, git, write
 }
 
+func TestCommitWaitsForSlowHook(t *testing.T) {
+	if os.Getenv("CARREL_TEST_SLOW_GIT") != "1" {
+		t.Skip("opt in to a hook longer than the former two-minute deadline")
+	}
+	root, git, write := writeTestRepo(t)
+	write("a.txt", "hook test\n")
+	git("add", ".")
+	hooks := t.TempDir()
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nsleep 125\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	git("config", "core.hooksPath", filepath.ToSlash(hooks))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	if err := CommitStaged(ctx, root, "waited for hook"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".git", "index.lock")); !os.IsNotExist(err) {
+		t.Fatal("commit left index.lock", err)
+	}
+	if got := git("log", "-1", "--format=%s"); got != "waited for hook" {
+		t.Fatal(got)
+	}
+}
+
+func TestUntimedGitStillHonorsCallerCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := runInput(ctx, 0, t.TempDir(), nil, nil, "status"); err != context.Canceled {
+		t.Fatalf("cancellation ignored: %v", err)
+	}
+}
+
 func TestCommitStagedPreservesUnstagedAndMessage(t *testing.T) {
 	ctx := context.Background()
 	root, git, write := writeTestRepo(t)

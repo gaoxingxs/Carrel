@@ -7,9 +7,9 @@ import (
 )
 
 type sessionNode struct {
-	index, parent, depth          int
-	children                      []int
-	match, keep, visible, limited bool
+	index, parent, depth                     int
+	children                                 []int
+	match, keep, visible, limited, collapsed bool
 }
 
 // Scratch storage is reused across projects and frames. All work is linear
@@ -50,15 +50,17 @@ func (a *App) sessionTreeRows(rows []sidebarRow, indices []int, query string, al
 	// A malformed persisted cycle becomes a root; it never hides sessions
 	// or recurses forever. Cross-checkout and missing parents are roots too.
 	for i := range f.nodes {
+		f.stack = f.stack[:0]
 		j := i
 		for j >= 0 && f.marks[j] == 0 {
 			f.marks[j] = 1
+			f.stack = append(f.stack, j)
 			j = f.nodes[j].parent
 		}
 		if j >= 0 && f.marks[j] == 1 {
 			f.nodes[j].parent = -1
 		}
-		for j = i; j >= 0 && f.marks[j] == 1; j = f.nodes[j].parent {
+		for _, j := range f.stack {
 			f.marks[j] = 2
 		}
 	}
@@ -92,7 +94,7 @@ func (a *App) sessionTreeRows(rows []sidebarRow, indices []int, query string, al
 			p.match, p.keep = p.match || n.match, p.keep || n.keep
 		}
 	}
-	count, hidden := 0, 0
+	count, hidden, eligible, shown := 0, 0, 0, 0
 	for _, i := range f.order {
 		n := &f.nodes[i]
 		s := &a.state.Sessions[n.index]
@@ -106,10 +108,15 @@ func (a *App) sessionTreeRows(rows []sidebarRow, indices []int, query string, al
 		n.visible = open
 		if n.parent >= 0 {
 			p := &f.nodes[n.parent]
-			n.visible = n.visible && p.visible && (query != "" || !a.sessionCollapsed[a.state.Sessions[p.index].ID])
+			n.collapsed = p.collapsed || query == "" && a.sessionCollapsed[a.state.Sessions[p.index].ID]
 			n.limited = p.limited
 		}
-		if n.visible && fold && count > sessionsShown && !n.keep {
+		if !open || n.collapsed {
+			n.visible = false
+			continue
+		}
+		eligible++
+		if fold && eligible > sessionsShown && !n.keep {
 			n.limited = true
 		}
 		if n.limited {
@@ -117,7 +124,8 @@ func (a *App) sessionTreeRows(rows []sidebarRow, indices []int, query string, al
 			hidden++
 		}
 		if n.visible {
-			rows = append(rows, sidebarRow{Session: s, Nth: count - 1 - hidden, Depth: depth + n.depth})
+			rows = append(rows, sidebarRow{Session: s, Nth: shown, Depth: depth + n.depth})
+			shown++
 		}
 	}
 	return rows, count, hidden

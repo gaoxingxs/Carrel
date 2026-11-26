@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"sync"
 )
@@ -127,6 +128,7 @@ type Stream struct {
 	rt      *route
 	pending []byte
 	once    sync.Once
+	control *Stream // ordered observer reads; this companion owns input and size
 }
 
 // Attach replays the screen and up to history lines of scrollback first.
@@ -143,6 +145,33 @@ func (c *Client) Attach(ctx context.Context, address string, cols, rows, history
 		return nil, err
 	}
 	return &Stream{c: c, channel: r.Channel, rt: c.route(r.Channel)}, nil
+}
+
+// AttachOrdered keeps the output and its resize boundaries on an observer
+// stream. Core 0.1.22 only sends RESIZE to observers; a companion attachment
+// owns input/size. Its redundant output is drained with a fixed-size buffer,
+// never parsed or retained. Both attachments detach together.
+func (c *Client) AttachOrdered(ctx context.Context, address string, cols, rows, history int, display *Display) (*Stream, error) {
+	control, err := c.Attach(ctx, address, cols, rows, 0, display)
+	if err != nil {
+		return nil, err
+	}
+	go func() { _, _ = io.Copy(io.Discard, control) }()
+	var r struct {
+		Channel uint32 `json:"channel"`
+		Resizes bool   `json:"resize_notifications"`
+	}
+	err = c.Call(ctx, "terminal.attach", map[string]any{"terminal": address, "cols": cols, "rows": rows, "history": history, "observe": true, "resize_notifications": true}, &r)
+	if err != nil {
+		_ = control.Close()
+		return nil, err
+	}
+	s := &Stream{c: c, channel: r.Channel, rt: c.route(r.Channel), control: control}
+	if !r.Resizes {
+		_ = s.Close()
+		return nil, errors.New("herdr-core does not support ordered terminal resize notifications")
+	}
+	return s, nil
 }
 
 // Watch attaches as an observer, which neither types nor sets the size: the
@@ -182,6 +211,12 @@ func (s *Stream) credit(n int) {
 }
 
 func (s *Stream) Read(p []byte) (int, error) {
+	return s.ReadResized(p, nil)
+}
+
+// ReadResized delivers size changes at their position in the output stream.
+// The caller must finish feeding each read before asking for the next one.
+func (s *Stream) ReadResized(p []byte, resized func(Size)) (int, error) {
 	for len(s.pending) == 0 {
 		f, err := s.next()
 		if err != nil {
@@ -189,6 +224,8 @@ func (s *Stream) Read(p []byte) (int, error) {
 		}
 		if f.kind == kindData {
 			s.pending = f.payload
+		} else if f.kind == kindResize && len(f.payload) >= 4 && resized != nil {
+			resized(Size{Cols: int(binary.LittleEndian.Uint16(f.payload)), Rows: int(binary.LittleEndian.Uint16(f.payload[2:]))})
 		}
 	}
 	n := copy(p, s.pending)
@@ -218,6 +255,9 @@ func (s *Stream) Next() (data []byte, size *Size, err error) {
 }
 
 func (s *Stream) Write(p []byte) (int, error) {
+	if s.control != nil {
+		return s.control.Write(p)
+	}
 	if err := s.c.send(s.channel, kindData, p); err != nil {
 		return 0, err
 	}
@@ -225,6 +265,9 @@ func (s *Stream) Write(p []byte) (int, error) {
 }
 
 func (s *Stream) Resize(cols, rows int) error {
+	if s.control != nil {
+		return s.control.Resize(cols, rows)
+	}
 	var b [4]byte
 	binary.LittleEndian.PutUint16(b[:], uint16(cols))
 	binary.LittleEndian.PutUint16(b[2:], uint16(rows))
@@ -232,7 +275,12 @@ func (s *Stream) Resize(cols, rows int) error {
 }
 
 func (s *Stream) Close() error {
-	s.once.Do(func() { _ = s.c.send(s.channel, kindClose, nil) })
+	s.once.Do(func() {
+		_ = s.c.send(s.channel, kindClose, nil)
+		if s.control != nil {
+			_ = s.control.Close()
+		}
+	})
 	return nil
 }
 

@@ -225,6 +225,7 @@ func TestWorktreeExternalDiscoveryAndSessions(t *testing.T) {
 	mainID := a.state.ActiveSession
 	a.chooseWorktree(p.ID, path)
 	a.createTerminal()
+	waitUI(t, tt, func() bool { return a.state.ActiveSession != mainID && a.live[a.state.ActiveSession] != nil })
 	linkedID := a.state.ActiveSession
 	if mainID == linkedID || a.terminalInfo(linkedID).Cwd != path || !a.live[mainID].Running {
 		t.Fatal("terminal isolation")
@@ -297,13 +298,16 @@ func TestWorktreeRemovedElsewhereLeavesSelection(t *testing.T) {
 	// Removed before Git was read again: the + finds it.
 	first := add("merged")
 	remove(first)
-	if got := a.workProject(); got == nil || got.Root != p.Root || a.state.Project(p.ID).Worktree != "" {
+	var got *workspace.Project
+	a.withWorkProject(func(p *workspace.Project) { got = p })
+	waitUI(t, tt, func() bool { return got != nil })
+	if got.Root != p.Root || a.state.Project(p.ID).Worktree != "" {
 		t.Fatalf("new terminal still aimed at the removed worktree: %+v", got)
 	}
 	if w := a.state.Worktree(p.ID, first); w == nil || !w.Missing {
 		t.Fatal("removed worktree's record not kept as missing")
 	}
-	if !a.toast || a.viewCheckout != (checkoutKey{p.ID, ""}) {
+	if a.message != T("The worktree folder was already gone") || a.viewCheckout != (checkoutKey{p.ID, ""}) {
 		t.Fatal("main checkout not put in view")
 	}
 
@@ -383,6 +387,7 @@ func TestWorktreeCoreRestoreAndClose(t *testing.T) {
 		a.state.Shell = []string{"/bin/sh"}
 	}
 	a.createTerminal()
+	waitUI(t, tt, func() bool { return a.live[a.state.ActiveSession] != nil })
 	id := a.state.ActiveSession
 	if a.live[id] == nil {
 		t.Fatal(a.message)

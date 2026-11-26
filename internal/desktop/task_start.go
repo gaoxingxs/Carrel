@@ -23,6 +23,7 @@ func (a *App) bindTaskSession(terminal, session string) {
 	for i := range a.state.Tasks {
 		if a.state.Tasks[i].TerminalID == terminal {
 			a.state.Tasks[i].SessionID = session
+			a.tasks.ready, a.tasks.trackingReady = false, false
 		}
 	}
 }
@@ -34,7 +35,8 @@ func (a *App) taskLaunchFailed(terminal string) {
 			continue
 		}
 		t.Started = time.Time{}
-		a.tasks.ready = false
+		t.RecordStatus("failed", T("The agent could not start. Retry in the existing worktree."), time.Now())
+		a.tasks.ready, a.tasks.trackingReady = false, false
 		if a.taskStart.ID == t.ID {
 			a.taskStart.Error = T("The agent could not start. Retry in the existing worktree.")
 		}
@@ -63,7 +65,11 @@ func taskBranch(t workspace.Task) string {
 
 func (a *App) taskPrimary(id string) {
 	t := a.state.Task(id)
-	if t == nil || t.Done || a.taskStart.Busy {
+	if t == nil || t.Done || a.taskStart.Busy || a.taskMergeBusy() {
+		return
+	}
+	if taskMergeAction(*t) {
+		a.openTaskMerge(id)
 		return
 	}
 	if !t.Started.IsZero() {
@@ -158,7 +164,7 @@ func prepareTaskWorktree(ctx context.Context, data string, p workspace.Project, 
 		return workspace.Worktree{}, errors.New(T("This task's workspace is unavailable. Restore its project or worktree first."))
 	}
 	base, err := gitrepo.AddWorktree(ctx, p.Root, path, f.Branch, f.Base, false)
-	return workspace.Worktree{ProjectID: p.ID, Source: p.Root, Common: common, Path: path, Branch: f.Branch, Base: base, Managed: true, ManagedParent: parent}, err
+	return workspace.Worktree{ProjectID: p.ID, Source: p.Root, Common: common, Path: path, Branch: f.Branch, CreatedBranch: f.Branch, Base: base, Managed: true, ManagedParent: parent}, err
 }
 
 func (a *App) startTask() {
@@ -247,6 +253,8 @@ func (a *App) startTask() {
 			}
 			if err != nil {
 				a.taskStart.Error = err.Error()
+				current.RecordStatus("failed", taskStatusMessage(err.Error()), time.Now())
+				a.tasksChanged()
 				return
 			}
 			id := workspace.ID()
@@ -256,10 +264,13 @@ func (a *App) startTask() {
 			session := workspace.Session{ID: id, ProjectID: project.ID, Name: copyTask.Title, Agent: f.Agent, Command: command, Cwd: w.Path, Created: time.Now(), Updated: time.Now()}
 			if err = a.launch(session, workspace.InWorktree(project, w)); err != nil {
 				a.taskStart.Error = err.Error()
+				current.RecordStatus("failed", taskStatusMessage(err.Error()), time.Now())
+				a.tasksChanged()
 				return
 			}
 			a.terminals = append(a.terminals, session)
 			current.TerminalID, current.Started = id, time.Now()
+			current.RecordStatus("active", "", time.Now())
 			a.state.LastAgent = f.Agent
 			a.taskStart.Open = false
 			a.tasksChanged()

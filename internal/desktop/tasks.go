@@ -16,6 +16,14 @@ type taskBoard struct {
 	Quadrant                   int
 	// Project is the project a captured task goes to, if any.
 	Project          string
+	View, Filter     int // tracking (default) or priorities; optional status group
+	filter           int
+	trackingReady    bool
+	trackingCount    int
+	tracked          []int
+	statuses         map[string]string
+	progressRows     []taskProgressRow
+	progressList     ui.ListState
 	ready            bool
 	count, remaining int
 	projects         int
@@ -66,10 +74,15 @@ func (a *App) toggleTasks() {
 // when the board is hidden. Each quadrant renders only its visible cards.
 func (a *App) taskGroups() {
 	b := &a.tasks
-	if b.ready && b.count == len(a.state.Tasks) && b.query == b.Query && b.showDone == b.ShowDone && b.projects == len(a.state.Projects) {
+	if b.ready && b.count == len(a.state.Tasks) && b.query == b.Query && b.showDone == b.ShowDone && b.projects == len(a.state.Projects) && b.filter == b.Filter {
 		return
 	}
+	if b.query != b.Query || b.filter != b.Filter || b.showDone != b.ShowDone {
+		b.progressList.ScrollTo(0, ui.Start)
+	}
 	b.ready, b.count, b.query, b.showDone, b.projects = true, len(a.state.Tasks), b.Query, b.ShowDone, len(a.state.Projects)
+	b.filter = b.Filter
+	a.taskTrackingRows()
 	b.remaining = 0
 	for q := range b.groups {
 		b.groups[q] = b.groups[q][:0]
@@ -134,7 +147,7 @@ func (a *App) taskProjectName(id string) string {
 	return ""
 }
 
-func (a *App) tasksChanged() { a.tasks.ready = false; a.save() }
+func (a *App) tasksChanged() { a.tasks.ready, a.tasks.trackingReady = false, false; a.save() }
 
 func (a *App) addTask(title, notes string, quadrant int, project string) string {
 	title = strings.TrimSpace(title)
@@ -146,7 +159,8 @@ func (a *App) addTask(title, notes string, quadrant int, project string) string 
 		return ""
 	}
 	id := workspace.ID()
-	a.state.Tasks = append(a.state.Tasks, workspace.Task{ID: id, Title: title, Notes: strings.TrimSpace(notes), Quadrant: max(0, min(quadrant, 3)), Created: time.Now(), ProjectID: a.taskProjectKey(project)})
+	now := time.Now()
+	a.state.Tasks = append(a.state.Tasks, workspace.Task{ID: id, Title: title, Notes: strings.TrimSpace(notes), Quadrant: max(0, min(quadrant, 3)), Created: now, Updated: now, ProjectID: a.taskProjectKey(project)})
 	a.tasksChanged()
 	return id
 }
@@ -162,18 +176,28 @@ func (a *App) quickTask() {
 // is easily clicked on the way to the card.
 func (a *App) completeTask(id string) {
 	t := a.state.Task(id)
-	if t == nil || t.Done || a.taskStart.Busy && a.taskStart.ID == id {
+	if t == nil || t.Done || t.Merge != nil || a.taskBusy(id) {
 		return
 	}
 	a.askWarning(Tf("Complete “%s”?", t.Title), "", T("Complete"), func() { a.setTaskDone(id, true) })
 }
 
 func (a *App) setTaskDone(id string, done bool) {
-	if a.taskStart.Busy && a.taskStart.ID == id {
+	if a.taskBusy(id) {
 		return
 	}
 	if t := a.state.Task(id); t != nil {
+		if t.Merge != nil {
+			return
+		}
 		t.Done = done
+		status := "todo"
+		if done {
+			status = "done"
+		} else if !t.Started.IsZero() {
+			status = "offline"
+		}
+		t.RecordStatus(status, "", time.Now())
 		a.tasksChanged()
 	}
 }
@@ -195,6 +219,9 @@ func (a *App) editTask(id string, quadrant int) {
 
 func (a *App) saveTask() {
 	f := &a.taskEdit
+	if a.taskBusy(f.ID) {
+		return
+	}
 	if strings.TrimSpace(f.Title) == "" {
 		f.Error = T("Enter a task title")
 		return
@@ -211,14 +238,19 @@ func (a *App) saveTask() {
 		if t.Worktree == "" {
 			t.ProjectID = a.taskProjectKey(f.ProjectID)
 		}
+		t.Updated = time.Now()
 		a.tasksChanged()
 	}
 	f.Open = false
 }
 
 func (a *App) removeTask(id string) {
+	if t := a.state.Task(id); t != nil && t.Merge != nil {
+		a.notify(T("Finish or abort this task's merge first"))
+		return
+	}
 	a.ask(T("Remove this task? Its worktree and sessions stay."), func() {
-		if a.taskStart.Busy && a.taskStart.ID == id {
+		if a.taskBusy(id) {
 			return
 		}
 		a.state.Tasks = slices.DeleteFunc(a.state.Tasks, func(t workspace.Task) bool { return t.ID == id })
@@ -256,10 +288,36 @@ func (a *App) tasksView(c *ui.Context) {
 			if b.ShowDone {
 				done.Background(fillActive).TextColor(accentInk)
 			}
-			done.OnClick(func() { b.ShowDone = !b.ShowDone })
+			done.OnClick(func() {
+				b.ShowDone = !b.ShowDone
+				if !b.ShowDone && b.Filter == 5 {
+					b.Filter = 0
+				}
+			})
 			iconButton(c, "close-tasks", "close", T("Close tasks")).OnClick(func() { b.Open = false })
 		})
 		a.taskCapture(c)
+		ui.Row(c.Key("task-views")).FillWidth().Height(32).Gap(12).Children(func() {
+			labels := []string{T("Progress"), T("Priorities")}
+			segments(c.Key("task-view"), &b.View, 2, func(i int, on bool) {
+				ui.Text(c, labels[i]).FontSize(textBody).SingleLine()
+			}, labels...).Label(T("Task view"))
+			ui.Box(c).Grow(1)
+			if b.View == 0 {
+				filters := []string{T("All tasks"), T("Needs you"), T("Ready to review"), T("In progress"), T("To do"), T("Completed")}
+				name := filters[b.Filter]
+				dropdown(c, "task-status-filter", &name, filters).Label(T("Filter task status")).Width(160).OnChange(func() {
+					b.Filter = slices.Index(filters, name)
+					if b.Filter == 5 {
+						b.ShowDone = true
+					}
+				})
+			}
+		})
+		if b.View == 0 {
+			a.taskProgressView(c)
+			return
+		}
 		for row := range 2 {
 			ui.Row(c.Key(row)).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Gap(12).Children(func() {
 				for col := range 2 {
@@ -414,7 +472,7 @@ func (a *App) taskProjectPicker(c *ui.Context, key string, selected *string) ui.
 }
 
 func (a *App) taskCard(c *ui.Context, t workspace.Task) {
-	busy := a.taskStart.Busy && a.taskStart.ID == t.ID
+	busy := a.taskBusy(t.ID)
 	row := ui.Row(c.Key("card")).FillWidth().MinHeight(40).Padding(8, 6, 8, 10).Gap(10).AlignItems(ui.Start).Radius(radiusControl).
 		Background(controlFace).Border(1, edge)
 	hot := row.Hovered() || row.FocusWithin() || busy
@@ -427,7 +485,7 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 		if done {
 			label = Tf("Restore %s", t.Title)
 		}
-		check := ui.CheckboxBase(c.Key("done"), &done).Label(label).Size(16, 16).Margin(2, 0, 0, 0).Radius(8).Border(1.5, faint).Center().Disabled(busy)
+		check := ui.CheckboxBase(c.Key("done"), &done).Label(label).Size(16, 16).Margin(2, 0, 0, 0).Radius(8).Border(1.5, faint).Center().Disabled(busy || t.Merge != nil)
 		if done {
 			check.Background(green).Border(1.5, green)
 		} else if check.Hovered() {
@@ -449,29 +507,45 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 			if t.Done {
 				title.TextColor(faint).Strikethrough()
 			}
-			if t.Notes != "" || !t.Started.IsZero() {
-				ui.Row(c.Key("meta")).Height(16).Gap(6).MinWidth(0).Children(func() {
-					if !t.Started.IsZero() && !t.Done {
-						ui.Box(c).Size(6, 6).Radius(3).Background(accent)
-					}
-					if t.Notes != "" {
-						icon(c, "list").Size(12, 12).TextColor(faint).Tooltip(T("Task notes"))
-					}
-				})
-			}
+			a.taskProgressMeta(c, t)
 		}).OnClick(func() { a.editTask(t.ID, t.Quadrant) })
+		if a.tasks.View == 0 && !t.Done {
+			label := T("Start")
+			if t.Status == "failed" {
+				label = T("Retry")
+			}
+			if !t.Started.IsZero() {
+				label = T("Open workspace")
+			}
+			if taskMergeAction(t) {
+				label = T("Review & merge")
+			}
+			if busy {
+				label = T("Starting…")
+				if a.taskMergeBusy() {
+					label = T("Merging…")
+				}
+			}
+			button(c, "task-primary", label).Height(28).Shrink(0).Disabled(busy).OnClick(func() { a.taskPrimary(t.ID) })
+		}
 		// The actions lie over the end of the card under the pointer, so
 		// that at rest the title takes the whole width.
-		if !hot {
+		if !hot && a.tasks.View != 0 {
 			return
 		}
-		ui.Row(c.Key("actions")).Absolute().Right(5).Top(7).Height(26).Padding(0, 1).Gap(1).Radius(radiusControl).Background(controlFace).
-			Border(1, edge).Children(func() {
-			if !t.Done {
+		actions := ui.Row(c.Key("actions")).Height(26).Padding(0, 1).Gap(1).Radius(radiusControl).Background(controlFace)
+		if a.tasks.View != 0 {
+			actions.Absolute().Right(5).Top(7).Border(1, edge)
+		}
+		actions.Children(func() {
+			if !t.Done && a.tasks.View != 0 {
 				label := T("Start")
 				ic := "play"
 				if !t.Started.IsZero() {
 					label, ic = T("Open workspace"), "arrow"
+				}
+				if taskMergeAction(t) {
+					label = T("Review & merge")
 				}
 				if busy {
 					label = T("Starting…")
@@ -484,6 +558,9 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 				}
 				if m.Item(T("Edit task")).Chosen() {
 					a.editTask(t.ID, t.Quadrant)
+				}
+				if t.Worktree != "" && !t.Done && m.Item(T("Review & merge")).Disabled(busy).Chosen() {
+					a.openTaskMerge(t.ID)
 				}
 				for q, name := range quadrantNames() {
 					if m.Item(name).Disabled(q == t.Quadrant).Chosen() {
@@ -505,9 +582,13 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 func (a *App) taskDialogs(c *ui.Context) {
 	modal(c, "task-edit", &a.taskEdit.Open, 540, func() {
 		f := &a.taskEdit
-		dialogTitle(c, T("Edit task"))
+		title := T("Edit task")
+		if f.ID != "" {
+			title = T("Task details")
+		}
+		dialogTitle(c, title)
 		ui.TextInput(c.Key("task-title"), &f.Title).Label(T("Task title")).Placeholder(T("Task title")).Height(heightControl).AutoFocus()
-		ui.TextArea(c.Key("task-notes"), &f.Notes).Label(T("Task notes")).Placeholder(T("Details for the agent…")).Height(170)
+		ui.TextArea(c.Key("task-notes"), &f.Notes).Label(T("Task notes")).Placeholder(T("Details for the agent…")).Height(110)
 		ui.Row(c.Key("task-options")).FillWidth().Gap(8).Children(func() {
 			name := quadrantNames()[max(0, min(f.Quadrant, 3))]
 			dropdown(c, "quadrant", &name, quadrantNames()).Label(T("Priority")).Grow(1).Basis(0).MinWidth(0).OnChange(func() { f.Quadrant = slices.Index(quadrantNames(), name) })
@@ -519,13 +600,25 @@ func (a *App) taskDialogs(c *ui.Context) {
 				a.taskProjectPicker(c, "task-edit-project", &f.ProjectID).Label(T("Project")).Grow(1).Basis(0).MinWidth(0).Disabled(started)
 			}
 		})
+		if t := a.state.Task(f.ID); t != nil {
+			a.taskHistoryView(c, *t)
+		}
 		if f.Error != "" {
 			ui.Text(c, f.Error).TextColor(red).FontSize(textBody)
 		}
 		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+			if t := a.state.Task(f.ID); t != nil && t.Worktree != "" {
+				if !t.Done {
+					button(c, "task-detail-merge", T("Review & merge")).Disabled(a.taskBusy(t.ID)).OnClick(func() { a.openTaskMerge(t.ID) })
+				} else {
+					button(c, "task-detail-workspace", T("Open workspace")).OnClick(func() { f.Open = false; a.openTaskWorkspace(t.ID) })
+				}
+				ui.Box(c).Grow(1)
+			}
 			button(c, "cancel", T("Cancel")).OnClick(func() { f.Open = false })
 			primaryButton(c, "save-task", T("Save task")).OnClick(a.saveTask)
 		})
 	})
 	a.taskStartDialog(c)
+	a.taskMergeDialog(c)
 }

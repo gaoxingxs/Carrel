@@ -162,6 +162,7 @@ func (a *App) setStatus(id string, l *liveSession, next agentStatus) {
 	next.Since = time.Now()
 	next.Seen = a.watching(id)
 	l.Status = next
+	a.recordTaskTerminal(id, l)
 	if v := a.chats[id]; v != nil && (next.needsYou() || next.State == "done") {
 		v.questionUntil = time.Now().Add(3 * time.Second)
 	}
