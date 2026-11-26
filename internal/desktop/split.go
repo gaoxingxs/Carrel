@@ -143,7 +143,12 @@ func (a *App) terminalPaneWith(c *ui.Context, id string, l *liveSession, focus, 
 		v := a.chatFor(id)
 		ui.Box(c.Key("pane-body")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 			if v != nil && !v.terminal {
-				ui.Column(c.Key("chat-view")).Absolute().Fill().Transition(paneEnter).Children(func() { a.conversationPane(c, id, l, v, focus) })
+				pane := ui.Column(c.Key("chat-view")).Absolute().Fill().Transition(paneEnter).Children(func() { a.conversationPane(c, id, l, v, focus) })
+				// The composer handles Escape through OnTextKey so IME and
+				// completions keep their keys. Other controls use the pane.
+				if !v.composerFocused {
+					pane.OnShortcut(0, ui.KeyEscape, func() { a.escapeChat(id, v) })
+				}
 			} else {
 				ui.Column(c.Key("terminal-view")).Absolute().Fill().Transition(paneEnter).Children(func() {
 					tv := terminal.View(c.Key("term-"+id), l.Term).Grow(1).FillWidth().MinHeight(0)

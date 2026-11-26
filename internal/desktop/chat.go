@@ -54,6 +54,8 @@ type chatView struct {
 	list                         ui.ListState
 	md                           markdown.Options
 	draft, err, inputErr         string
+	history                      chatHistory
+	composerFocused, escaping    bool
 	status                       agents.ChatStatus
 	attachments                  []string
 	pasting                      int
@@ -153,6 +155,8 @@ func (a *App) chatFor(id string) *chatView {
 		v.commandWaiting = prev.commandWaiting
 		v.inputErr, v.pasting, v.sending, v.paste = prev.inputErr, prev.pasting, prev.sending, prev.paste
 		v.outbox, v.outKey = prev.outbox, prev.outKey
+		v.history.sent = prev.history.sent
+		v.escaping = prev.escaping
 		// The new transcript counts the person's messages afresh.
 		for i, o := range v.outbox {
 			if o.want > 0 {
@@ -452,6 +456,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 
 func (v *chatView) reset(g uint64) {
 	v.closeNativeChat()
+	v.history.reset()
 	v.revision++
 	if v.generation > 0 {
 		v.find.focusHit = nil
@@ -606,7 +611,7 @@ func (a *App) canChatSend(id string, v *chatView) bool {
 
 // canChatDeliver: a waiting message can go to the CLI now.
 func (a *App) canChatDeliver(id string, v *chatView) bool {
-	return a.canChatSend(id, v) && !v.sending
+	return a.canChatSend(id, v) && !v.sending && !v.escaping
 }
 
 // sendChat queues the composer's message and empties the composer. The
@@ -637,7 +642,9 @@ func (a *App) sendChat(id string, v *chatView, text string) bool {
 		return false
 	}
 	v.outKey++
-	v.outbox = append(v.outbox, &chatOutgoing{key: v.outKey, text: text, draft: draft, attachments: attachments})
+	o := &chatOutgoing{key: v.outKey, text: text, draft: draft, attachments: attachments}
+	v.outbox = append(v.outbox, o)
+	v.history.remember(o)
 	v.draft, v.attachments, v.inputErr = "", nil, ""
 	v.complete = chatComplete{}
 	v.list.ScrollToEnd()

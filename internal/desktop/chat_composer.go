@@ -148,21 +148,33 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 							return false
 						}
 						return a.pasteChat(id, v, svc.ReadClipboardData())
-					}).
-					OnTextKey(func(k ui.TextKey) bool {
-						if v.chatCompleteKey(k) {
-							return true
-						}
-						if k.Key != ui.KeyEnter || k.Mods != 0 {
-							return false
-						}
-						v.draft = k.Text()
-						a.sendChat(id, v, v.draft)
-						return true
 					})
+				a.chatHistoryInput(v, input)
+				start, end := input.TextSelection()
+				frameText := v.draft
+				input.OnTextKey(func(k ui.TextKey) bool {
+					if v.chatCompleteKey(k) {
+						return true
+					}
+					if k.Mods == 0 && k.Key == ui.KeyEscape {
+						return a.escapeChat(id, v)
+					}
+					if v.chatHistoryKey(k, frameText, start, end) {
+						return true
+					}
+					if k.Key != ui.KeyEnter || k.Mods != 0 {
+						return false
+					}
+					v.draft = k.Text()
+					if a.sendChat(id, v, v.draft) {
+						k.SetText("")
+					}
+					return true
+				})
 				if focus {
 					input.AutoFocus()
 				}
+				v.composerFocused = input.Focused()
 				a.chatCompletion(id, v, input)
 				ui.Row(c.Key("chat-composer-tools")).FillWidth().Height(32).Gap(6).Children(func() {
 					iconButton(c, "attach-files", "plus", T("Attach files")).Size(30, 30).Radius(15).TextColor(muted).Disabled(v.pasting > 0).OnClick(func() { a.pickChatFiles(id) })

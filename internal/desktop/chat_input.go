@@ -27,8 +27,9 @@ type chatOutgoing struct {
 	err         string
 	// at: when Enter was sent. want: how many of the person's messages the
 	// conversation has once it holds this one.
-	at   time.Time
-	want int
+	at          time.Time
+	want        int
+	historyPath string // transcript in which want identifies this submission
 }
 
 type outState int
@@ -177,6 +178,7 @@ func (v *chatView) settleOutbox() {
 // entered marks o as sent to the CLI: the conversation holds it once it has
 // one more of the person's messages than now, after those before it.
 func (v *chatView) entered(o *chatOutgoing) {
+	o.historyPath = v.path
 	if chatCommand(o.text) {
 		// A command adds none of the person's messages: entered, it is
 		// done, and counts for none after it.

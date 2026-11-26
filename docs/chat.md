@@ -13,6 +13,8 @@ Agent 自带的子智能体可从 Chat 顶部入口和委派调用下的卡片�
 - 上翻阅读时，新消息不会抢滚动位置；“Jump to latest”恢复跟随。分屏分别保存阅读位置和草稿。
 - 支持 Markdown 与代码复制。参考 [Orca](https://github.com/stablyai/orca) 的 Chat UI：连续的工具调用合成一行（“读取了 2 个文件，运行了 1 条命令”），失败数单独标出，展开后每次调用一行（动作 + 文件/命令/模式），再展开看输入、diff 和输出；读写文件的调用可直接打开文件。目标在增量索引时从工具输入中取出，不额外读取正文。用户消息为右侧气泡，过长时折叠；时间与复制在悬停时出现，不占行高；Agent 工作中时末行显示已用时间。超过 12,000 字节的正文可在原生只读编辑器查看全文。
 - Enter 发送，Shift+Enter 换行；中文输入法组词时不发送。普通消息最多 64 KiB。
+- Esc 通过同一个终端连接发送给 CLI，中止当前任务或退出 CLI 菜单；补全、搜索和应用弹窗优先处理 Esc。取消时停止尚未发出的 Enter 和排队消息，草稿保留。发送前在后台核对进程，退出、断连或切换终端后不向旧目标输入。
+- 输入框首行按 ↑ 回看之前发送的内容，末行按 ↓ 前进，回到末尾恢复未发送草稿及附件。支持已有记录、尚未写入记录的发送内容和当前窗口发送过的命令；补全菜单、选区、带修饰键的方向键及中文组词保留原行为。历史正文复用后台按需读取，最多浏览最近 100 条记录，另保留最多 100 条／1 MiB 的本地提交；分屏独立。
 - 输入区显示会话记录中的模型、思考等级和当前上下文占用，下方显示该对话的项目与分支。Codex 使用 `last_token_usage` 和 `model_context_window`；Claude/Pi 显示最近请求包含缓存与输出的 token 数。源未提供总容量时不推算百分比，未提供思考等级时显示 `—`。子代理（sidechain）、meta 记录和 Claude 的 `<synthetic>` 错误占位不计入。元数据在增量索引解析消息的同一次 JSON 解码中读取，不另加文件轮询或二次解码。
 - 支持粘贴剪贴板图片、文件以及添加附件。图片保存为本地 PNG，附件在草稿内可移除，切换 Chat/Terminal 后保留；发送时以 `Attached file: <path>` 提交给原 CLI 读取，不上传到另一服务，也不通过私有协议注入模型图片。保存文件在后台完成，发送前等待保存结束。
 - 发送先粘贴，屏幕出现对应回显（或 Codex 的 `[Pasted Content N chars]` 占位）并持续 300 ms 后再发送独立 Enter，避开 [Codex 的 120 ms 粘贴保护窗口](https://github.com/openai/codex/blob/main/codex-rs/tui/src/bottom_pane/paste_burst.rs)。屏幕出现菜单时不输入；选项全部来自本条消息的编号列表不算菜单。
@@ -30,6 +32,8 @@ Agent 自带的子智能体可从 Chat 顶部入口和委派调用下的卡片�
 - 模型菜单复用已有可见终端探测，没有额外常驻轮询；分支列表仅打开时读取，所有 Git 操作在后台执行。
 
 `TestChatNativePTYModelPicker` 在 Windows ConPTY 中运行本地模拟 CLI，验证输入 `/model`、选择模型、选择思考等级、实际结果写盘和进程退出后的输入保护。未调用真实模型。`ui.NewTester` 覆盖补全、草稿保留、菜单布局与会话仓库的分支切换；Git 测试覆盖冲突拒绝、过期分支和 worktree 占用。
+
+键盘回归按四种 Chat 智能体各自的记录格式验证 Esc 与输入历史，覆盖分屏隔离、中文组词、补全／搜索优先、长消息完整读取、附件及草稿恢复、取消延迟 Enter 和过期进程保护。`TestChatNativePTYModelPicker` 与 `TestChatHerdrCoreKeyboard` 还用本地模拟 CLI 验证任务中止后进程继续存活、Esc 退出菜单、↑ 重用命令及最终进程退出；后者需设置 `CARREL_TEST_HC=1` 和 `MYGO_GHOSTTY_VT`。OpenCode、Antigravity CLI 目前没有 Chat 记录适配，继续使用原生 Terminal 键盘行为。
 
 ## 在 Chat 回答
 

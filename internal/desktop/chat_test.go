@@ -619,13 +619,14 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore bool) {
 }
 
 func TestChatSplitKeepsDraftsAndViewsIndependent(t *testing.T) {
-	a, id, _ := chatFixture(t, 4)
+	a, id, firstConn := chatFixture(t, 4)
 	s := *a.state.Session("session")
 	s.ID = "second-session"
 	a.state.Sessions = append(a.state.Sessions, s)
 	s.ID = "second-terminal"
 	a.terminals = append(a.terminals, s)
-	term, err := terminal.New(terminal.Options{Conn: &echoConn{out: make(chan []byte, 16), done: make(chan struct{})}, NoBlink: true, Theme: terminalTheme()})
+	secondConn := &echoConn{out: make(chan []byte, 16), done: make(chan struct{})}
+	term, err := terminal.New(terminal.Options{Conn: secondConn, NoBlink: true, Theme: terminalTheme()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,6 +646,32 @@ func TestChatSplitKeepsDraftsAndViewsIndependent(t *testing.T) {
 	tt.Frame()
 	if !second.active || first.currentUser() != 0 {
 		t.Fatal("split switch moved other conversation")
+	}
+	first.history.remember(&chatOutgoing{draft: "first history"})
+	second.history.remember(&chatOutgoing{draft: "second history"})
+	var fields []ui.AccessInfo
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleTextField && info.Name == T("Message") {
+			fields = append(fields, info)
+		}
+	}
+	if len(fields) != 2 {
+		t.Fatalf("expected two composers, got %d", len(fields))
+	}
+	right := fields[0].Bounds
+	if fields[1].Bounds.X > right.X {
+		right = fields[1].Bounds
+	}
+	tt.ClickAt(right.X+right.W/2, right.Y+right.H/2)
+	tt.Key(0, ui.KeyUp)
+	waitUI(t, tt, func() bool { return second.draft == "second history" })
+	if first.draft != "first draft" {
+		t.Fatal("history crossed split panes")
+	}
+	tt.Key(0, ui.KeyEscape)
+	waitUI(t, tt, func() bool { return typedInput(secondConn) == "\x1b" })
+	if typedInput(firstConn) != "" {
+		t.Fatal("Escape reached the other split pane")
 	}
 }
 

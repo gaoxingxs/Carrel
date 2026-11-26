@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,25 +9,63 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"carrel/internal/gitrepo"
+	"carrel/internal/hc"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestChatNativePTYModelPicker(t *testing.T) {
+	testChatPTYKeyboard(t, false)
+}
+
+func TestChatHerdrCoreKeyboard(t *testing.T) {
+	if os.Getenv("CARREL_TEST_HC") != "1" {
+		t.Skip("set CARREL_TEST_HC=1")
+	}
+	testChatPTYKeyboard(t, true)
+}
+
+func testChatPTYKeyboard(t *testing.T, useCore bool) {
+	t.Helper()
 	if runtime.GOOS != "windows" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires Windows ConPTY")
 	}
 	fixture, store := buildFixture(t), t.TempDir()
-	a := testApp(t)
+	var a *App
+	var core *hc.Client
+	if useCore {
+		a, core = coreApp(t, t.TempDir())
+	} else {
+		a = testApp(t)
+		go a.monitorProcesses()
+	}
 	a.state.Shell = []string{"powershell.exe", "-NoLogo", "-NoProfile"}
-	a.state.LocalTerminals = true
+	a.state.LocalTerminals = !useCore
 	a.state.Projects = []workspace.Project{{ID: "picker", Name: "Picker test", Root: shellDir(t)}}
 	a.state.ActiveProject = "picker"
-	go a.monitorProcesses()
 	tt := ui.NewTester(a.view, 1200, 900)
-	a.createTerminal()
+	if useCore {
+		labels := a.coreLabels()
+		labels["carrel.spike"], labels[labelID] = "1", workspace.ID()
+		labels[labelProject], labels[labelAgent], labels[labelName] = "picker", "Shell", "Chat keyboard verification"
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		tm, err := core.Run(ctx, hc.RunOptions{Argv: a.state.Shell, Cwd: a.state.Projects[0].Root, Labels: labels, Size: &hc.Size{Cols: 120, Rows: 32}, Display: coreDisplay()})
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if !a.discard(core, tm.Address, true) {
+				t.Errorf("failed to remove test terminal %s", tm.Address)
+			}
+		})
+		a.coreReady(core, []hc.Terminal{tm})
+	} else {
+		a.createTerminal()
+	}
 	id := a.state.ActiveSession
 	term := a.live[id].Term
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") })
@@ -42,8 +81,27 @@ func TestChatNativePTYModelPicker(t *testing.T) {
 	v := a.chatFor(id)
 	v.terminal = false
 	tt.Frame()
+	// A working turn handles bare Escape without terminating the CLI.
+	typeField(t, tt, T("Message"), "/work")
+	tt.Key(0, ui.KeyEnter)
+	waitUI(t, tt, func() bool { return !v.sending && strings.Contains(term.Text(), "CARREL_TASK_WORKING") })
+	tt.Key(0, ui.KeyEscape)
+	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "CARREL_PICKER_READY") })
+	interrupted, err := os.ReadFile(filepath.Join(store, "interrupted.txt"))
+	if err != nil || string(interrupted) != "\x1b" || !a.live[id].Running {
+		t.Fatalf("PTY interruption: %q %v", interrupted, err)
+	}
+	waitUI(t, tt, func() bool { return !v.commandWaiting })
 	typeField(t, tt, T("Message"), "/model")
 	waitUI(t, tt, func() bool { return len(v.complete.items) > 0 })
+	tt.Key(0, ui.KeyEnter)
+	waitUI(t, tt, func() bool { return !v.sending && v.question != nil && v.question.Editor == "picker" })
+	// Escape from the Chat composer must cancel through the real ConPTY.
+	click(t, tt, T("Message"))
+	tt.Key(0, ui.KeyEscape)
+	waitUI(t, tt, func() bool { return v.question == nil && strings.Contains(term.Text(), "CARREL_PICKER_READY") })
+	tt.Key(0, ui.KeyUp)
+	waitUI(t, tt, func() bool { return v.draft == "/model" })
 	tt.Key(0, ui.KeyEnter)
 	waitUI(t, tt, func() bool { return !v.sending && v.question != nil && v.question.Editor == "picker" })
 	click(t, tt, "fixture/b")

@@ -36,6 +36,8 @@ func runPicker(store string) {
 		screen.WriteString("\x1b[2J\x1b[H")
 		if stage == 0 {
 			fmt.Fprintf(&screen, "CARREL_PICKER_READY\r\n› %s\r\n? for shortcuts", draft)
+		} else if stage == 3 {
+			screen.WriteString("CARREL_TASK_WORKING\r\nWorking · esc to interrupt\r\n› ")
 		} else {
 			title, options := "Select Model and Effort", []string{"fixture/a", "fixture/b", "fixture/c"}
 			if stage == 2 {
@@ -62,12 +64,22 @@ func runPicker(store string) {
 				if strings.TrimSpace(draft) == "/model" && time.Since(pasted) >= 200*time.Millisecond {
 					stage, selected = 1, 0
 				}
+				if strings.TrimSpace(draft) == "/work" && time.Since(pasted) >= 200*time.Millisecond {
+					stage = 3
+				}
 			case strings.HasPrefix(key, "\x1b[200~"):
 				draft += strings.TrimSuffix(strings.TrimPrefix(key, "\x1b[200~"), "\x1b[201~")
 				pasted = time.Now()
 			default:
 				draft += key
 				pasted = time.Now()
+			}
+			continue
+		}
+		if stage == 3 {
+			if key == "\x1b" {
+				_ = os.WriteFile(filepath.Join(store, "interrupted.txt"), []byte(key), 0600)
+				stage, draft = 0, ""
 			}
 			continue
 		}
