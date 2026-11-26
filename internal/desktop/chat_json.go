@@ -504,7 +504,7 @@ func (a *App) jsonText(c *ui.Context, v *chatView, j *chatJSON) {
 	}
 	ui.RichText(c.Key("json-text"), spans...).Font(a.monoFont()).FontSize(textSmall).Selectable().FillWidth().Padding(0, 72, 0, 0)
 	if j.lines > lines {
-		button(c, "full-json", T("Read full message")).Height(heightSmall).FontSize(textSmall).Margin(6, 0, 0, 0).OnClick(func() { a.openChatDetail(v, j.pretty) })
+		button(c, "full-json", T("Read full message")).Height(heightSmall).FontSize(textSmall).Margin(6, 0, 0, 0).OnClick(func() { a.openChatSource(v, j.pretty) })
 	}
 }
 

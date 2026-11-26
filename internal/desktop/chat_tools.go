@@ -417,12 +417,12 @@ func (a *App) chatOutputBody(c *ui.Context, v *chatView, result agents.ChatRef) 
 		a.jsonView(c, v, result.ID, j, false)
 		return
 	}
-	a.chatCode(c, v, text, ready)
+	a.chatCode(c, v, text, ready, result)
 }
 
 // chatCode is a call's input or output: monospace on a block, its end
 // behind Read full message when long.
-func (a *App) chatCode(c *ui.Context, v *chatView, text string, ready bool) {
+func (a *App) chatCode(c *ui.Context, v *chatView, text string, ready bool, result ...agents.ChatRef) {
 	if text == "" && !ready {
 		ui.Text(c, T("Loading…")).FontSize(textBody).TextColor(faint)
 		return
@@ -442,7 +442,13 @@ func (a *App) chatCode(c *ui.Context, v *chatView, text string, ready bool) {
 		ui.Text(c.Key("text"), strings.TrimRight(shown, "\n")).Font(a.monoFont()).FontSize(textSmall).TextColor(fg).Selectable().FillWidth()
 	})
 	if long {
-		button(c, "full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatDetail(v, text) })
+		button(c, "full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() {
+			if len(result) > 0 {
+				a.openChatRefDetail(v, result[0], text)
+			} else {
+				a.openChatSource(v, text)
+			}
+		})
 	}
 }
 

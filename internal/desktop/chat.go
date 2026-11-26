@@ -15,7 +15,6 @@ import (
 	"carrel/internal/remote"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
@@ -79,7 +78,7 @@ type chatView struct {
 	activity                     chan bool
 	lastUsed                     time.Time
 	detailOpen                   bool
-	detail                       *editor.State
+	detail                       *chatDetailView
 	question                     *remote.Question
 	questionReading              bool
 	questionAfter, questionUntil time.Time

@@ -138,7 +138,7 @@ func (a *App) chatRow(c *ui.Context, v *chatView, i int) {
 					ui.Text(c, shown).FontSize(textBody).TextColor(red).Selectable().Grow(1).MinWidth(0)
 				})
 				if long {
-					button(c, "full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatDetail(v, text) })
+					button(c, "full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatSource(v, text) })
 				}
 				a.chatMessageActions(c, r, text, ready, hot, false)
 				return
@@ -267,13 +267,6 @@ func (a *App) chatText(c *ui.Context, v *chatView, text string, ready, md bool) 
 	}
 }
 
-func (a *App) openChatDetail(v *chatView, text string) {
-	go func() {
-		state := &editor.State{Buffer: editor.NewBuffer(text), ReadOnly: true, SoftWrap: true, Label: T("Full message")}
-		a.post(func() { v.detail = state; v.detailOpen = true })
-	}()
-}
-
 func (a *App) chatDetail(c *ui.Context, v *chatView) {
 	if !v.detailOpen {
 		v.detail = nil
@@ -287,12 +280,30 @@ func (a *App) chatDetail(c *ui.Context, v *chatView) {
 		panel.Width(900).MaxWidthPercent(92).Height(650).MaxHeightPercent(88).Clip()
 		ui.Row(c).Height(38).Padding(0, 12).Children(func() {
 			ui.Text(c, T("Full message")).FontSize(textBody).Grow(1)
+			if d := v.detail; d != nil {
+				glyph, label := "code", T("Show source")
+				if !d.preview {
+					glyph, label = "eye", T("Show preview")
+				}
+				iconButton(c, "full-message-mode", glyph, label).OnClick(func() { d.preview = !d.preview })
+				iconButton(c, "copy-full-message", "copy", T("Copy message")).OnClick(func() { c.WriteClipboard(d.text) })
+			}
 			iconButton(c, "close-full-message", "close", T("Close")).OnClick(func() { v.detailOpen = false })
 		})
-		if v.detail != nil {
-			v.detail.Font = ui.Font{Family: a.monoFont(), Size: textLabel}
-			v.detail.Theme = a.codeTheme()
-			editor.View(c, v.detail).Grow(1).FillWidth().MinHeight(0)
+		if d := v.detail; d != nil {
+			if d.preview {
+				if d.md.Theme == nil {
+					d.md.Theme = &markdown.Theme{FontSize: textTitle, LineHeight: 1.55}
+				}
+				d.md.Theme.CodeFont = a.monoFont()
+				ui.Scroll(c.Key("full-message-preview")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+					markdown.View(c.Key(d), d.rendered, &d.md).FillWidth().Padding(12, 24, 24, 24)
+				})
+			} else {
+				d.Font = ui.Font{Family: a.monoFont(), Size: textLabel}
+				d.Theme = a.codeTheme()
+				editor.View(c.Key(d), d.State).Grow(1).FillWidth().MinHeight(0)
+			}
 		}
 	})
 	if !v.detailOpen {

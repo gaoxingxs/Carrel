@@ -416,7 +416,7 @@ func (a *App) chatSearchText(c *ui.Context, v *chatView, r agents.ChatRef, text 
 		ui.Text(c, "…").TextColor(faint)
 	}
 	if start > 0 || end < len(text) {
-		button(c, "search-full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatDetail(v, text) })
+		button(c, "search-full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatRefDetail(v, r, text) })
 	}
 	return true
 }

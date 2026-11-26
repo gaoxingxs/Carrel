@@ -226,6 +226,6 @@ func (a *App) chatToolDiff(c *ui.Context, v *chatView, id, text string) bool {
 			}
 		})
 	}
-	button(c, "raw-tool-input", T("View tool input")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatDetail(v, text) })
+	button(c, "raw-tool-input", T("View tool input")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatSource(v, text) })
 	return true
 }
