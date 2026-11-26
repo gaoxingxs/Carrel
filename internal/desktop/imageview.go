@@ -409,6 +409,7 @@ func (a *App) pictureView(c *ui.Context, p *preview) {
 		ui.Box(c).Grow(1)
 		ui.Text(c, pictureFacts(pic)).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0)
 		if popup {
+			a.openDocumentButton(c, d)
 			iconButton(c, "popup-close", "close", Tf("Close %s", p.Title)).Size(26, 26).OnClick(a.closePopup)
 		}
 	})

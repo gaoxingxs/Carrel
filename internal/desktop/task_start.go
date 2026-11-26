@@ -293,17 +293,7 @@ func (a *App) taskStartDialog(c *ui.Context) {
 		}
 		ui.Text(c, t.Title).FontSize(textTitle).FontWeight(600).MaxLines(3)
 		field(c, T("Project"), func() {
-			ids := make([]string, len(a.state.Projects))
-			for i, p := range a.state.Projects {
-				ids[i] = p.ID
-			}
-			name := func(id string) string {
-				if p := a.state.Project(id); p != nil {
-					return p.Name
-				}
-				return id
-			}
-			dropdownOf(c, "task-project", &f.ProjectID, ids, name, T("Choose a project")).Label(T("Task project")).FillWidth().Disabled(f.Busy || t.Worktree != "")
+			a.taskProjectPicker(c, "task-project", T("Task project"), &f.ProjectID, true).FillWidth().Disabled(f.Busy || t.Worktree != "")
 		})
 		if len(a.state.Projects) == 0 {
 			button(c, "add-project-for-task", T("Add project")).OnClick(func() { f.Open = false; a.editProject(""); a.projectForm.TaskID = t.ID })

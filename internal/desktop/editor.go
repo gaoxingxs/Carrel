@@ -450,9 +450,25 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 			button(c, "save", T("Save")).Height(heightSmall).Tooltip(cmdShortcut("S")).OnClick(func() { a.saveDocument(d, false) })
 		}
 		if popup {
+			a.openDocumentButton(c, d)
 			iconButton(c, "popup-close", "close", Tf("Close %s", p.Title)).Size(26, 26).OnClick(a.closePopup)
 		}
 	})
+}
+
+// Open the saved file through the OS association. A commit snapshot has no
+// matching file on disk, so it must not silently open the working copy.
+func (a *App) openDocumentButton(c *ui.Context, d *document) {
+	if d.rev != "" {
+		return
+	}
+	b := iconButton(c, "open-default", "external", T("Open with default app")).Size(26, 26).
+		Disabled(d.file.Missing || d.Path == "").OnClick(func() {
+		a.openTarget(linkTarget{Path: d.Path, System: true})
+	})
+	if d.dirty() {
+		b.Tooltip(T("Open the saved file with the default app"))
+	}
 }
 
 // shortPath is a file's path within the project, or its full path when it

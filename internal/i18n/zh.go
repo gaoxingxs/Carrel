@@ -2,6 +2,8 @@ package i18n
 
 // zh is Simplified Chinese.
 var zh = map[string]string{
+	"Open with default app":                    "使用默认应用打开",
+	"Open the saved file with the default app": "使用默认应用打开已保存的文件",
 	"Palette":                 "配色",
 	"Text size":               "文字大小",
 	"Smaller":                 "较小",
