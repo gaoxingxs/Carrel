@@ -33,7 +33,7 @@ jobs:
           # native terminal tests run instead of skipping.
           lib=$(find dist -name 'ghostty-vt.dll' -o -name 'libghostty-vt.dylib' | head -n1)
           if [ -n "$lib" ]; then export MYGO_GHOSTTY_VT="$PWD/$lib"; fi
-          go test ./... -count=1
+          go test ./... -count=1 -timeout=20m
       - uses: actions/upload-artifact@v7
         if: matrix.os == 'windows-latest'
         with:

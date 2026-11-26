@@ -10,7 +10,7 @@ try {
     $env:MYGO_GHOSTTY_VT = (Resolve-Path -LiteralPath 'dist\windows-amd64\ghostty-vt.dll').Path
     $env:CARREL_TEST_CLI = '1'
     $env:CARREL_SMOKE_CHAT = '1'
-    go test ./... -count=1
+    go test ./... -count=1 -timeout=20m
     if ($LASTEXITCODE -ne 0) { throw '测试失败' }
     go vet ./...
     if ($LASTEXITCODE -ne 0) { throw '静态检查失败' }

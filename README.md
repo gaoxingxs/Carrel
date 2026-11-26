@@ -1,12 +1,12 @@
 # Carrel
 
-一个使用 **Go + MyGo v0.9.2 Native UI** 开发的 Agent CLI 桌面工作台。窗口、文件树、Git 面板、弹窗和终端均由原生 UI 绘制，没有 WebView 或 JavaScript 前端。
+一个使用 **Go + MyGo v0.10.0 Native UI** 开发的 Agent CLI 桌面工作台。窗口、文件树、Git 面板、弹窗和终端均由原生 UI 绘制，没有 WebView 或 JavaScript 前端。
 
-![原生工作台](artifacts/native-welcome.png)
+![原生工作台](docs/images/native-workspace.png)
 
 ## 使用
 
-Windows 直接打开 `dist/windows-amd64/Carrel.exe`。请保留同目录的 `ghostty-vt.dll`，它是原生终端的模拟器。
+从 [GitHub Releases](https://github.com/gaoxingxs/Carrel/releases/latest) 下载 Windows amd64 安装包或便携 ZIP。安装包按用户安装；便携包完整解压后打开 `Carrel.exe`，请保留同目录的 `ghostty-vt.dll` 和其他资源。源码构建的程序位于 `dist/windows-amd64/Carrel.exe`。版本变更见 [更新记录](CHANGELOG.md)。
 
 1. 首次打开按引导添加项目（主目录，可加多个附加目录），并可一键安装 herdr-core。
 2. 新建终端（Ctrl+Shift+T），直接运行 `claude`、`codex` 等；或用“启动 Agent”选择 Claude Code、Codex、Antigravity CLI、CodeBuddy Code、Pi、OpenCode 或自定义程序。
@@ -24,7 +24,7 @@ Claude Code、Codex、Pi 和 CodeBuddy 的会话支持原生 **Chat / Terminal**
 
 有 worktree 的项目按“项目 → 主目录 / 工作树 → 会话”显示，点击分支行直接切换，箭头只展开收起。没有 worktree 的项目保持普通列表。项目行的分支图标（Ctrl+Shift+N）打开创建与管理窗口。文件、Git、新终端和外部编辑器跟随所选目录；已有终端继续在原目录运行，切回会恢复本次打开窗口期间上次查看的标签和分屏。支持新建分支、已有分支及发现外部 worktree。移除仅适用于 Carrel 创建的干净目录，需要确认并保留分支和历史；终端未停止、文件未保存、有未跟踪或被忽略文件时会阻止移除。详见 [交互调研、资源开销和验证](docs/worktrees.md)。
 
-变更面板可输入提交信息、暂存全部并提交已暂存内容，未暂存修改保留。也可选择 Codex、Claude Code、Pi 或 CodeBuddy Code 单次生成提交信息，选择会记住，结果可继续编辑。Git 图谱工具栏可推送当前分支，确认远程仓库与目标分支，并可建立上游跟踪；非快进会被拒绝。详情见 [Git 操作](docs/git-actions.md)。
+变更面板按冲突、已暂存、未暂存和未跟踪分组，支持目录／列表切换、路径过滤、批量暂存与取消暂存，并分别预览暂存区和工作区差异。提交信息框默认收起，点击“提交…”后展开；关闭时保留草稿，成功提交后清空并收起。也可选择 Codex、Claude Code、Pi 或 CodeBuddy Code 单次生成提交信息，结果可继续编辑。Git 图谱工具栏可推送当前分支，确认远程仓库与目标分支，并可建立上游跟踪；非快进会被拒绝。详情见 [Git 操作](docs/git-actions.md)。
 
 本机安装了 [herdr-core](https://github.com/herdrdev/herdr-core)（`hc` 在 PATH 中）时，终端运行在 herdr-core 里：关闭窗口只是分离，程序继续运行，再次打开会恢复标签页和画面；关闭标签页或停止会话才会结束程序。未安装时使用本机 ConPTY，关闭窗口即结束终端。设置中显示当前的终端后端。
 
