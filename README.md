@@ -98,6 +98,8 @@ go test ./internal/desktop -run '^$' -bench BenchmarkNativeWorkspace1000Sessions
 
 ## 数据与资源开销
 
+手机访问在「设置 → 手机」开启，支持局域网、手动隧道地址，以及由 Carrel 管理的 Cloudflare Tunnel / Microsoft Dev Tunnels。后两者调用本机官方客户端，生成公网配对二维码，切换方式或关闭访问时回收进程；Cloudflare 支持临时地址、浏览器登录的账号隧道和 Token，账号模式可创建隧道并绑定固定域名；Dev Tunnels 支持微软与 GitHub 设备码登录。安装与连接说明见 [手机访问隧道](docs/phone-tunnels.md)。
+
 默认数据位于 `%APPDATA%/Carrel`（其他平台使用 `os.UserConfigDir()`），包含 `workspace.json`、`history/*.vt`、窗口布局和新建的 `worktrees/<仓库标识>/<工作树ID>`。设置中的 **Data directory / 数据目录** 可以更改存放位置，重启后生效：默认迁移配置和会话记录、已有工作树保留原路径；也可以同时迁移 Carrel 创建的工作树，或使用独立数据空间。原数据保留备份；迁移需要空目标目录。旧版在项目旁创建的工作树仍可访问和管理。详见 [数据目录与迁移](docs/data-directory.md)。
 
 本程序原名 AgentDesk：首次启动会把 `%APPDATA%/AgentDesk` 的数据移到这里，并接管它留在 herdr-core 里的终端；AgentDesk 仍在运行时会提示先关闭它。配置与快照原子写入；文件和 Git 查询、配置和快照写盘在后台执行。使用本机终端时，退出会关闭各伪终端。

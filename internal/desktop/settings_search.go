@@ -36,7 +36,7 @@ func (a *App) settingIndex() []settingEntry {
 		{settingsAgents, "Plus button", []string{"+", "new", "default", "Terminal", "agent", "project", "start"}},
 		{settingsTerminal, "Shell", []string{"PowerShell", "bash", "zsh", "cmd", "Command Prompt"}},
 		{settingsTerminal, "Terminal backend", []string{"herdr-core", "This app", "Where new terminals run"}},
-		{settingsPhone, "Phone access", []string{"mobile", "remote", "QR", "Pair", "Address", "Devices", "Follow your agents from a phone"}},
+		{settingsPhone, "Phone access", []string{"mobile", "remote", "QR", "Pair", "Address", "Devices", "Follow your agents from a phone", "Cloudflare", "devtunnel", "Microsoft", "穿透"}},
 	}
 	if a.coreServer.Path == "" && a.core == nil {
 		e = append(e, settingEntry{settingsTerminal, "Install command", []string{"herdr-core", "install"}})
@@ -49,8 +49,16 @@ func (a *App) settingIndex() []settingEntry {
 		}
 	}
 	if f.phone && a.phoneRunning() {
-		e = append(e, settingEntry{settingsPhone, "Address", []string{"Tunnel", "network", "LAN"}},
+		e = append(e, settingEntry{settingsPhone, "Address", []string{"Tunnel", "network", "LAN", "Cloudflare", "devtunnel", "Microsoft", "穿透"}},
 			settingEntry{settingsPhone, "Pair", []string{"QR", "code", "Pair a phone"}})
+		if a.state.Phone.Provider != "" {
+			e = append(e, settingEntry{settingsPhone, "Tunnel connection", []string{"Cloudflare", "devtunnel", "Microsoft", "Tunnel", "穿透", "login", "install"}})
+		}
+		if a.state.Phone.Provider == "cloudflare" {
+			for _, label := range []string{"Cloudflare mode", "Cloudflare account", "Tunnel name or ID", "Tunnel Token", "Public URL", "Hostname routing", "Origin service"} {
+				e = append(e, settingEntry{settingsPhone, label, []string{"Cloudflare", "Tunnel", "穿透", "login", "token", "domain", "登录", "域名"}})
+			}
+		}
 		if len(a.phone.srv.Devices()) > 0 {
 			e = append(e, settingEntry{settingsPhone, "Devices", []string{"phone", "Can answer", "Watch only"}})
 		}

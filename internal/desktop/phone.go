@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"net"
 	"net/netip"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"carrel/internal/remote"
+	"carrel/internal/tunnel"
 	"github.com/egoist/mygo/ui"
 	"rsc.io/qr"
 )
@@ -31,7 +33,21 @@ type phoneState struct {
 	// refreshFor is the code a refresh is set for, as it runs out.
 	refreshFor string
 	// listen replaces every address on the port, for tests.
-	listen string
+	listen                      string
+	tunnelCancel                context.CancelFunc
+	tunnelDone                  <-chan struct{}
+	tunnelGeneration            uint64
+	tunnelURL                   string
+	tunnelErr                   error
+	tunnelStarting, tunnelLogin bool
+	tunnelMessage               string
+	// Tests replace the external client, keeping the actual UI lifecycle.
+	tunnelRun           func(context.Context, tunnel.Provider, int, func(string)) error
+	cloudflareRun       func(context.Context, int, tunnel.CloudflareOptions, string, func(string)) error
+	cloudflareLogin     func(context.Context, func(string)) error
+	cloudflareConfigure func(context.Context, tunnel.CloudflareOptions, bool) error
+	cloudflareBusy      bool
+	cloudflareStatus    string
 }
 
 var tailnet = netip.MustParsePrefix("100.64.0.0/10")
@@ -61,12 +77,16 @@ func (a *App) startPhone() {
 	}
 	a.syncPhone()
 	a.findPhoneAddresses()
+	if a.state.Phone.Provider != "" && p.tunnelCancel == nil {
+		a.startPhoneTunnel(false, false)
+	}
 }
 
 func (a *App) stopPhone() {
 	p := &a.phone
 	p.pairing = false
 	p.err = ""
+	a.stopPhoneTunnel()
 	if p.srv != nil {
 		p.srv.Stop()
 	}
@@ -217,6 +237,9 @@ func phoneAddresses(port int) []string {
 
 // phoneBase is the page's address the pairing link names.
 func (a *App) phoneBase() string {
+	if a.state.Phone.Provider != "" {
+		return a.phone.tunnelURL
+	}
 	if addr := strings.TrimSpace(a.state.Phone.Address); addr != "" {
 		if !strings.Contains(addr, "://") {
 			addr = "http://" + addr
@@ -299,6 +322,10 @@ func (a *App) phoneSettings(c *ui.Context) {
 	}
 	a.settingRow(c, T("Address"), func() {
 		choices := append(slices.Clone(p.addrs), tunnel)
+		choices = append(choices, phoneTunnelProviders()...)
+		if a.state.Phone.Provider != "" {
+			f.phoneAddress = phoneTunnelName(a.state.Phone.Provider)
+		}
 		// Once the addresses are found, or one was set before.
 		if f.phoneAddress == "" && (len(p.addrs) > 0 || a.state.Phone.Address != "") {
 			f.phoneAddress = a.phoneBase()
@@ -307,6 +334,14 @@ func (a *App) phoneSettings(c *ui.Context) {
 			}
 		}
 		dropdown(c, "phone-address", &f.phoneAddress, choices).Label(T("Address")).Width(240).OnChange(func() {
+			if provider := phoneTunnelProvider(f.phoneAddress); provider != "" {
+				a.state.Phone.Provider = provider
+				a.save()
+				a.startPhoneTunnel(false, false)
+				return
+			}
+			a.state.Phone.Provider = ""
+			a.stopPhoneTunnel()
 			if f.phoneAddress == tunnel {
 				setAddress(f.phoneTunnel)
 				return
@@ -317,41 +352,44 @@ func (a *App) phoneSettings(c *ui.Context) {
 			ui.TextInput(c.Key("phone-tunnel"), &f.phoneTunnel).Label(tunnel).Placeholder("https://…").Grow(1).MinWidth(0).OnChange(func() { setAddress(f.phoneTunnel) })
 		}
 	})
-	a.settingBlock(c, T("Pair"), heightControl, func() {
-		if !p.pairing {
-			button(c, "phone-show-qr", T("Pair a phone")).OnClick(func() { p.pairing = true })
-			return
-		}
-		link := p.srv.Link(a.phoneBase())
-		if link != p.qrFor {
-			p.qrFor = link
-			p.qr, _ = qrImage(link)
-		}
-		code, until := p.srv.Code()
-		if p.refreshFor != code {
-			// A new code, and with it a new QR code, as this one runs out.
-			p.refreshFor = code
-			time.AfterFunc(time.Until(until)+time.Second, func() { a.post(func() {}) })
-		}
-		ui.Box(c.Key("qr")).Size(176, 176).Padding(6).Radius(radiusSurface).Background(ui.Hex("#ffffff")).Shrink(0).Children(func() {
-			if p.qr != nil {
-				ui.Image(c, p.qr).Size(164, 164)
+	a.phoneTunnelSettings(c)
+	if a.phoneBase() != "" {
+		a.settingBlock(c, T("Pair"), heightControl, func() {
+			if !p.pairing {
+				button(c, "phone-show-qr", T("Pair a phone")).OnClick(func() { p.pairing = true })
+				return
 			}
-		})
-		ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
-			// The role the phone pairs in; another spends the code.
-			roles := []string{T("Can answer"), T("Watch only")}
-			segmented(c.Key("pair-role"), &f.pairRole, roles...).Label(T("Pair as")).OnChange(func() {
-				p.srv.SetPairRole(roleOf(f.pairRole))
+			link := p.srv.Link(a.phoneBase())
+			if link != p.qrFor {
+				p.qrFor = link
+				p.qr, _ = qrImage(link)
+			}
+			code, until := p.srv.Code()
+			if p.refreshFor != code {
+				// A new code, and with it a new QR code, as this one runs out.
+				p.refreshFor = code
+				time.AfterFunc(time.Until(until)+time.Second, func() { a.post(func() {}) })
+			}
+			ui.Box(c.Key("qr")).Size(176, 176).Padding(6).Radius(radiusSurface).Background(ui.Hex("#ffffff")).Shrink(0).Children(func() {
+				if p.qr != nil {
+					ui.Image(c, p.qr).Size(164, 164)
+				}
 			})
-			ui.Text(c, code[:3]+" "+code[3:]).Font(a.monoFont()).FontSize(textDisplay).FontWeight(600).Selectable()
-			ui.Text(c, Tf("Expires in %s", humanDuration(max(time.Minute, time.Until(until))))).FontSize(textSmall).TextColor(faint)
-			ui.Row(c).Gap(8).Children(func() {
-				button(c, "phone-copy", T("Copy link")).OnClick(func() { c.WriteClipboard(link) })
-				button(c, "phone-hide-qr", T("Hide")).OnClick(func() { p.pairing = false })
+			ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
+				// The role the phone pairs in; another spends the code.
+				roles := []string{T("Can answer"), T("Watch only")}
+				segmented(c.Key("pair-role"), &f.pairRole, roles...).Label(T("Pair as")).OnChange(func() {
+					p.srv.SetPairRole(roleOf(f.pairRole))
+				})
+				ui.Text(c, code[:3]+" "+code[3:]).Font(a.monoFont()).FontSize(textDisplay).FontWeight(600).Selectable()
+				ui.Text(c, Tf("Expires in %s", humanDuration(max(time.Minute, time.Until(until))))).FontSize(textSmall).TextColor(faint)
+				ui.Row(c).Gap(8).Children(func() {
+					button(c, "phone-copy", T("Copy link")).OnClick(func() { c.WriteClipboard(link) })
+					button(c, "phone-hide-qr", T("Hide")).OnClick(func() { p.pairing = false })
+				})
 			})
 		})
-	})
+	}
 	devices := p.srv.Devices()
 	if len(devices) == 0 {
 		return
