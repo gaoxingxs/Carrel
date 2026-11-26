@@ -70,9 +70,16 @@ func ChatLine(agent string, line []byte) []ChatMessage {
 // chatLine also updates status from the same decode when status is non-nil.
 // Subagent, meta and skipped records do not describe the main session.
 func chatLine(agent string, line []byte, status *ChatStatus) []ChatMessage {
+	return chatLineMode(agent, line, status, false)
+}
+
+// Sidechains are readable only through an explicitly selected child transcript.
+// Main conversations, receipts and search keep excluding them.
+func chatLineMode(agent string, line []byte, status *ChatStatus, child bool) []ChatMessage {
 	var r struct {
 		Type, ID, UUID, ParentID, ParentUUID, Role, Name    string
 		CallID                                              string `json:"call_id"`
+		CallIDCamel                                         string `json:"callId"`
 		Timestamp                                           json.RawMessage
 		IsSidechain, IsMeta                                 bool
 		Message, Payload, Content, Arguments, Input, Output json.RawMessage
@@ -82,8 +89,11 @@ func chatLine(agent string, line []byte, status *ChatStatus) []ChatMessage {
 			Model, RawUsage json.RawMessage
 		}
 	}
-	if json.Unmarshal(line, &r) != nil || r.IsSidechain || r.IsMeta || r.ProviderData.SkipRun {
+	if json.Unmarshal(line, &r) != nil || r.IsSidechain && !child || r.IsMeta || r.ProviderData.SkipRun {
 		return nil
+	}
+	if r.CallID == "" {
+		r.CallID = r.CallIDCamel
 	}
 	if status != nil {
 		switch agent {

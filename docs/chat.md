@@ -6,6 +6,8 @@ Carrel 的桌面 Chat 使用 MyGo v0.10.0 Native UI。Agent 仍由原有 CLI 命
 
 ## 阅读与定位
 
+Agent 自带的子智能体可从 Chat 顶部入口和委派调用下的卡片查看，使用独立的只读原生消息列表。兼容范围、记录格式与资源策略见 [原生子智能体](native-subagents.md)。
+
 - Claude Code、Codex、Pi、CodeBuddy Code 的持久化记录支持 Chat / Terminal 切换；切换不会启动第二个 Agent。尚未绑定记录时显示原终端。
 - 右侧短横线导航可悬停查看提问并点击跳转。Chat 右上角搜索按钮、Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开内联全文搜索，无搜索弹窗。Enter / Shift+Enter 定位下一处 / 上一处，Esc 关闭；命中工具输出时自动展开。左侧搜索和快捷搜索支持跨会话全文查找，详见 [全文搜索与性能](search.md)。
 - 上翻阅读时，新消息不会抢滚动位置；“Jump to latest”恢复跟随。分屏分别保存阅读位置和草稿。

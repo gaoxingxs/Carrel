@@ -48,6 +48,9 @@ var toolKinds = map[string]toolKind{
 }
 
 func toolKindOf(name string) toolKind {
+	if agents.NativeAgentTool(name) {
+		return kindAgent
+	}
 	n := strings.ToLower(strings.TrimSpace(name))
 	if strings.HasPrefix(n, "mcp__") {
 		return kindMCP
@@ -341,6 +344,7 @@ func (a *App) chatToolLine(c *ui.Context, v *chatView, r agents.ChatRef, live bo
 				iconButton(c, "open-file", "file", T("Open file")).Size(24, 24).Margin(0, 4, 0, 0).OnClick(func() { a.openChatFile(v, file) })
 			}
 		})
+		a.nativeChatCards(c, v, r.CallID)
 		// The detail grows open under the line; the output stays folded
 		// under its own line, read only once opened.
 		p := line.AnimateTo("open", openness(open), ui.Snappy)

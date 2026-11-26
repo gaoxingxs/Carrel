@@ -122,11 +122,14 @@ func (a *App) startSmoke(dir string) {
 			case <-time.After(5 * time.Second):
 			}
 		}
-		chatOK, activityOK := false, false
+		chatOK, activityOK, nativeAgentsOK := false, false, false
 		if os.Getenv("CARREL_SMOKE_CHAT") == "1" {
 			chatOK = a.smokeChat(dir, s.ID)
 			if chatOK {
 				activityOK = a.smokeAgentActivity(dir, s.ID)
+			}
+			if os.Getenv("CARREL_SMOKE_NATIVE_AGENTS") == "1" {
+				nativeAgentsOK = a.smokeNativeAgents(dir, s.ID)
 			}
 		}
 		var mem runtime.MemStats
@@ -185,6 +188,9 @@ func (a *App) startSmoke(dir string) {
 		if os.Getenv("CARREL_SMOKE_CHAT") == "1" {
 			report["chatAnchorsAndTerminal"] = chatOK
 			report["agentActivity"] = activityOK
+		}
+		if os.Getenv("CARREL_SMOKE_NATIVE_AGENTS") == "1" {
+			report["chatNativeSubagents"] = nativeAgentsOK
 		}
 		if err != nil {
 			report["captureError"] = err.Error()

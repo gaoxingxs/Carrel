@@ -31,6 +31,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 	if v.err != "" {
 		paneNotice(c, "file", T("Couldn't read the conversation"), red, func() { iconButton(c, "chat-read-error", "more", v.err).Size(24, 24) })
 	}
+	a.nativeChatEntry(c, v)
 	ui.Box(c.Key("chat-body")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		if len(v.refs) == 0 {
 			ui.Column(c).Fill().Center().Gap(10).Children(func() {
@@ -84,6 +85,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		a.chatComposer(c, id, v, focus)
 	}
 	a.chatDetail(c, v)
+	a.nativeChatDialog(c, id, v)
 }
 
 func (a *App) chatRow(c *ui.Context, v *chatView, i int) {

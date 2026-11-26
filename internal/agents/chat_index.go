@@ -27,15 +27,21 @@ type ChatRef struct {
 
 // ChatIndex is owned by one reader goroutine, never by the UI thread.
 type ChatIndex struct {
-	Agent, Path string
-	Status      ChatStatus
-	Offset      int64
-	info        os.FileInfo
-	boundary    [32]byte
-	head        [32]byte
-	headLen     int
-	seenSize    int64
-	seenMod     int64
+	Agent, Path  string
+	Child        bool
+	Native       *SubagentIndex
+	Embedded     *Subagent
+	embeddedRead bool
+	childStart   int64
+	ordinal      int64
+	Status       ChatStatus
+	Offset       int64
+	info         os.FileInfo
+	boundary     [32]byte
+	head         [32]byte
+	headLen      int
+	seenSize     int64
+	seenMod      int64
 	// BytesRead counts transcript bytes, useful for testing incremental work.
 	BytesRead int64
 	// Visit receives the full message during the existing decode. It must not
@@ -85,6 +91,9 @@ func (s *ChatIndex) Restore(cp ChatCheckpoint) {
 // Scan reads bounded batches. An incomplete line remains unread until the
 // file grows. A replacement, truncation or rewritten boundary resets the view.
 func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool, err error) {
+	if s.Embedded != nil {
+		return s.scanEmbedded(ctx)
+	}
 	f, err := os.Open(s.Path)
 	if err != nil {
 		return nil, false, false, err
@@ -106,7 +115,11 @@ func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool,
 	}
 	if reset {
 		s.Offset, s.headLen = 0, 0
+		s.ordinal, s.childStart = 0, 0
 		s.Status = ChatStatus{}
+		if s.Native != nil {
+			s.Native.Reset()
+		}
 	}
 	s.info = info
 	if _, err = f.Seek(s.Offset, io.SeekStart); err != nil {
@@ -150,7 +163,21 @@ func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool,
 		if oversized {
 			refs = append(refs, ChatRef{ID: fmt.Sprintf("large:%d", s.Offset), Kind: "large", Offset: s.Offset, Length: n})
 		} else {
-			for i, m := range chatLine(s.Agent, bytes.TrimSpace(line), &s.Status) {
+			if s.Child && s.Agent == "Codex" && s.Offset == 0 {
+				s.childStart = subagentHistoryStart(line)
+			}
+			ordinal := s.ordinal
+			if s.Child && s.childStart > 0 {
+				ordinal = subagentOrdinal(line, ordinal)
+			}
+			var messages []ChatMessage
+			if ordinal >= s.childStart {
+				messages = chatLineMode(s.Agent, bytes.TrimSpace(line), &s.Status, s.Child)
+			}
+			if s.Native != nil && ordinal >= s.childStart {
+				s.Native.Observe(line, s.Offset, n, messages)
+			}
+			for i, m := range messages {
 				id := m.ID
 				if id == "" {
 					id = fmt.Sprintf("%d:%d", s.Offset, i)
@@ -172,6 +199,7 @@ func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool,
 			}
 		}
 		s.Offset += int64(n)
+		s.ordinal++
 	}
 	s.remember(f)
 	more = s.Offset < info.Size()
@@ -198,6 +226,9 @@ func chatDigest(f *os.File, start, end int64) [32]byte {
 // Read resolves one immutable reference. A later file rewrite is detected by
 // Scan; callers discard reads whose index generation no longer matches.
 func (s *ChatIndex) Read(ref ChatRef) (ChatMessage, error) {
+	if s.Embedded != nil {
+		return readEmbeddedMessage(*s.Embedded, ref)
+	}
 	if ref.Length > chatRecordLimit || ref.Length <= 0 {
 		return ChatMessage{}, errors.New("record exceeds the display limit")
 	}
@@ -210,7 +241,7 @@ func (s *ChatIndex) Read(ref ChatRef) (ChatMessage, error) {
 	if _, err = f.ReadAt(b, ref.Offset); err != nil {
 		return ChatMessage{}, err
 	}
-	messages := ChatLine(s.Agent, bytes.TrimSpace(b))
+	messages := chatLineMode(s.Agent, bytes.TrimSpace(b), nil, s.Child)
 	if ref.Part < 0 || ref.Part >= len(messages) {
 		return ChatMessage{}, errors.New("conversation changed")
 	}

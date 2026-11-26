@@ -101,6 +101,16 @@ type chatView struct {
 	// transcript's last line says.
 	working      bool
 	workingSince time.Time
+	// Provider-native children are read-only views owned by this Chat. They
+	// never enter workspace sessions and never acquire a PTY/input composer.
+	native       []agents.Subagent
+	nativeByCall map[string][]agents.Subagent
+	nativeList   ui.ListState
+	nativeOpen   bool
+	childView    *chatView
+	child        *agents.Subagent
+	rootPath     string
+	owner        string
 }
 
 func (a *App) chatSource(id string) *workspace.Session {
@@ -135,6 +145,7 @@ func (a *App) chatFor(id string) *chatView {
 		if prev.cancel != nil {
 			prev.cancel()
 		}
+		prev.closeNativeChat()
 		// A transcript can attach or change mid-send (first message, /clear).
 		// Input state continues here; workers resolve the current view by id.
 		v.draft, v.terminal, v.attachments = prev.draft, prev.terminal, prev.attachments
@@ -155,6 +166,7 @@ func (a *App) chatFor(id string) *chatView {
 		}
 	}
 	v.list.Key = v.rowKey
+	v.owner = id
 	v.list.FollowEnd, v.list.FollowAnimation = true, &ui.Smooth
 	v.md.OnLink = func(url string) {
 		a.followLink(&document{Path: filepath.Join(v.cwd, "conversation.md"), md: &v.md}, url)
@@ -178,6 +190,7 @@ func (a *App) syncChatViews() {
 	for id, v := range a.chats {
 		s := a.chatSource(id)
 		if s == nil || !agents.HasConversation(s.Agent) {
+			v.closeNativeChat()
 			v.find.search.stop()
 			if v.cancel != nil {
 				v.cancel()
@@ -195,6 +208,7 @@ func (a *App) syncChatViews() {
 			}
 			v.activity <- active
 			if !active {
+				v.closeNativeChat()
 				v.bodies = map[string]chatBody{}
 				v.cacheBytes = 0
 				v.thumbs = nil
@@ -207,6 +221,7 @@ func (a *App) syncChatViews() {
 			a.syncChatQuestion(id, v)
 		}
 		if !shown && !v.sending && v.pasting == 0 && len(v.outbox) == 0 && len(v.attachments) == 0 && (a.live[id] == nil || v.draft == "" && len(a.chats) > 4 && time.Since(v.lastUsed) > time.Minute) {
+			v.closeNativeChat()
 			v.find.search.stop()
 			if v.cancel != nil {
 				v.cancel()
@@ -227,20 +242,27 @@ func (a *App) chatBases(s *workspace.Session) []string {
 }
 
 func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []string) {
-	reader := agents.ChatIndex{Agent: v.agent, Path: v.path}
+	native := agents.SubagentIndex{Agent: v.agent, Path: v.path}
+	reader := agents.ChatIndex{Agent: v.agent, Path: v.path, Child: v.child != nil, Native: &native}
+	if v.child != nil && v.child.Embedded {
+		reader.Embedded = v.child
+	}
+	var resolveAfter time.Time
+	resolvedContext := v.child == nil || v.child.Embedded
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	tick.Stop()
 	active, generation, lastError := false, uint64(0), ""
 	first := true
 	var lastStatus agents.ChatStatus
+	var lastNative uint64
 	// One batch in flight bounds memory and main-thread work while opening
 	// large histories. A hidden window cannot accumulate unbounded closures.
 	deliver := func(fn func()) bool {
 		done := make(chan struct{})
 		a.post(func() {
 			defer close(done)
-			if a.chats[id] == v {
+			if a.nativeChatCurrent(id, v) {
 				fn()
 			}
 		})
@@ -305,6 +327,27 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 		})
 	}
 	scan := func() bool {
+		if reader.Path == "" && v.child != nil {
+			if time.Now().Before(resolveAfter) {
+				return true
+			}
+			resolveAfter = time.Now().Add(2 * time.Second)
+			path, err := agents.ResolveSubagent(ctx, v.agent, v.rootPath, *v.child)
+			if err != nil {
+				return deliver(func() { v.loading = false; v.err = T("The agent has not saved a child conversation yet") })
+			}
+			reader.Path, native.Path = path, path
+		}
+		if !resolvedContext {
+			cwd, ready := agents.ChildWorkingDirectory(reader.Path)
+			if cwd != "" {
+				bases = append([]string{cwd}, bases...)
+				if !deliver(func() { v.cwd = cwd; v.md.LoadImage = markdown.FileImages(cwd) }) {
+					return false
+				}
+			}
+			resolvedContext = ready
+		}
 		for {
 			refs, reset, more, err := reader.Scan(ctx)
 			if ctx.Err() != nil {
@@ -317,8 +360,14 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 			if reset {
 				generation++
 			}
+			native.Discover(ctx, time.Now())
+			var children []agents.Subagent
+			changedNative := lastNative != native.Revision
+			if changedNative {
+				children = native.Snapshot()
+			}
 			status := reader.Status
-			if len(refs) > 0 || reset || msg != lastError || first || status != lastStatus {
+			if len(refs) > 0 || reset || msg != lastError || first || status != lastStatus || changedNative {
 				g := generation
 				if !deliver(func() {
 					v.err = msg
@@ -330,6 +379,18 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 						a.contentRevision++
 					}
 					v.status = status
+					if changedNative {
+						v.setNativeChildren(children)
+						if selected := v.childView; selected != nil {
+							for _, child := range children {
+								sameCall := selected.child.ID == "" && child.CallID != "" && child.CallID == selected.child.CallID
+								if sameCall || child.Key() == selected.child.Key() && child.Embedded && (child.Offset != selected.child.Offset || child.Length != selected.child.Length) {
+									a.openNativeChat(id, v, child)
+									break
+								}
+							}
+						}
+					}
 					v.loading = false
 				}) {
 					return false
@@ -337,6 +398,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 			}
 			lastError = msg
 			lastStatus = status
+			lastNative = native.Revision
 			first = false
 			if !more {
 				return true
@@ -389,6 +451,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 }
 
 func (v *chatView) reset(g uint64) {
+	v.closeNativeChat()
 	v.revision++
 	if v.generation > 0 {
 		v.find.focusHit = nil
@@ -538,7 +601,7 @@ func (v *chatView) body(r agents.ChatRef) (string, bool) {
 // does not stop it; a prompt the CLI is showing does, as it needs an answer
 // first. Messages sent while another is on its way wait their turn.
 func (a *App) canChatSend(id string, v *chatView) bool {
-	return v.active && !v.terminal && !v.commandWaiting && a.gitMutation != "branch" && a.chatProcessAvailable(id, v) && a.live[id].Status.State != "blocked" && v.question == nil && v.pasting == 0
+	return v.child == nil && v.active && !v.terminal && !v.commandWaiting && a.gitMutation != "branch" && a.chatProcessAvailable(id, v) && a.live[id].Status.State != "blocked" && v.question == nil && v.pasting == 0
 }
 
 // canChatDeliver: a waiting message can go to the CLI now.
