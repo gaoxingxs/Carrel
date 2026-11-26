@@ -40,6 +40,7 @@ func TestCommitGenerationUI(t *testing.T) {
 	}
 	a.loadGit()
 	waitCommitUI(t, tt, func() bool { return !a.loading })
+	click(t, tt, T("Commit…"))
 	click(t, tt, T("Commit message agent"))
 	if err := tt.ChooseMenuItem("Pi"); err != nil {
 		t.Fatal(err)
@@ -108,6 +109,7 @@ func TestCommitGenerationDoesNotOverwriteChanges(t *testing.T) {
 			}
 			a.loadGit()
 			waitCommitUI(t, tt, func() bool { return !a.loading })
+			click(t, tt, T("Commit…"))
 			d := a.currentCommitDraft()
 			d.Message = "manual draft"
 			started := make(chan struct{}, 1)

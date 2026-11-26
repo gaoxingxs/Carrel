@@ -13,6 +13,7 @@ import (
 type commitDraft struct {
 	Message, Error       string
 	Busy                 bool
+	Open, Focus          bool
 	Generating           bool
 	Revision, Generation uint64
 	Cancel               context.CancelFunc
@@ -50,22 +51,42 @@ func stagedChanges(changes []gitrepo.Change) (count int, conflicts bool) {
 
 func (a *App) commitComposer(c *ui.Context) {
 	d := a.currentCommitDraft()
+	if !d.Open {
+		return
+	}
 	n, conflicts := stagedChanges(a.git.Changes)
 	busy := a.gitWriting()
 	ui.Column(c.Key("commit-composer")).Shrink(0).FillWidth().Padding(6, 10, 10, 10).Gap(6).Children(func() {
+		ui.Row(c).FillWidth().Height(24).Children(func() {
+			ui.Text(c, T("Commit")).FontSize(textSmall).TextColor(muted)
+			ui.Spacer(c)
+			iconButton(c, "commit-collapse", "close", T("Hide commit message")).Size(24, 24).Disabled(d.Busy).OnClick(func() { d.Open = false })
+		})
 		ui.Box(c.Key("commit-input")).FillWidth().Height(88).Children(func() {
-			ui.TextArea(c.Key("commit-message"), &d.Message).Label(T("Commit message")).Placeholder(T("Commit message")).Fill().Padding(8, 56, 8, 10).FontSize(textBody).Disabled(d.Busy).OnChange(func() { d.Revision++ })
+			input := ui.TextArea(c.Key("commit-message"), &d.Message).Label(T("Commit message")).Placeholder(T("Commit message")).Fill().Padding(8, 56, 8, 10).FontSize(textBody).Disabled(d.Busy).OnChange(func() { d.Revision++ })
+			input.OnShortcut(0, ui.KeyEscape, func() {
+				if !d.Busy {
+					d.Open = false
+				}
+			})
+			input.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
+				if !busy && !d.Generating && !a.loading && n > 0 && !conflicts {
+					a.commitStaged()
+				}
+			})
+			if d.Focus {
+				input.Focus()
+				d.Focus = false
+			}
 			a.commitGenerationControls(c, d, n, conflicts)
 		})
 		ui.Row(c).Gap(6).Children(func() {
-			iconButton(c, "stage-all", "plus", T("Stage all changes")).Size(heightSmall, heightSmall).
-				Disabled(busy || a.loading || len(a.git.Changes) == 0 || conflicts).OnClick(a.stageAllChanges)
 			ui.Spacer(c)
 			label := Tf("Commit staged (%d)", n)
 			if d.Busy {
 				label = T("Committing…")
 			}
-			primaryButton(c, "commit-staged", label).Height(heightSmall).Disabled(busy || d.Generating || a.loading || n == 0 || conflicts || strings.TrimSpace(d.Message) == "").OnClick(a.commitStaged)
+			primaryButton(c, "commit-staged", label).Height(heightSmall).Tooltip(cmdShortcut("Enter")).Disabled(busy || d.Generating || a.loading || n == 0 || conflicts || strings.TrimSpace(d.Message) == "").OnClick(a.commitStaged)
 		})
 		if conflicts {
 			ui.Text(c, T("Resolve conflicts before committing")).FontSize(textSmall).TextColor(red)
@@ -90,6 +111,7 @@ func (a *App) stageAllChanges() {
 			a.gitMutation = ""
 			if err != nil {
 				d.Error = err.Error()
+				d.Open = true
 			}
 			if workspace.SamePath(root, a.root) {
 				a.loadGit()
@@ -114,8 +136,10 @@ func (a *App) commitStaged() {
 			d.Busy, a.gitMutation = false, ""
 			if err != nil {
 				d.Error = err.Error()
+				d.Open = true
 			} else {
 				d.Message, d.Error = "", ""
+				d.Open = false
 				a.notify(T("Committed staged changes"))
 			}
 			if workspace.SamePath(root, a.root) {

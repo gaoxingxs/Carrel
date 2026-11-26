@@ -257,7 +257,7 @@ func (a *App) statusLetter(c *ui.Context, status string) {
 	col := muted
 	if strings.ContainsAny(status, "A?") {
 		col = green
-	} else if status == "D" {
+	} else if status == "D" || status == "!" || status == "U" {
 		col = red
 	}
 	ui.Box(c).Width(12).Center().Shrink(0).Children(func() {

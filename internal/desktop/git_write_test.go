@@ -21,11 +21,15 @@ func TestCommitComposerStagesAndCommits(t *testing.T) {
 	}
 	a.loadGit()
 	waitCommitUI(t, tt, func() bool { return !a.loading && len(a.git.Changes) == 1 })
+	if _, ok := tt.Find(T("Commit message")); ok {
+		t.Fatal("commit input is visible before opening")
+	}
+	click(t, tt, T("Commit…"))
 	typeField(t, tt, T("Commit message"), "fix: 保存已暂存内容")
-	click(t, tt, T("Stage all changes"))
+	click(t, tt, T("Stage group"))
 	waitCommitUI(t, tt, func() bool { return !a.gitWriting() && !a.loading })
 	if n, _ := stagedChanges(a.git.Changes); n != 1 {
-		t.Fatal("stage all did not stage the change")
+		t.Fatalf("group did not stage: changes=%+v groups=%+v query=%q draft=%+v message=%q busy=%v", a.git.Changes, a.changePanel.groups, a.changePanel.query, a.currentCommitDraft(), a.message, a.gitWriting())
 	}
 	// A later edit in the same file must stay outside this commit.
 	if err := os.WriteFile(filepath.Join(p.Root, "a.txt"), []byte("later\n"), 0600); err != nil {
@@ -33,7 +37,7 @@ func TestCommitComposerStagesAndCommits(t *testing.T) {
 	}
 	click(t, tt, Tf("Commit staged (%d)", 1))
 	waitCommitUI(t, tt, func() bool { return !a.gitWriting() && !a.loading })
-	if d := a.currentCommitDraft(); d.Error != "" || d.Message != "" {
+	if d := a.currentCommitDraft(); d.Error != "" || d.Message != "" || d.Open {
 		t.Fatalf("commit draft after success: %+v", d)
 	}
 	if out, err := gitrepo.Run(a.ctx, p.Root, "show", "HEAD:a.txt"); err != nil || out != "changed\n" {
@@ -131,7 +135,18 @@ func TestGitWriteControlsFitNarrowInspector(t *testing.T) {
 		a.panel = panelChanges
 		tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme); a.inspector(c); a.pushDialog(c) }, 300, 660)
 		tt.Advance(time.Second)
-		for _, label := range []string{T("Commit message"), Tf("Commit staged (%d)", 1), T("Stage all changes"), T("Commit message agent"), T("Generate commit message")} {
+		if _, ok := tt.Find(T("Commit message")); ok {
+			t.Fatal("restored draft opened the composer")
+		}
+		if dir := os.Getenv("CARREL_GIT_WRITE_SHOTS"); dir != "" {
+			theme := "light"
+			if darkMode {
+				theme = "dark"
+			}
+			shot(t, tt, filepath.Join(dir, "changes-"+theme+".png"))
+		}
+		click(t, tt, T("Continue commit…"))
+		for _, label := range []string{T("Commit message"), Tf("Commit staged (%d)", 1), T("Stage group"), T("Commit message agent"), T("Generate commit message"), T("Filter changed files")} {
 			bounds, ok := tt.Find(label)
 			if !ok || bounds.X < 0 || bounds.X+bounds.W > 300 || bounds.H <= 0 {
 				t.Fatalf("control does not fit: %s %+v", label, bounds)

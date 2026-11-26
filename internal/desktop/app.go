@@ -185,10 +185,11 @@ type App struct {
 	reviewCancel    context.CancelFunc
 	// changeFolds are the folders folded in the change trees, by scope and
 	// path; foldsChanged counts their changes, for the trees kept.
-	changeFolds             map[string]bool
-	foldsChanged            int
-	changeTree, sessionTree changeRows
-	changeList, sessionList ui.ListState
+	changeFolds  map[string]bool
+	foldsChanged int
+	sessionTree  changeRows
+	sessionList  ui.ListState
+	changePanel  changesPanel
 	// commit is the commit the graph panel shows, nil for the graph.
 	commit         *commitView
 	monitorTargets chan []processTarget
@@ -982,28 +983,7 @@ func (a *App) openFile(root, path string) {
 	}()
 }
 func (a *App) changeIndex(ch gitrepo.Change, stage bool) {
-	if a.gitWriting() {
-		return
-	}
-	root := a.root
-	a.gitMutation = "index"
-	go func() {
-		var err error
-		if stage {
-			err = gitrepo.Stage(a.ctx, root, ch.Path)
-		} else {
-			err = gitrepo.Unstage(a.ctx, root, ch.Path)
-		}
-		a.post(func() {
-			a.gitMutation = ""
-			if err != nil {
-				a.notify(err.Error())
-			}
-			if root == a.root {
-				a.loadGit()
-			}
-		})
-	}()
+	a.changeIndexFiles([]gitrepo.Change{ch}, stage)
 }
 
 func (a *App) editProject(id string) {

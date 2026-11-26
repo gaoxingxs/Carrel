@@ -155,6 +155,7 @@ func (a *App) changesView(c *ui.Context) {
 		a.problemPanel(c, "branch", title, detail, nil)
 		return
 	}
+	a.changesToolbar(c)
 	a.worktreeChangesView(c)
 	a.commitComposer(c)
 }
@@ -164,32 +165,7 @@ func (a *App) worktreeChangesView(c *ui.Context) {
 		a.emptyPanel(c, "check", T("Nothing changed"))
 		return
 	}
-	if a.state.ChangesTree {
-		a.changeTreeView(c, "change-tree", "", &a.changeTree, &a.changeList, a.git.Changes, func(ch gitrepo.Change, indent float32) {
-			row := ui.Row(c.Key(ch.Path)).Height(26).Padding(0, 2).Gap(2)
-			row.Children(func() {
-				status := ch.Worktree
-				if status == " " {
-					status = ch.Index
-				}
-				a.changeLine(c, ch, status, indent).OnClick(func() { a.openDiff(ch) })
-				a.indexButtons(c, ch, 24, row.Hovered())
-			})
-		})
-		return
-	}
-	ui.List(c.Key("changes"), nil, len(a.git.Changes), func(i int) {
-		ch := a.git.Changes[i]
-		row := ui.Row(c.Key(ch.Path)).Height(heightRow).Padding(0, 2).Gap(2)
-		row.Children(func() {
-			status := ch.Worktree
-			if status == " " {
-				status = ch.Index
-			}
-			a.changeRow(c, ch, status).OnClick(func() { a.openDiff(ch) })
-			a.indexButtons(c, ch, 24, row.Hovered())
-		})
-	}).Grow(1).MinHeight(0).Padding(0, barRoom, 4, 0)
+	a.groupedChanges(c)
 }
 
 // graphColor is a lane's color in the palette in use.
@@ -298,23 +274,6 @@ func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index in
 	p.FillPath((&ui.Path{}).Circle(cx, mid, radius), col)
 	if merge {
 		p.FillPath((&ui.Path{}).Circle(cx, mid, radius-2.2), bgSide)
-	}
-}
-
-// indexButtons stage a change, or take it out of the index.
-// indexButtons stage and unstage a file. They show on the row under the
-// pointer, or when focused, so a long list is not a column of the same
-// buttons.
-func (a *App) indexButtons(c *ui.Context, ch gitrepo.Change, size float32, shown bool) {
-	reveal := func(e ui.Element) ui.Element {
-		on := shown || e.Focused() || e.Hovered()
-		return e.Disabled(a.gitWriting()).Opacity(e.AnimateTo("shown", map[bool]float32{true: 1, false: 0}[on], ui.Animation{Duration: 100 * time.Millisecond, NonMotion: true}))
-	}
-	if ch.Index != " " && ch.Index != "?" {
-		reveal(iconButton(c, "unstage", "arrow", Tf("Unstage %s", ch.Path)).Size(size, size)).OnClick(func() { a.changeIndex(ch, false) })
-	}
-	if ch.Worktree != " " {
-		reveal(iconButton(c, "stage", "plus", Tf("Stage %s", ch.Path)).Size(size, size)).OnClick(func() { a.changeIndex(ch, true) })
 	}
 }
 

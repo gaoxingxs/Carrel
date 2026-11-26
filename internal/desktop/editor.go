@@ -349,27 +349,6 @@ func (a *App) closePreview() {
 	a.previewRequest++
 }
 
-// openDiff shows a file's changes since HEAD, the file editable.
-func (a *App) openDiff(ch gitrepo.Change) {
-	root := a.root
-	go func() {
-		top, err := gitrepo.Toplevel(a.ctx, root)
-		a.post(func() {
-			if err != nil {
-				a.notify(err.Error())
-				return
-			}
-			path := filepath.Join(top, filepath.FromSlash(ch.Path))
-			name := filepath.Base(ch.Path)
-			if ch.Index == "?" {
-				a.openDocument(path, name, nil)
-				return
-			}
-			a.openDocument(path, name+" · "+T("Changes"), baseText(top, "HEAD", ch))
-		})
-	}()
-}
-
 // baseText reads what a change started from: nothing for a file added.
 func baseText(root, rev string, ch gitrepo.Change) func(context.Context) (string, error) {
 	return func(ctx context.Context) (string, error) {
@@ -460,7 +439,11 @@ func (a *App) documentView(c *ui.Context, p *preview) {
 			})
 		}
 		if d.rev != "" {
-			ui.Text(c, d.rev).Font(a.monoFont()).FontSize(textSmall).TextColor(accentInk).Tooltip(T("The commit's version, read-only"))
+			label, hint := d.rev, T("The commit's version, read-only")
+			if d.rev == "index" {
+				label, hint = T("Staged changes"), T("Staged version, read-only")
+			}
+			ui.Text(c, label).Font(a.monoFont()).FontSize(textSmall).TextColor(accentInk).Tooltip(hint)
 		} else if d.state.ReadOnly {
 			ui.Text(c, T("Deleted")).FontSize(textSmall).TextColor(faint)
 		} else if d.dirty() && (!a.state.AutoSave || d.stale) {

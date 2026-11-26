@@ -101,6 +101,7 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 	savePNG("native-diff.png")
 	click(t, tt, "暂存 main.go")
 	waitUI(t, tt, func() bool { return !a.loading && len(a.git.Changes) == 1 && a.git.Changes[0].Index == "M" })
+	tt.Advance(foldDuration) // the file moves into the staged group
 	click(t, tt, "取消暂存 main.go")
 	waitUI(t, tt, func() bool { return !a.loading && len(a.git.Changes) == 1 && a.git.Changes[0].Index == " " })
 	click(t, tt, "图谱")
