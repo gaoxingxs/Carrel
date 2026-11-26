@@ -159,6 +159,9 @@ func TestChatShowsImagesInlineAndInALightbox(t *testing.T) {
 	v := a.chats[s.ID]
 	for _, k := range []string{"u1:1", filepath.Join(p.Root, "after.png")} {
 		th := v.thumbs[k]
+		if th == nil {
+			t.Fatalf("thumbnail missing for %q: %v", k, v.thumbs)
+		}
 		waitUI(t, tt, func() bool { return th.src != nil })
 		if w, h := ui.ImageSize(th.src); max(w, h) > thumbEdge {
 			t.Errorf("%s: thumbnail kept %v×%v", k, w, h)

@@ -189,6 +189,11 @@ func TestChatDurableErrorsVisibleAcrossProviders(t *testing.T) {
 			if len(v.refs) != 2 || v.refs[1].Kind != "error" || len(v.users) != 1 || v.working {
 				t.Fatalf("error misclassified: %+v", v.refs)
 			}
+			// Hold the durable row at its preview to cover a slow body read.
+			ref := v.refs[1]
+			waitUI(t, tt, func() bool { _, ready := v.body(ref); return ready })
+			delete(v.bodies, ref.ID)
+			v.pending[ref.ID] = true
 			l := a.live[id]
 			v.cliError.observe(parseChatTerminalError("Codex", "■ Provider unavailable"), l.lastInput, l.Detected, l.gen)
 			tt.Frame()

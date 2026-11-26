@@ -185,7 +185,9 @@ func (a *App) chatErrorNotice(c *ui.Context, id string, v *chatView) {
 		}
 		if r.Kind == "error" {
 			body, ready := v.body(r)
-			if ready && strings.Join(strings.Fields(body), " ") == strings.Join(strings.Fields(text), " ") {
+			// The row already paints its preview while the body loads. A
+			// complete matching preview must suppress the duplicate too.
+			if (ready || !strings.HasSuffix(body, "…")) && strings.Join(strings.Fields(body), " ") == strings.Join(strings.Fields(text), " ") {
 				return
 			}
 		}

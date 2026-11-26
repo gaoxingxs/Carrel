@@ -70,7 +70,7 @@ func testChatPTYKeyboard(t *testing.T, useCore bool) {
 	t.Cleanup(func() {
 		if t.Failed() {
 			l := a.live[id]
-			t.Logf("picker terminal: %q; detected=%+v", term.Text(), l.Detected)
+			t.Logf("picker terminal: %q; detected=%+v status=%+v", term.Text(), l.Detected, l.Status)
 			if v := a.chats[id]; v != nil {
 				t.Logf("picker chat: draft=%q sending=%v commandWaiting=%v question=%+v", v.draft, v.sending, v.commandWaiting, v.question)
 			}
@@ -117,7 +117,9 @@ func testChatPTYKeyboard(t *testing.T, useCore bool) {
 	// Escape from the Chat composer must cancel through the real ConPTY.
 	click(t, tt, T("Message"))
 	tt.Key(0, ui.KeyEscape)
-	waitUI(t, tt, func() bool { return v.question == nil && strings.Contains(term.Text(), "CARREL_PICKER_READY") })
+	// Screen parsing and the process monitor settle independently. Wait
+	// for the composer to become enabled after the cancelled picker.
+	waitUI(t, tt, func() bool { return a.canChatSend(id, v) && strings.Contains(term.Text(), "CARREL_PICKER_READY") })
 	tt.Key(0, ui.KeyUp)
 	waitUI(t, tt, func() bool { return v.draft == "/model" })
 	tt.Key(0, ui.KeyEnter)

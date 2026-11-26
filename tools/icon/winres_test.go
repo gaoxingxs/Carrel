@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"debug/pe"
 	"encoding/binary"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -42,16 +43,31 @@ func TestResourcesAreCurrent(t *testing.T) {
 			if err != nil || a.Bounds() != b.Bounds() || a.Bounds().Dx() != size || a.Bounds().Dy() != size {
 				t.Fatalf("%s: invalid %dpx icon: %v", name, size, err)
 			}
+			maxDelta, changed := 0, 0
 			for y := 0; y < size; y++ {
 				for x := 0; x < size; x++ {
 					ar, ag, ab, aa := a.At(x, y).RGBA()
 					br, bg, bb, ba := b.At(x, y).RGBA()
-					for c, pair := range [][2]uint32{{ar, br}, {ag, bg}, {ab, bb}, {aa, ba}} {
-						if d := int(pair[0]) - int(pair[1]); d < -2*257 || d > 2*257 {
-							t.Fatalf("%s: %dpx icon at %d,%d channel %d differs by %d: regenerate resources", name, size, x, y, c, d)
+					for _, pair := range [][2]uint32{{ar, br}, {ag, bg}, {ab, bb}, {aa, ba}} {
+						d := int(pair[0]) - int(pair[1])
+						maxDelta = max(maxDelta, d, -d)
+						if d < -2*257 || d > 2*257 {
+							changed++
 						}
 					}
 				}
+			}
+			if changed > 0 {
+				dir := filepath.Join(root, "artifacts", "icons")
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				for label, data := range map[string][]byte{"checked-in": actual, "rendered": expected} {
+					if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%d-%s.png", name, size, label)), data, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				t.Errorf("%s: %dpx icon differs in %d channels, max delta %.2f/255: regenerate resources", name, size, changed, float64(maxDelta)/257)
 			}
 		}
 		c, err := readConfig(filepath.Join(root, "mygo.json"))
