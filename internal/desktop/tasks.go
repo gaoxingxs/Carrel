@@ -369,7 +369,7 @@ func (a *App) taskCapture(c *ui.Context) {
 			b.focusInput = false
 		}
 		if len(a.state.Projects) > 0 {
-			a.taskProjectPicker(c, "capture-project", &b.Project).Height(30).Width(160).Shrink(0)
+			a.taskProjectPicker(c, "capture-project", T("Task project"), &b.Project, false).Height(30).Width(160).Shrink(0)
 		}
 		names := quadrantNames()
 		if box.Bounds().W > 700 {
@@ -452,23 +452,29 @@ func (a *App) taskGroupHeading(c *ui.Context, project string) {
 	})
 }
 
-// taskProjectPicker chooses a task's project, or none.
-func (a *App) taskProjectPicker(c *ui.Context, key string, selected *string) ui.Element {
+// taskProjectPicker searches project names, choosing IDs even for duplicate names.
+func (a *App) taskProjectPicker(c *ui.Context, key, label string, selected *string, required bool) ui.Element {
 	ids := make([]string, 0, len(a.state.Projects)+1)
-	ids = append(ids, "")
+	names := make(map[string]int, len(a.state.Projects))
+	labels := make(map[string]string, len(a.state.Projects)+1)
+	if !required {
+		ids = append(ids, "")
+		labels[""] = T("No project")
+	}
+	for _, p := range a.state.Projects {
+		names[p.Name]++
+	}
 	for _, p := range a.state.Projects {
 		ids = append(ids, p.ID)
+		labels[p.ID] = p.Name
+		if names[p.Name] > 1 {
+			labels[p.ID] += " · " + p.Root
+		}
 	}
 	if a.state.Project(*selected) == nil {
 		*selected = ""
 	}
-	name := func(id string) string {
-		if id == "" {
-			return T("No project")
-		}
-		return a.taskProjectName(id)
-	}
-	return dropdownOf(c, key, selected, ids, name, T("No project")).Label(T("Task project"))
+	return comboOf(c, key, label, selected, ids, func(id string) string { return labels[id] }, T("Choose a project"), nil)
 }
 
 func (a *App) taskCard(c *ui.Context, t workspace.Task) {
@@ -597,7 +603,7 @@ func (a *App) taskDialogs(c *ui.Context) {
 				if t := a.state.Task(f.ID); t != nil && t.Worktree != "" {
 					started = true
 				}
-				a.taskProjectPicker(c, "task-edit-project", &f.ProjectID).Label(T("Project")).Grow(1).Basis(0).MinWidth(0).Disabled(started)
+				a.taskProjectPicker(c, "task-edit-project", T("Project"), &f.ProjectID, false).Grow(1).Basis(0).MinWidth(0).Disabled(started)
 			}
 		})
 		if t := a.state.Task(f.ID); t != nil {

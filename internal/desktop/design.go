@@ -338,14 +338,29 @@ func dangerButton(c *ui.Context, key, text string) ui.Element {
 // menus' look. What was typed and matches none goes back to the choice as
 // the field loses the focus. changed runs once a choice is taken.
 func combo(c *ui.Context, key, label string, selected *string, options []string, changed func()) ui.Element {
+	return comboOf(c, key, label, selected, options, func(v string) string { return v }, "", changed)
+}
+
+// comboOf keeps the selected ID separate from the text being searched.
+func comboOf(c *ui.Context, key, label string, selected *string, options []string, name func(string) string, empty string, changed func()) ui.Element {
+	choice := name(*selected)
 	var cb ui.ComboboxParts
 	field := ui.Row(c.Key(key)).Height(heightControl).Padding(0, 4, 0, 10).Gap(4).Radius(radiusControl).
 		Background(controlFace).Border(1, controlBorder).MinWidth(0).Cursor(ui.CursorText)
-	text := ui.Local(field, "text", func() string { return *selected })
+	text := ui.Local(field, "text", func() string { return choice })
 	field.Children(func() {
 		cb = ui.ComboboxBase(c.Key("input"), text)
-		cb.Input.Label(label).Grow(1).MinWidth(0).FontSize(textBody).TextColor(fg)
-		iconButton(c, "toggle", "down", T("Show options")).Size(24, 24).TextColor(muted).OnClick(func() { cb.SetOpen(!cb.Open()) })
+		cb.Input.Label(label).Placeholder(empty).AutoComplete(ui.AutoCompleteList).Grow(1).MinWidth(0).FontSize(textBody).TextColor(fg)
+		cb.Input.OnClick(func() {
+			if !cb.Filtering() {
+				cb.Input.SetTextSelection(0, len([]rune(*text)))
+			}
+		})
+		iconButton(c, "toggle", "down", T("Show options")).Size(24, 24).TextColor(muted).OnClick(func() {
+			cb.Input.Focus()
+			cb.SetOpen(!cb.Open())
+			cb.Input.SetTextSelection(0, len([]rune(*text)))
+		})
 	})
 	switch {
 	case cb.Open() || cb.Input.Focused():
@@ -359,19 +374,19 @@ func combo(c *ui.Context, key, label string, selected *string, options []string,
 	}
 	shown := options
 	if cb.Filtering() {
-		shown = matchOptions(options, *text)
+		shown = matchNamedOptions(options, *text, name)
 	}
 	cb.Popup(func(panel ui.Element) {
 		popoverLook(panel).Margin(4, 0, 0, 0)
 		ui.Scroll(c.Key("options")).MaxHeight(280).Children(func() {
 			ui.Column(c).FillWidth().Gap(1).Children(func() {
 				for _, opt := range shown {
-					item := cb.Item(opt).Height(heightRow).Padding(0, 8).Gap(8).Radius(radiusControl).TextColor(fg)
+					item := cb.Item(opt).Role(ui.RoleOption).Label(name(opt)).Height(heightRow).Padding(0, 8).Gap(8).Radius(radiusControl).TextColor(fg)
 					if item.Highlighted() {
 						item.Background(fillHover)
 					}
 					item.Children(func() {
-						t := ui.Text(c, opt).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
+						t := ui.Text(c, name(opt)).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
 						if opt == *selected {
 							t.FontWeight(500)
 							icon(c, "check").Size(14, 14).TextColor(accentInk)
@@ -385,28 +400,33 @@ func combo(c *ui.Context, key, label string, selected *string, options []string,
 		})
 	})
 	if v, ok := cb.Chosen(); ok {
-		*text = v
+		*text = name(v)
+		cb.Input.SetTextSelection(0, len([]rune(*text)))
 		if *selected != v {
 			*selected = v
 			if changed != nil {
 				changed()
 			}
 		}
-	} else if !cb.Input.Focused() && !cb.Open() && *text != *selected {
-		*text = *selected
+	} else if !cb.Open() && (!cb.Input.Focused() || !cb.Filtering()) && *text != choice {
+		*text = choice
 	}
 	return field
 }
 
 // matchOptions are the options containing q, those starting with it first.
 func matchOptions(options []string, q string) []string {
+	return matchNamedOptions(options, q, func(v string) string { return v })
+}
+
+func matchNamedOptions(options []string, q string, name func(string) string) []string {
 	q = strings.ToLower(strings.TrimSpace(q))
 	if q == "" {
 		return options
 	}
 	var starts, contains []string
 	for _, o := range options {
-		switch l := strings.ToLower(o); {
+		switch l := strings.ToLower(name(o)); {
 		case strings.HasPrefix(l, q):
 			starts = append(starts, o)
 		case strings.Contains(l, q):

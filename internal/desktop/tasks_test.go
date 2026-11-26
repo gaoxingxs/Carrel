@@ -145,6 +145,9 @@ func TestTaskProjectsGroupCards(t *testing.T) {
 		t.Fatal("project option missing")
 	}
 	tt.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+	if a.tasks.Project != "b" {
+		t.Fatalf("project click selected %q", a.tasks.Project)
+	}
 	typeField(t, tt, "New task", "beta two")
 	tt.Key(0, ui.KeyEnter)
 	if last := a.state.Tasks[len(a.state.Tasks)-1]; last.Title != "beta two" || last.ProjectID != "b" {
