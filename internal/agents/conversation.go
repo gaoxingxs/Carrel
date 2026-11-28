@@ -44,7 +44,10 @@ func ReadConversation(agent, path string, from int64) ([]Entry, int64, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	size := info.Size()
+	return readConversation(f, info.Size(), agent, from)
+}
+
+func readConversation(f *os.File, size int64, agent string, from int64) ([]Entry, int64, error) {
 	skipFirst := false
 	if from < 0 {
 		from, skipFirst = max(0, size+from), size+from > 0
@@ -74,6 +77,48 @@ func ReadConversation(agent, path string, from int64) ([]Entry, int64, error) {
 		}
 	}
 	return entries, from + int64(end), nil
+}
+
+// ConversationReader follows a compact transcript without mistaking a replaced
+// or rewritten file for appended messages. Fingerprints cover only 512 bytes;
+// unchanged files read no contents, and initial reads stay tail-bounded.
+type ConversationReader struct {
+	Agent, Path    string
+	info           os.FileInfo
+	at             int64
+	headLen        int64
+	head, boundary [32]byte
+}
+
+func (r *ConversationReader) Scan(tail int64) (entries []Entry, reset bool, err error) {
+	f, err := os.Open(r.Path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	if r.info != nil && os.SameFile(r.info, info) && r.info.Size() == info.Size() && r.info.ModTime() == info.ModTime() {
+		return nil, false, nil
+	}
+	reset = r.info == nil || !os.SameFile(r.info, info) || info.Size() < r.at || info.Size()-r.at > tail
+	if !reset {
+		reset = info.Size() == r.info.Size() || chatDigest(f, 0, r.headLen) != r.head || chatDigest(f, max(0, r.at-256), r.at) != r.boundary
+	}
+	from := r.at
+	if reset {
+		from = -tail
+	}
+	entries, next, err := readConversation(f, info.Size(), r.Agent, from)
+	if err != nil {
+		return nil, false, err
+	}
+	r.info, r.at = info, next
+	r.headLen = min(next, 256)
+	r.head, r.boundary = chatDigest(f, 0, r.headLen), chatDigest(f, max(0, next-256), next)
+	return entries, reset, nil
 }
 
 // ConversationLine projects the same decoded messages as desktop Chat.

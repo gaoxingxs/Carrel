@@ -617,6 +617,12 @@ func (a *App) canChatSend(id string, v *chatView) bool {
 
 // canChatDeliver: a waiting message can go to the CLI now.
 func (a *App) canChatDeliver(id string, v *chatView) bool {
+	if l := a.live[id]; l != nil && l.phoneInput != nil {
+		p := l.phoneInput
+		if p.busy || p.paste.input == l.lastInput && p.paste.gen == l.gen && p.paste.detected == l.Detected {
+			return false
+		}
+	}
 	return a.canChatSend(id, v) && !v.sending && !v.escaping
 }
 

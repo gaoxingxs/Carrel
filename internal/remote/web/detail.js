@@ -4,6 +4,7 @@
 import { markdown } from "./md.js";
 import { TerminalViewport } from "./terminal-viewport.js";
 import { agentState, agentActivity } from "./status.js";
+import { messageDraft, submitDraft, receiveSubmission } from "./submission.js";
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -67,17 +68,28 @@ export function toolKind(name) {
 }
 
 let xtermLoaded = null;
+let xtermAttempt = 0;
 function loadXterm() {
   if (!xtermLoaded) {
     const css = document.createElement("link");
     css.rel = "stylesheet";
     css.href = new URL("./xterm.css", import.meta.url).href;
+    let timeout;
     const styled = new Promise((resolve, reject) => {
       css.onload = resolve;
-      css.onerror = reject;
+      css.onerror = () => reject(new Error("terminal stylesheet"));
     });
     document.head.append(css);
-    xtermLoaded = Promise.all([import("./xterm.js"), styled]).then(([module]) => module);
+    const attempt = xtermAttempt++;
+    // A failed dynamic import is cached by the browser as well.
+    const loaded = Promise.all([import(attempt ? `./xterm.js?retry=${attempt}` : "./xterm.js"), styled]);
+    const deadline = new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("terminal load timeout")), 15000); });
+    xtermLoaded = Promise.race([loaded, deadline])
+      .then(([module]) => module).catch(error => {
+        css.remove();
+        xtermLoaded = null;
+        throw error;
+      }).finally(() => clearTimeout(timeout));
   }
   return xtermLoaded;
 }
@@ -110,6 +122,7 @@ export class Detail {
     this.id = id;
     this.words = words;
     this.send = send;
+    this.draft = messageDraft(id);
     this.answer = answer;
     this.canAnswer = true;
     this.prompt = null;
@@ -205,14 +218,17 @@ export class Detail {
     this.form = form;
     this.input = el("textarea");
     this.input.rows = 1;
+    this.input.value = this.draft.text;
     this.input.placeholder = w.message;
     this.input.setAttribute("aria-label", w.message);
     this.input.enterKeyHint = "send";
     const sendButton = el("button", "send", w.send);
+    this.sendButton = sendButton;
     sendButton.type = "submit";
     sendButton.disabled = true;
     this.input.addEventListener("input", () => {
-      sendButton.disabled = !this.input.value.trim();
+      this.draft.text = this.input.value;
+      this.renderSubmission();
       this.input.style.height = "auto";
       this.input.style.height = Math.min(this.input.scrollHeight, 120) + "px";
     });
@@ -225,18 +241,16 @@ export class Detail {
     });
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
-      const text = this.input.value.replace(/\s+$/, "");
-      if (!text) return;
-      // Pasted, then Enter on its own a moment later: an agent's prompt
-      // takes a pasted line break as part of the message, not as sending.
-      this.send({ t: "paste", id: this.id, data: text });
-      setTimeout(() => this.type("\r"), 120);
-      this.input.value = "";
-      this.input.style.height = "auto";
-      sendButton.disabled = true;
+      if (!this.canAnswer || this.closed || document.hidden || this.draft.pending || !this.input.value.trim()) return;
+      this.draft.text = this.input.value;
+      if (this.linkState !== "on" || !submitDraft(this.draft, this.send, this.id)) this.draft.error = w.offline;
+      this.renderSubmission();
+      this.pollSubmission();
     });
     form.append(this.input, sendButton);
-    composer.append(this.keysEl, form);
+    this.sendNote = el("div", "send-note");
+    this.sendNote.setAttribute("role", "status");
+    composer.append(this.keysEl, form, this.sendNote);
     this.composer = composer;
 
     this.activityEl = el("div", "activity");
@@ -323,6 +337,7 @@ export class Detail {
     this.composer.hidden = !canAnswer;
     if (this.term) this.term.options.disableStdin = !canAnswer;
     this.renderPrompt();
+    this.renderSubmission();
     if (changed) {
       this.lastSize = null;
       this.fit();
@@ -371,6 +386,7 @@ export class Detail {
     const w = this.words;
     this.agent = agent;
     this.linkState = linkState;
+    this.renderSubmission();
     this.dot.dataset.state = linkState;
     if (agent) {
       this.fresh = false;
@@ -406,7 +422,7 @@ export class Detail {
   renderActivity() {
     clearTimeout(this.activityTimer);
     this.activityTimer = 0;
-    const { state, text } = agentActivity(this.agent, this.entries?.at(-1), this.words);
+    const { state, text } = this.diagnostic ? { state: "error", text: this.diagnostic } : agentActivity(this.agent, this.entries?.at(-1), this.words);
     this.activityEl.hidden = this.closed || this.tab !== "chat" || !text;
     const offline = this.linkState !== "on";
     this.activityEl.dataset.state = offline ? "offline" : state;
@@ -430,10 +446,35 @@ export class Detail {
   // reopen asks Carrel again for what shows: on opening, and after the
   // connection came back.
   reopen() {
+    this.diagnostic = "";
     this.seenSent = null;
     this.opened = this.send({ t: "open", id: this.id }) !== false;
     this.acknowledge();
     this.resumeTerm();
+    this.pollSubmission();
+  }
+
+  renderSubmission() {
+    if (!this.sendButton) return;
+    const d = this.draft, pending = d.pending;
+    this.input.readOnly = !!pending;
+    this.sendButton.disabled = !!pending || !d.text.trim() || this.linkState !== "on" || !this.canAnswer;
+    this.sendNote.replaceChildren();
+    const text = pending ? this.linkState !== "on" ? this.words.sendDisconnected : pending.state === "unknown" ? this.words.sendUnknown : this.words.sending : d.error;
+    this.sendNote.hidden = !text;
+    this.sendNote.append(document.createTextNode(text || ""));
+    if (pending?.state === "unknown") {
+      const reviewed = el("button", "", this.words.sendReviewed);
+      reviewed.onclick = () => { d.pending = null; d.error = ""; this.renderSubmission(); };
+      this.sendNote.append(reviewed);
+    }
+  }
+
+  pollSubmission() {
+    clearTimeout(this.submissionTimer);
+    if (!this.draft?.pending || this.closed) return;
+    if (this.linkState === "on") this.send({ t: "submission", id: this.id, token: this.draft.pending.token });
+    if (this.draft.pending.state !== "unknown") this.submissionTimer = setTimeout(() => this.pollSubmission(), 2000);
   }
 
   resumeTerm() {
@@ -454,6 +495,7 @@ export class Detail {
   close() {
     this.closed = true;
     clearTimeout(this.activityTimer);
+    clearTimeout(this.submissionTimer);
     document.removeEventListener("visibilitychange", this.visibilityChanged);
     this.suspendTerm();
     this.send({ t: "close" });
@@ -491,6 +533,18 @@ export class Detail {
 
   onMessage(m) {
     switch (m.t) {
+      case "submission":
+        if (receiveSubmission(this.draft, m)) {
+          this.input.value = this.draft.text;
+          if (!this.draft.text) this.input.style.height = "auto";
+          this.renderSubmission();
+          if (!this.draft.pending || this.draft.pending.state === "unknown") clearTimeout(this.submissionTimer);
+        }
+        return;
+      case "diagnostic":
+        this.diagnostic = m.text || "";
+        this.renderActivity();
+        return;
       case "chat":
         if (m.none) {
           this.none = true;
@@ -501,7 +555,7 @@ export class Detail {
           return;
         }
         this.none = false;
-        if (m.reset || !this.entries) this.entries = [];
+        if (m.reset || !this.entries) { this.entries = []; this.open.clear(); this.nodes = new WeakMap(); }
         this.entries.push(...m.entries);
         this.renderActivity();
         this.renderChat();
@@ -516,10 +570,15 @@ export class Detail {
         this.resizable = !!m.resizable;
         this.lastSize = null;
         this.pending = [];
+        this.pendingBytes = 0;
         this.startTerm(m.cols, m.rows);
         return;
       case "out":
-        if (this.pending) this.pending.push(fromBase64(m.data));
+        if (this.pending) {
+          this.pendingBytes += m.data.length;
+          if (this.pendingBytes > (4 << 20)) this.failTerm();
+          else this.pending.push(fromBase64(m.data));
+        }
         else if (this.term) this.queueTerm(fromBase64(m.data));
         return;
       case "size":
@@ -559,7 +618,13 @@ export class Detail {
   async startTerm(cols, rows) {
     this.termSize = { cols, rows };
     const gen = (this.termGen = (this.termGen || 0) + 1);
-    const { Terminal, FitAddon, onUserData } = await loadXterm();
+    let module;
+    try { module = await loadXterm(); } catch {
+      if (gen !== this.termGen || this.closed || this.tab !== "term" || document.hidden) return;
+      this.failTerm();
+      return;
+    }
+    const { Terminal, FitAddon, onUserData } = module;
     // A later answer makes the terminal instead.
     if (gen !== this.termGen) return;
     if (this.closed || this.tab !== "term" || document.hidden) {
@@ -614,6 +679,25 @@ export class Detail {
     this.layout();
     this.fit();
     document.fonts.ready.then(() => this.fit());
+  }
+
+  failTerm() {
+    this.suspendTerm();
+    this.send({ t: "unterm" });
+    this.termViewport?.dispose();
+    this.termInput?.dispose();
+    this.term?.dispose();
+    this.term = this.termViewport = this.termInput = null;
+    this.layout();
+    this.termEl.replaceChildren();
+    this.termNote(this.words.termLoadFailed);
+    const retry = el("button", "term-retry", this.words.retry);
+    retry.onclick = () => {
+      if (this.linkState !== "on") { this.termNote(this.words.offline); return; }
+      retry.disabled = true;
+      this.resumeTerm();
+    };
+    this.termEl.append(retry);
   }
 
   // xterm writes asynchronously. Preserve the wire order even when a

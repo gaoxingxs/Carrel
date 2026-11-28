@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"time"
 
@@ -51,6 +50,10 @@ type SizeHost interface {
 type SeenHost interface {
 	Seen(id, statusID string)
 }
+
+// DiagnosticHost reads only the currently viewed terminal. The host owns
+// process/input identity so stale screen errors disappear on new input.
+type DiagnosticHost interface{ Diagnostic(id string) string }
 
 type SizeLease interface {
 	Resize(cols, rows int) error
@@ -149,6 +152,7 @@ type request struct {
 	Cols     int    `json:"cols"`
 	Rows     int    `json:"rows"`
 	StatusID string `json:"statusId"`
+	Token    string `json:"token"`
 	// An answer: the option's key, for the prompt named FP.
 	Key string `json:"key"`
 	FP  string `json:"fp"`
@@ -233,6 +237,8 @@ func (p *peer) handle(r request) {
 			return
 		}
 		go p.answer(host, r)
+	case "submit", "submission":
+		p.submit(host, r)
 	case "input", "paste":
 		if r.Data == "" || len(r.Data) > 64<<10 {
 			return
@@ -284,40 +290,45 @@ func typeRequest(host Host, r request) error {
 // followChat sends the end of the agent's conversation, then what is
 // added to it, reading the transcript again as it grows.
 func (p *peer) followChat(ctx context.Context, host Host, id string) {
-	var agent, path string
-	var at, size int64
+	var reader agents.ConversationReader
+	var diagnostic string
 	first := true
 	tick := time.NewTicker(chatPoll)
 	defer tick.Stop()
 	for n := 0; ; n++ {
-		if path == "" && n%3 == 0 {
-			if agent, path = host.Transcript(id); path != "" && !agents.HasConversation(agent) {
+		if n%3 == 0 {
+			agent, path := host.Transcript(id)
+			if !agents.HasConversation(agent) {
 				path = ""
 			}
-			if path == "" && first {
-				first = false
-				if !p.deliver(ctx, map[string]any{"t": "chat", "id": id, "none": true}) {
+			changed := reader.Agent != agent || reader.Path != path
+			if changed {
+				reader = agents.ConversationReader{Agent: agent, Path: path}
+			}
+			if (first || changed) && (path == "" || !first) {
+				if !p.deliver(ctx, map[string]any{"t": "chat", "id": id, "none": path == "", "reset": true, "entries": []agents.Entry{}}) {
+					return
+				}
+			}
+			first = false
+		}
+		if reader.Path != "" {
+			entries, reset, err := reader.Scan(chatTail)
+			if err == nil {
+				if reset && len(entries) > chatEntries {
+					entries = entries[len(entries)-chatEntries:]
+				}
+				if (reset || len(entries) > 0) && !p.deliver(ctx, map[string]any{"t": "chat", "id": id, "reset": reset, "agent": reader.Agent, "entries": nonNil(entries)}) {
 					return
 				}
 			}
 		}
-		if path != "" {
-			if info, err := os.Stat(path); err == nil && (at == 0 || info.Size() != size) {
-				size = info.Size()
-				from := at
-				if at == 0 {
-					from = -chatTail
-				}
-				entries, next, err := agents.ReadConversation(agent, path, from)
-				if err == nil {
-					reset := at == 0
-					at = next
-					if reset && len(entries) > chatEntries {
-						entries = entries[len(entries)-chatEntries:]
-					}
-					if (reset || len(entries) > 0) && !p.deliver(ctx, map[string]any{"t": "chat", "id": id, "reset": reset, "agent": agent, "entries": nonNil(entries)}) {
-						return
-					}
+		if h, ok := host.(DiagnosticHost); ok && p.visible.Load() {
+			text := h.Diagnostic(id)
+			if text != diagnostic || n == 0 {
+				diagnostic = text
+				if !p.deliver(ctx, map[string]string{"t": "diagnostic", "id": id, "text": text}) {
+					return
 				}
 			}
 		}

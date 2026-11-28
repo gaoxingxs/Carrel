@@ -64,3 +64,13 @@ func TestPhoneStatusPresentation(t *testing.T) {
 		t.Fatalf("phone status: %v\n%s", err, out)
 	}
 }
+
+func TestPhoneDraftDelivery(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is unavailable")
+	}
+	if out, err := exec.Command(node, "testdata/submission.mjs").CombinedOutput(); err != nil {
+		t.Fatalf("phone draft: %v\n%s", err, out)
+	}
+}

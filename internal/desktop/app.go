@@ -68,6 +68,8 @@ type liveSession struct {
 	baseline      baseline
 	gen           int
 	lastInput     time.Time
+	phoneInput    *phoneInput
+	phoneError    chatErrorState
 	StartErr      string // why the program could not start
 	// title is what the program titled the terminal; titleBusy that it
 	// turned a spinner before it, as an agent at work does. reported: the

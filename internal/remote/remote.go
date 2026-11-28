@@ -68,25 +68,26 @@ type Server struct {
 	dir string
 	key noise.DHKey
 
-	mu         sync.Mutex
-	devices    []Device
-	code       string
-	codeRole   string // the role the code pairs a device in
-	codeUntil  time.Time
-	codeMisses int
-	fails      []time.Time
-	pausedTill time.Time
-	peers      map[*peer]struct{}
-	board      []byte
-	boardValue Board
-	info       Info
-	hosts      []string
-	host       Host
-	vapid      *ecdsa.PrivateKey
-	pushClient *http.Client
-	pushErrs   map[string]string // the last push that failed, by device
-	srv        *http.Server
-	addr       string
+	mu          sync.Mutex
+	devices     []Device
+	code        string
+	codeRole    string // the role the code pairs a device in
+	codeUntil   time.Time
+	codeMisses  int
+	fails       []time.Time
+	pausedTill  time.Time
+	peers       map[*peer]struct{}
+	board       []byte
+	boardValue  Board
+	info        Info
+	hosts       []string
+	host        Host
+	submissions map[string]*submission
+	vapid       *ecdsa.PrivateKey
+	pushClient  *http.Client
+	pushErrs    map[string]string // the last push that failed, by device
+	srv         *http.Server
+	addr        string
 	// changed is told, on a goroutine of the server, that the devices or
 	// the connections changed.
 	changed func()

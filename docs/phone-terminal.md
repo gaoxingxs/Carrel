@@ -127,3 +127,30 @@ scrolling, output arriving while reading, a held 50×44 grid at a reduced
 keyboard viewport, full-screen SGR wheel input, and zero read-only input.
 Conversation timing and error rendering were also checked in Chromium;
 physical iOS/Android testing remains outstanding.
+
+Mobile reliability follow-up (2026-11-28): the conversation composer sends a
+complete `submit` request. The host uses the registered Input payload and settle
+rules, waits for the CLI input to settle, and rechecks process identity, input
+ownership and device permission before Enter. Drafts survive failed writes and
+navigation. A cancelled paste can be submitted on an explicit retry without
+pasting it twice. Direct terminal keys continue to use the original input path.
+
+The server retains up to 256 small submission receipts keyed by device and
+random request token. A reconnect queries the receipt rather than resending the
+message; missing receipts require the person to inspect the terminal. A `sent`
+receipt confirms that Enter was dispatched to the CLI, not that a model finished
+or that the CLI saved a transcript record. Drafts and pending tokens live in the
+page, so closing/reloading the page does not provide durable outbox storage.
+
+Conversation subscriptions recheck the current transcript identity every three
+seconds. The compact reader checks file identity, modification time and bounded
+head/boundary fingerprints before appending; replacement, truncation and same-size
+rewrite reset the displayed entries. Reads retain the 2 MiB tail/300 entry opening
+limit. Current CLI diagnostics use the adapter on the existing one-second view
+poll, only for visible phones, and are cleared when input or process identity
+changes. They stop the phone's work timer without fabricating transcript entries.
+
+Terminal loading now catches CSS/module failures, times out after 15 seconds,
+releases its stream and exposes a retry button. A retry bypasses the browser's
+cached failed module import. Output accumulated during loading is capped at
+4 MiB of base64 data and released on failure. Generated xterm assets are unchanged.

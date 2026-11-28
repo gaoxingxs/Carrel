@@ -1,4 +1,6 @@
 /* Carrel's palette, as internal/desktop/style.go has it. */
+.send-note { padding: 4px 12px; color: var(--muted); font-size: 13px; }
+.send-note button, .term-retry { margin: 8px; padding: 8px 12px; }
 :root {
   color-scheme: dark;
   --bg: #0b0e16;
