@@ -1,40 +1,7 @@
 package agents
 
-import (
-	"encoding/json"
-	"io"
-	"os"
-	"strings"
-	"time"
-)
+import "carrel/internal/agentregistry"
 
-// CodexSession reads only the first metadata record of a process-owned file.
-// A bounded decoder handles a large base_instructions field without reading
-// the conversation. Empty/partial files and built-in subagents aren't sessions.
 func CodexSession(path string) (Record, bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return Record{}, false
-	}
-	defer f.Close()
-	var meta struct {
-		Type    string `json:"type"`
-		Payload struct {
-			ID, Cwd   string
-			Timestamp time.Time       `json:"timestamp"`
-			Source    json.RawMessage `json:"source"`
-		} `json:"payload"`
-	}
-	if json.NewDecoder(io.LimitReader(f, 4<<20)).Decode(&meta) != nil || meta.Type != "session_meta" || meta.Payload.ID == "" || meta.Payload.Cwd == "" || strings.Contains(string(meta.Payload.Source), "subagent") {
-		return Record{}, false
-	}
-	r := Record{Agent: "Codex", ID: meta.Payload.ID, Cwd: meta.Payload.Cwd, Path: path, Created: meta.Payload.Timestamp}
-	if info, err := f.Stat(); err == nil {
-		r.Updated = info.ModTime()
-	}
-	if r.Created.IsZero() {
-		r.Created = r.Updated
-	}
-	r.Title = "Codex · " + r.Created.Local().Format("01/02 15:04")
-	return r, true
+	return agentregistry.Get("codex").Sessions.Metadata(path)
 }

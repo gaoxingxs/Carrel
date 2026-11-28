@@ -3,11 +3,12 @@ package agents
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"strings"
+
+	"carrel/internal/agentregistry"
 )
 
 // ChatReceipt looks for a sent message in records appended after Offset.
@@ -75,12 +76,11 @@ func (r *ChatReceipt) Find(text string) (bool, error) {
 }
 
 func receiptLine(agent string, line []byte, want string) bool {
-	if !bytes.Contains(line, []byte(`"user"`)) && !bytes.Contains(line, []byte(`"queue-operation"`)) {
-		return false
+	if a := agentregistry.Get(agent); a != nil && a.Input != nil && a.Input.Receipt != nil && a.Input.Receipt(line, want) {
+		return true
 	}
-	if agent == "Claude Code" && bytes.Contains(line, []byte(`"queue-operation"`)) {
-		var q struct{ Type, Operation, Content string }
-		return json.Unmarshal(line, &q) == nil && q.Type == "queue-operation" && q.Operation == "enqueue" && receiptText(q.Content) == want
+	if !bytes.Contains(line, []byte(`"user"`)) {
+		return false
 	}
 	for _, m := range ChatLine(agent, line) {
 		if m.Kind == "user" && receiptText(m.Text) == want {

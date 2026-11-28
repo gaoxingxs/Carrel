@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 
+	"carrel/internal/agentregistry"
 	"carrel/internal/i18n"
 )
 
@@ -43,12 +44,11 @@ func resolveCommand(agent string, launch []string) ([]string, []string, error) {
 			}
 		}
 	}
-	allowed := map[string]bool{"--model": true}
-	switch agent {
-	case "Codex":
-		allowed["-m"], allowed["--profile"], allowed["-p"] = true, true, true
-	case "Pi":
-		allowed["--provider"], allowed["--thinking"] = true, true
+	allowed := map[string]bool{}
+	if a := agentregistry.Get(agent); a != nil && a.Generate != nil {
+		for _, key := range a.Generate.AllowedOptions {
+			allowed[key] = true
+		}
 	}
 	var options []string
 	for i := 0; i < len(rest); i++ {
@@ -70,18 +70,16 @@ func resolveCommand(agent string, launch []string) ([]string, []string, error) {
 // npm shims route to Node or a native exe. Bypass cmd/PowerShell so empty
 // arguments, Unicode and stdin are preserved; no prompt enters a shell.
 func npmCommand(agent, shim string) ([]string, error) {
-	paths := map[string][]string{
-		"Codex":          {"@openai/codex/bin/codex.js"},
-		"Claude Code":    {"@anthropic-ai/claude-code/bin/claude.exe", "@anthropic-ai/claude-code/cli.js"},
-		"Pi":             {"@earendil-works/pi-coding-agent/dist/bundle/cli.js", "@mariozechner/pi-coding-agent/dist/cli.js"},
-		"CodeBuddy Code": {"@tencent-ai/codebuddy-code/bin/codebuddy"},
+	var paths []string
+	if a := agentregistry.Get(agent); a != nil && a.Generate != nil {
+		paths = a.Generate.Packages
 	}
 	data, err := os.ReadFile(shim)
 	if err != nil {
 		return nil, err
 	}
 	text := strings.ReplaceAll(string(data), "\\", "/")
-	for _, rel := range paths[agent] {
+	for _, rel := range paths {
 		rel = "node_modules/" + rel
 		if !strings.Contains(text, rel) {
 			continue

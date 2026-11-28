@@ -144,7 +144,7 @@ func TestCodexResponseAndSnapshotAreCountedOnce(t *testing.T) {
 		t.Fatalf("double counting: %+v", s.Events)
 	}
 	e := s.Events[0]
-	if e.Tokens != (Tokens{20, 20, 70, 10, 5}) || e.Model != "custom/gpt" {
+	if e.Tokens != (Tokens{Input: 20, Output: 20, CacheRead: 70, CacheWrite: 10, Reasoning: 5}) || e.Model != "custom/gpt" {
 		t.Fatal(e)
 	}
 	// Compaction can have an explicit usage record followed by an unchanged

@@ -2,8 +2,12 @@ package agentproc
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"carrel/internal/agentapi"
+	"carrel/internal/agentregistry"
 )
 
 type Process struct {
@@ -26,48 +30,34 @@ func Identify(p Process) Agent {
 	if len(args) > 1 {
 		cmd = strings.ToLower(args[1])
 	}
-	agent := ""
-	switch name {
-	case "codex":
-		agent = "Codex"
-	case "claude":
-		agent = "Claude Code"
-	case "gemini":
-		agent = "Gemini CLI"
-	case "opencode":
-		agent = "OpenCode"
-	case "pi":
-		agent = "Pi"
-	case "agy", "antigravity-cli":
-		agent = "Antigravity CLI"
-	case "codebuddy", "cbc", "codebuddy-code":
-		agent = "CodeBuddy Code"
-	case "node", "bun":
-		// Node hosts many programs. Require the actual installed CLI package path.
-		switch {
-		case strings.Contains(cmd, "@anthropic-ai/claude-code/") || strings.Contains(cmd, `@anthropic-ai\claude-code\`):
-			agent = "Claude Code"
-		case strings.Contains(cmd, "@openai/codex/") || strings.Contains(cmd, `@openai\codex\`):
-			agent = "Codex"
-		case strings.Contains(cmd, "@google/gemini-cli/") || strings.Contains(cmd, `@google\gemini-cli\`):
-			agent = "Gemini CLI"
-		case strings.Contains(cmd, "opencode-ai/") || strings.Contains(cmd, `opencode-ai\`):
-			agent = "OpenCode"
-		case strings.Contains(cmd, "/pi-coding-agent/") || strings.Contains(cmd, `\pi-coding-agent\`):
-			agent = "Pi"
-		case strings.Contains(cmd, "@tencent-ai/codebuddy-code/") || strings.Contains(cmd, `@tencent-ai\codebuddy-code\`):
-			agent = "CodeBuddy Code"
+	var def *agentapi.Adapter
+	for a := range agentregistry.Adapters() {
+		if slices.Contains(a.Launch.Executables, name) {
+			def = a
+			break
+		}
+		if name == "node" || name == "bun" {
+			for _, pkg := range a.Launch.Packages {
+				if strings.Contains(strings.ReplaceAll(cmd, `\`, "/"), pkg) {
+					def = a
+					break
+				}
+			}
+		}
+		if def != nil {
+			break
 		}
 	}
-	if agent == "" {
+	if def == nil {
 		return Agent{}
 	}
+	agent := def.Name
 	for _, arg := range args[1:] {
 		switch arg {
 		case "--help", "-h", "--version", "-V", "-v", "exec", "app-server", "exec-server", "mcp", "doctor", "update", "login", "logout", "completion", "--print":
 			return Agent{}
 		}
-		if arg == "-p" && (agent == "Claude Code" || agent == "Gemini CLI" || agent == "Pi" || agent == "Antigravity CLI" || agent == "CodeBuddy Code") {
+		if arg == "-p" && def.Launch.PrintFlag == "-p" {
 			return Agent{}
 		}
 	}
@@ -88,10 +78,10 @@ func Identify(p Process) Agent {
 		case "-r", "--resume":
 			continued = true
 		case "resume":
-			continued = continued || agent == "Codex"
+			continued = continued || def.Launch.ResumeCommand == "resume"
 		case "-c", "--continue":
 			// Codex's -c sets a config value.
-			continued = continued || agent != "Codex"
+			continued = continued || def.Launch.ContinueFlag == "-c"
 		}
 	}
 	return Agent{PID: p.PID, Name: agent, ResumeID: resume, Continue: continued && resume == ""}

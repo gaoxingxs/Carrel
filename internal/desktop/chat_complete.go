@@ -14,7 +14,9 @@ import (
 	"time"
 	"unicode"
 
+	"carrel/internal/agentregistry"
 	"carrel/internal/gitrepo"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -95,7 +97,7 @@ func (a *App) chatCompletion(id string, v *chatView, input ui.Element) {
 	switch {
 	case sigil == '/' && strings.TrimSpace(string(runes[:from])) == "" && !strings.Contains(query, "/"):
 	case sigil == '@':
-	case sigil == '$' && v.agent == "Codex":
+	case sigil == '$' && hasChatSkills(v.agent):
 	default:
 		cp.sigil, cp.items = 0, nil
 		return
@@ -324,37 +326,13 @@ func chatFileSuggestions(ctx context.Context, dir string) []chatSuggestion {
 
 // chatBuiltins are the commands each CLI has of its own.
 func chatBuiltins(agent string) [][2]string {
-	switch agent {
-	case "Claude Code", "CodeBuddy Code":
-		return [][2]string{
-			{"clear", T("Start a new conversation")}, {"compact", T("Summarize the conversation to free context")},
-			{"context", T("Show what fills the context")}, {"model", T("Choose the model and effort")},
-			{"resume", T("Resume an earlier conversation")}, {"rewind", T("Go back to an earlier point")},
-			{"review", T("Review a pull request")}, {"init", T("Write a project guide for the agent")},
-			{"memory", T("Edit the agent's memory files")}, {"mcp", T("Manage MCP servers")},
-			{"agents", T("Manage subagents")}, {"permissions", T("Manage what tools may do")},
-			{"hooks", T("Manage hooks")}, {"config", T("Open settings")}, {"status", T("Show version, model and account")},
-			{"usage", T("Show plan usage")}, {"cost", T("Show the session's cost")}, {"export", T("Export the conversation")},
-			{"add-dir", T("Add a working folder")}, {"doctor", T("Check the installation")}, {"help", T("Show help")},
-		}
-	case "Codex":
-		return [][2]string{
-			{"model", T("Choose the model and reasoning effort")}, {"approvals", T("Choose what Codex may do without asking")},
-			{"new", T("Start a new conversation")}, {"resume", T("Resume an earlier conversation")},
-			{"compact", T("Summarize the conversation to free context")}, {"review", T("Review the current changes")},
-			{"diff", T("Show the git diff")}, {"mention", T("Mention a file")}, {"init", T("Write an AGENTS.md")},
-			{"status", T("Show the session's settings and usage")}, {"mcp", T("List MCP tools")}, {"quit", T("Exit Codex")},
-		}
-	case "Pi":
-		return [][2]string{
-			{"model", T("Choose the model")}, {"thinking", T("Choose thinking effort")}, {"settings", T("Open settings")}, {"new", T("Start a new session")},
-			{"resume", T("Resume an earlier session")}, {"tree", T("Move in the session tree")}, {"fork", T("Fork from an earlier message")},
-			{"compact", T("Summarize the conversation to free context")}, {"session", T("Show the session")},
-			{"export", T("Export the session")}, {"copy", T("Copy the last reply")}, {"reload", T("Reload extensions and prompts")},
-			{"hotkeys", T("Show the keys")}, {"quit", T("Exit Pi")},
+	var out [][2]string
+	if a := agentregistry.Get(agent); a != nil && a.Commands != nil {
+		for _, c := range a.Commands.Builtins {
+			out = append(out, [2]string{c.Name, T(c.Description)})
 		}
 	}
-	return nil
+	return out
 }
 
 // chatCommandSuggestions are an agent's commands: its own, then those of
@@ -371,31 +349,16 @@ func chatCommandSuggestions(agent, cwd string) []chatSuggestion {
 		}
 		items = append(items, chatSuggestion{insert: "/" + name, label: "/" + name, detail: detail, icon: icon})
 	}
-	switch agent {
-	case "Claude Code", "CodeBuddy Code":
-		dot := ".claude"
-		if agent == "CodeBuddy Code" {
-			dot = ".codebuddy"
-		}
-		for _, root := range []string{filepath.Join(cwd, dot), filepath.Join(home, dot)} {
-			for _, c := range markdownCommands(filepath.Join(root, "commands"), ":") {
-				add(c[0], c[1], "edit")
-			}
-			for _, s := range skillsIn(filepath.Join(root, "skills")) {
-				add(s[0], s[1], "spark")
-			}
-		}
-	case "Codex":
-		for _, c := range markdownCommands(filepath.Join(codexHome(home), "prompts"), "") {
-			add("prompts:"+c[0], c[1], "edit")
-		}
-	case "Pi":
-		for _, root := range []string{filepath.Join(cwd, ".pi"), filepath.Join(home, ".pi", "agent")} {
-			for _, c := range markdownCommands(filepath.Join(root, "prompts"), "") {
-				add(c[0], c[1], "edit")
-			}
-			for _, s := range skillsIn(filepath.Join(root, "skills")) {
-				add("skill:"+s[0], s[1], "spark")
+	if a := agentregistry.Get(agent); a != nil && a.Commands != nil && a.Commands.Sources != nil {
+		for _, src := range a.Commands.Sources(home, cwd) {
+			if src.Skills {
+				for _, s := range skillsIn(src.Path) {
+					add(src.Prefix+s[0], s[1], "spark")
+				}
+			} else {
+				for _, c := range markdownCommands(src.Path, src.Separator) {
+					add(src.Prefix+c[0], c[1], "edit")
+				}
 			}
 		}
 	}
@@ -404,13 +367,14 @@ func chatCommandSuggestions(agent, cwd string) []chatSuggestion {
 
 // chatSkillSuggestions are the skills Codex mentions with $.
 func chatSkillSuggestions(agent, cwd, sigil string) []chatSuggestion {
-	if agent != "Codex" {
+	a := agentregistry.Get(agent)
+	if a == nil || a.Commands == nil || a.Commands.SkillSources == nil {
 		return nil
 	}
 	home, _ := os.UserHomeDir()
 	var items []chatSuggestion
 	seen := map[string]bool{}
-	for _, root := range []string{filepath.Join(cwd, ".codex", "skills"), filepath.Join(cwd, ".agents", "skills"), filepath.Join(codexHome(home), "skills"), filepath.Join(home, ".agents", "skills")} {
+	for _, root := range a.Commands.SkillSources(home, cwd) {
 		for _, s := range skillsIn(root) {
 			if !seen[s[0]] {
 				seen[s[0]] = true
@@ -532,4 +496,9 @@ func frontMatter(path string) (name, desc string) {
 		}
 	}
 	return name, cutRunes(desc, 120)
+}
+
+func hasChatSkills(agent string) bool {
+	a := agentregistry.Get(agent)
+	return a != nil && a.Commands != nil && a.Commands.SkillSources != nil
 }

@@ -1,11 +1,12 @@
 package desktop
 
 import (
-	"crypto/sha256"
 	"strings"
 	"time"
 
 	"carrel/internal/agentproc"
+	"carrel/internal/agentregistry"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -51,109 +52,11 @@ func (s *chatErrorState) observe(next chatTerminalError, input time.Time, agent 
 // or a pasted prompt. Bound parsing and retained text independently of terminal
 // scrollback. Wrapped error details follow their marked first line.
 func parseChatTerminalError(agent, screen string) chatTerminalError {
-	if len(screen) > 32<<10 {
-		screen = screen[len(screen)-(32<<10):]
-		if n := strings.IndexByte(screen, '\n'); n >= 0 {
-			screen = screen[n+1:]
-		}
+	if a := agentregistry.Get(agent); a != nil && a.Diagnostic != nil {
+		d := a.Diagnostic(screen)
+		return chatTerminalError{d.Text, d.Key}
 	}
-	lines := strings.Split(screen, "\n")
-	if len(lines) > 100 {
-		lines = lines[len(lines)-100:]
-	}
-	var result chatTerminalError
-	var message []string
-	last := -1
-	code := false
-	continuation := false
-	for i, line := range lines {
-		text := strings.TrimSpace(line)
-		if strings.HasPrefix(text, "```") {
-			code = !code
-			message, result = nil, chatTerminalError{}
-			continue
-		}
-		if code {
-			continue
-		}
-		body, marked := "", false
-		switch agent {
-		case "Codex":
-			body, marked = strings.CutPrefix(text, "■ ")
-		case "Claude Code":
-			body = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(text, "⎿"), "●"))
-			marked = strings.HasPrefix(body, "API Error:") || strings.HasPrefix(body, "API error:")
-		case "Pi":
-			body = strings.TrimSpace(strings.TrimPrefix(text, "✗"))
-			marked = strings.HasPrefix(body, "API Error:") || strings.HasPrefix(body, "Error:") && apiDiagnostic(body)
-		case "CodeBuddy Code":
-			body = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(text, "✕"), "✗"))
-			marked = strings.HasPrefix(body, "API Error:") || strings.HasPrefix(body, "Error:") && apiDiagnostic(body)
-		}
-		if marked && strings.TrimSpace(body) != "" {
-			message = []string{strings.TrimSpace(body)}
-			continuation = true
-			// Include nearby context and occurrence position so a repeated
-			// error on a later turn is a new diagnostic, even with equal text.
-			last = i
-			continue
-		}
-		if len(message) == 0 {
-			continue
-		}
-		if text == "" || chatErrorFooter(text) {
-			continuation = false
-			continue
-		}
-		if strings.HasPrefix(text, "› ") || strings.HasPrefix(text, "❯ ") || strings.HasPrefix(text, "> ") || strings.HasPrefix(text, "• ") || strings.HasPrefix(text, "● ") {
-			// A later submitted prompt or answer supersedes the diagnostic.
-			message, result = nil, chatTerminalError{}
-			continue
-		}
-		if continuation && (strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "\t")) && len(message) < 12 {
-			message = append(message, text)
-		} else {
-			continuation = false
-		}
-	}
-	result.text = strings.Join(message, "\n")
-	if len(result.text) > 4096 {
-		result.text = foldErrorText(result.text, 4096)
-	}
-	result.text = strings.Clone(result.text)
-	if result.text != "" && last >= 0 {
-		result.key = sha256.Sum256([]byte(strings.Join(lines[:last+1], "\n")))
-	}
-	return result
-}
-
-func apiDiagnostic(text string) bool {
-	text = strings.ToLower(text)
-	for _, term := range []string{"request", "provider", "api", "model", "network", "connection", "fetch failed", "stream", "timed out", "timeout", "authentication", "unauthorized", "invalid key", "quota", "rate limit", "capacity", "overloaded", "401", "403", "429", "500", "502", "503", "529"} {
-		if strings.Contains(text, term) {
-			return true
-		}
-	}
-	return false
-}
-
-func chatErrorFooter(text string) bool {
-	if text == "›" || text == "❯" || text == ">" {
-		return true
-	}
-	for _, prefix := range []string{"? for shortcuts", "? for help", "› Ask ", "› Write ", "› Explain ", "› Implement ", "› Find ", "› Improve ", "› Summarize ", "› Run ", "› Type ", "› Use /", "❯ Try ", "─", "╭", "╰", "│", "└", "┌", "┐", "┘"} {
-		if strings.HasPrefix(text, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func foldErrorText(text string, limit int) string {
-	for limit > 0 && text[limit]&0xc0 == 0x80 {
-		limit--
-	}
-	return text[:limit] + "…"
+	return chatTerminalError{}
 }
 
 func (a *App) chatLiveError(id string, v *chatView) string {

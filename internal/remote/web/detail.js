@@ -380,11 +380,12 @@ export class Detail {
       this.statusEl.dataset.group = agent.group;
       this.element.dataset.state = agentState(agent);
       this.composer.classList.remove("off");
-      if (agent.shell && !this.shell) {
+      const terminalOnly = !!agent.shell || agent.capabilities?.conversation === false;
+      if (terminalOnly !== !!this.shell) {
         // A shell has no conversation: its terminal is all there is.
-        this.shell = true;
-        this.tabsEl.hidden = true;
-        this.show("term");
+        this.shell = terminalOnly;
+        this.tabsEl.hidden = terminalOnly;
+        if (terminalOnly) this.show("term");
       }
     } else if (this.fresh) {
       this.element.dataset.state = "idle";

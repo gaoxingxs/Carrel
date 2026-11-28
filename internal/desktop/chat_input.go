@@ -10,9 +10,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"carrel/internal/agentadapters/format"
 	"carrel/internal/agentproc"
+	"carrel/internal/agentregistry"
 	"carrel/internal/agents"
 	"carrel/internal/remote"
+
 	"github.com/egoist/mygo/plugins/terminal"
 )
 
@@ -104,25 +107,20 @@ func chatPasteEcho(screen, before, text string) bool {
 // submit in a ConPTY TUI. Codex on Windows reads console input records,
 // not paste frames, so a break there is Alt+Enter, its newline key.
 func chatPayload(agent, wire string) string {
-	if runtime.GOOS == "windows" && agent == "Codex" {
-		return strings.ReplaceAll(wire, "\n", "\x1b\r")
+	if a := agentregistry.Get(agent); a != nil && a.Input != nil && a.Input.Payload != nil {
+		return a.Input.Payload(runtime.GOOS, wire)
 	}
-	return "\x1b[200~" + strings.ReplaceAll(wire, "\n", "\r") + "\x1b[201~"
+	return format.Paste(runtime.GOOS, wire)
 }
 
 // chatSettle is how long a paste takes to reach the CLI before Enter can
 // follow it: ConPTY takes in about 64 bytes a millisecond, and a TUI
 // reading key events (Codex on Windows) about 3 ms a character.
 func chatSettle(agent, payload string) time.Duration {
-	perMS := 4096
-	if runtime.GOOS == "windows" {
-		perMS = 64
+	if a := agentregistry.Get(agent); a != nil && a.Input != nil && a.Input.Settle != nil {
+		return a.Input.Settle(runtime.GOOS, payload)
 	}
-	ms := 500 + len(payload)/perMS
-	if runtime.GOOS == "windows" && agent == "Codex" {
-		ms += 3 * utf8.RuneCountInString(payload)
-	}
-	return time.Duration(ms) * time.Millisecond
+	return format.Settle(runtime.GOOS, payload)
 }
 
 // chatMenu reports a CLI menu or questionnaire on screen. A numbered list in

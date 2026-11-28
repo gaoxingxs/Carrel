@@ -12,8 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"carrel/internal/agentregistry"
 	"carrel/internal/remote"
 	"carrel/internal/tunnel"
+
 	"github.com/egoist/mygo/ui"
 	"rsc.io/qr"
 )
@@ -103,7 +105,7 @@ func (a *App) syncPhone() {
 	cards := a.agentCards()
 	b := remote.Board{Agents: make([]remote.Agent, len(cards)), Launch: a.phoneLaunchable()}
 	for i, card := range cards {
-		b.Agents[i] = remote.Agent{ID: card.ID, Name: card.Name, Agent: card.Agent, Project: card.Project, ProjectID: a.terminalProject(card.ID), Group: card.group,
+		b.Agents[i] = remote.Agent{Capabilities: agentregistry.Get(card.Agent).Capabilities(), ID: card.ID, Name: card.Name, Agent: card.Agent, Project: card.Project, ProjectID: a.terminalProject(card.ID), Group: card.group,
 			State: card.Status.State, Kind: card.Status.Kind, Status: card.Status.describe(), Seen: card.Status.Seen, StatusID: card.Status.phoneID(), Title: card.Title, Since: card.Since.UnixMilli()}
 	}
 	// Terminals with no agent in them, which the board of agents leaves

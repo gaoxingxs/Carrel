@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"carrel/internal/agentapi"
+
 	"github.com/flynn/noise"
 )
 
@@ -277,11 +279,12 @@ type Project struct {
 
 // Agent is one agent at work on the board.
 type Agent struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Agent     string `json:"agent"`
-	Project   string `json:"project,omitempty"`
-	ProjectID string `json:"projectId,omitempty"`
+	Capabilities agentapi.Capabilities `json:"capabilities"`
+	ID           string                `json:"id"`
+	Name         string                `json:"name"`
+	Agent        string                `json:"agent"`
+	Project      string                `json:"project,omitempty"`
+	ProjectID    string                `json:"projectId,omitempty"`
 	// Shell: a terminal with no agent in it.
 	Shell bool `json:"shell,omitempty"`
 	// Group is 0 for those that need the person, 1 at work, 2 the rest.

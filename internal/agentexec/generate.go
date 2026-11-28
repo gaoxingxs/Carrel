@@ -4,28 +4,41 @@ package agentexec
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
+	"carrel/internal/agentadapters/codex"
+	"carrel/internal/agentapi"
+	"carrel/internal/agentregistry"
 	"carrel/internal/i18n"
 )
 
-var Names = []string{"Codex", "Claude Code", "Pi", "CodeBuddy Code"}
+var Names = func() []string {
+	names := agentregistry.Names(func(a *agentapi.Adapter) bool { return a.Generate != nil })
+	slices.SortStableFunc(names, func(a, b string) int {
+		return agentregistry.Get(a).Generate.Order - agentregistry.Get(b).Generate.Order
+	})
+	return names
+}()
 
 const messageLimit = 16 << 10
 
 // Generate preserves CLI authentication/configuration, but constructs its own
 // noninteractive arguments. Nothing executes until the caller requests it.
 func Generate(ctx context.Context, agent string, launch []string, prompt string) (string, error) {
+	a := agentregistry.Get(agent)
+	if a == nil || a.Generate == nil {
+		return "", fmt.Errorf(i18n.T("Commit message generation is not supported for %s"), agent)
+	}
+	g := a.Generate
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	command, options, err := resolveCommand(agent, launch)
@@ -44,11 +57,7 @@ func Generate(ctx context.Context, agent string, launch []string, prompt string)
 	call := func(input string, args ...string) (string, error) {
 		return run(ctx, dir, command, args, input)
 	}
-	helpArgs := []string{"--help"}
-	if agent == "Codex" {
-		helpArgs = []string{"exec", "--help"}
-	}
-	help, err := call("", helpArgs...)
+	help, err := call("", g.Help...)
 	if err != nil {
 		return "", err
 	}
@@ -57,98 +66,35 @@ func Generate(ctx context.Context, agent string, launch []string, prompt string)
 			return "", fmt.Errorf(i18n.T("Update %s: this version does not support %s"), agent, flag)
 		}
 	}
-	if agent == "Codex" {
-		// An empty mcp_servers table is merged with user configuration; it
-		// does NOT clear it. Disable every configured server individually.
-		out, e := call("", append(append([]string{}, options...), "mcp", "list", "--json")...)
-		if e != nil {
-			return "", e
-		}
-		overrides, e := codexMCPOverrides(out)
+	if g.Prepare != nil {
+		overrides, e := g.Prepare(call, options)
 		if e != nil {
 			return "", e
 		}
 		args = append(overrides, args...)
 	}
+
 	out, err := call(prompt, args...)
 	if err != nil {
 		return "", err
 	}
-	if agent == "Codex" {
-		f, e := os.Open(filepath.Join(dir, "message.txt"))
-		if e != nil {
-			return "", fmt.Errorf(i18n.T("The agent did not return a commit message: %w"), e)
-		}
-		defer f.Close()
-		b, e := io.ReadAll(io.LimitReader(f, messageLimit+1))
-		if e != nil {
-			return "", e
-		}
-		out = string(b)
-	} else if agent == "Claude Code" || agent == "CodeBuddy Code" {
-		var result struct {
-			Result  string `json:"result"`
-			IsError bool   `json:"is_error"`
-			Subtype string `json:"subtype"`
-		}
-		if err := json.Unmarshal([]byte(out), &result); err != nil {
-			return "", errors.New(i18n.T("The agent returned an invalid response"))
-		}
-		if result.IsError || (result.Subtype != "" && result.Subtype != "success") {
-			return "", fmt.Errorf("%s: %s", agent, diagnostic(result.Result))
-		}
-		out = result.Result
+	out, err = g.Result(out, filepath.Join(dir, "message.txt"))
+	if err != nil {
+		return "", err
 	}
 	return cleanMessage(out)
 }
 
 func arguments(agent string, options []string, output string) ([]string, []string, error) {
-	args := append([]string{}, options...)
-	var required []string
-	switch agent {
-	case "Codex":
-		args = append(args, "exec", "--ephemeral", "--ignore-rules", "--sandbox", "read-only", "--skip-git-repo-check", "--color", "never",
-			"--disable", "shell_tool", "--disable", "hooks", "--disable", "apps", "--disable", "multi_agent", "--disable", "multi_agent_v2",
-			"-c", `web_search="disabled"`, "-c", "project_doc_max_bytes=0", "-c", "notify=[]", "--output-last-message", output, "-")
-		required = []string{"--ephemeral", "--ignore-rules", "--sandbox", "--output-last-message"}
-	case "Claude Code", "CodeBuddy Code":
-		args = append(args, "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--no-session-persistence", "--settings", `{"disableAllHooks":true}`)
-		required = []string{"--tools", "--strict-mcp-config", "--no-session-persistence", "--settings"}
-		if agent == "Claude Code" {
-			args = append(args, "--safe-mode")
-			required = append(required, "--safe-mode")
-		} else {
-			args = append(args, "--permission-mode", "dontAsk", "--setting-sources", "user")
-			required = append(required, "--permission-mode", "--setting-sources")
-		}
-	case "Pi":
-		required = []string{"--no-session", "--no-tools", "--no-extensions", "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-context-files"}
-		args = append(args, "-p")
-		args = append(args, required...)
-	default:
+	a := agentregistry.Get(agent)
+	if a == nil || a.Generate == nil {
 		return nil, nil, fmt.Errorf(i18n.T("Commit message generation is not supported for %s"), agent)
 	}
+	args, required := a.Generate.Arguments(options, output)
 	return args, required, nil
 }
 
-func codexMCPOverrides(out string) ([]string, error) {
-	var servers []struct {
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal([]byte(out), &servers); err != nil || strings.TrimSpace(out) == "null" {
-		return nil, errors.New(i18n.T("Could not read the agent's MCP configuration"))
-	}
-	var entries []string
-	for _, s := range servers {
-		if s.Name == "" {
-			return nil, errors.New(i18n.T("Could not read the agent's MCP configuration"))
-		}
-		// Codex splits dotted override paths literally; quoted path parts
-		// become a different server. A TOML inline table preserves names.
-		entries = append(entries, strconv.Quote(s.Name)+"={enabled=false,required=false}")
-	}
-	return []string{"-c", "mcp_servers={" + strings.Join(entries, ",") + "}"}, nil
-}
+func codexMCPOverrides(out string) ([]string, error) { return codex.MCPOverrides(out) }
 
 func cleanMessage(out string) (string, error) {
 	if len(out) > messageLimit {

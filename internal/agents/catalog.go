@@ -3,11 +3,8 @@
 package agents
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -17,47 +14,52 @@ import (
 	"strings"
 	"time"
 
+	"carrel/internal/agentapi"
+	"carrel/internal/agentregistry"
+
 	"github.com/fsnotify/fsnotify"
 )
 
 const metadataWindow = 256 << 10
 
-type Record struct {
-	Agent   string    `json:"agent"`
-	ID      string    `json:"id"`
-	Cwd     string    `json:"cwd"`
-	Title   string    `json:"title"`
-	Created time.Time `json:"created"`
-	Updated time.Time `json:"updated"`
-	Path    string    `json:"path"`
-	// TitleRank is how the title was found, so a better one replaces it.
-	TitleRank int `json:"titleRank,omitempty"`
+type Record = agentapi.Record
+type Roots struct {
+	Codex, Claude, Pi, CodeBuddy, Antigravity, OpenCode string
+	ByID                                                map[agentapi.ID]string
 }
-
-func (r Record) Key() string {
-	h := sha256.Sum256([]byte(r.Agent + "\x00" + r.ID))
-	return hex.EncodeToString(h[:16])
-}
-
-// Roots are where each provider keeps its data; "" for one not read.
-type Roots struct{ Codex, Claude, Pi, CodeBuddy, Antigravity, OpenCode string }
 
 func DefaultRoots() Roots {
 	home, _ := os.UserHomeDir()
-	env := func(key, fallback string) string {
-		if s := os.Getenv(key); s != "" {
-			return s
+	r := Roots{ByID: map[agentapi.ID]string{}}
+	for a := range agentregistry.Adapters() {
+		if a.Root != nil {
+			r.ByID[a.ID] = a.Root(home, os.Getenv)
 		}
-		return fallback
 	}
-	return Roots{
-		Codex:       env("CODEX_HOME", filepath.Join(home, ".codex")),
-		Claude:      env("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")),
-		Pi:          env("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent")),
-		CodeBuddy:   env("CODEBUDDY_CONFIG_DIR", filepath.Join(home, ".codebuddy")),
-		Antigravity: filepath.Join(env("ANTIGRAVITY_GEMINI_DIR", filepath.Join(home, ".gemini")), "antigravity-cli"),
-		OpenCode:    filepath.Join(env("XDG_DATA_HOME", filepath.Join(home, ".local", "share")), "opencode"),
+	r.Codex = r.ByID["codex"]
+	r.Claude = r.ByID["claude"]
+	r.Pi = r.ByID["pi"]
+	r.CodeBuddy = r.ByID["codebuddy"]
+	r.Antigravity = r.ByID["antigravity"]
+	r.OpenCode = r.ByID["opencode"]
+	return r
+}
+func (r Roots) For(id agentapi.ID) string {
+	switch id {
+	case "codex":
+		return r.Codex
+	case "claude":
+		return r.Claude
+	case "pi":
+		return r.Pi
+	case "codebuddy":
+		return r.CodeBuddy
+	case "antigravity":
+		return r.Antigravity
+	case "opencode":
+		return r.OpenCode
 	}
+	return r.ByID[id]
 }
 
 type source struct {
@@ -65,26 +67,29 @@ type source struct {
 	depth      int
 }
 
-// sources are where each provider keeps its transcripts, and how deep.
 func (r Roots) sources() []source {
-	s := []source{{filepath.Join(r.Codex, "sessions"), "Codex", 5}, {filepath.Join(r.Claude, "projects"), "Claude Code", 2}}
-	if r.Pi != "" {
-		s = append(s, source{filepath.Join(r.Pi, "sessions"), "Pi", 2})
-	}
-	if r.CodeBuddy != "" {
-		s = append(s, source{filepath.Join(r.CodeBuddy, "projects"), "CodeBuddy Code", 2})
-	}
-	return s
-}
-
-func (r Roots) all() []string {
-	var roots []string
-	for _, root := range []string{r.Codex, r.Claude, r.Pi, r.CodeBuddy, r.Antigravity} {
-		if root != "" {
-			roots = append(roots, root)
+	var out []source
+	for a := range agentregistry.Adapters() {
+		root := r.For(a.ID)
+		if root == "" || a.Sessions == nil || a.Sessions.Sources == nil {
+			continue
+		}
+		for _, s := range a.Sessions.Sources(root) {
+			out = append(out, source{s.Path, a.Name, s.Depth})
 		}
 	}
-	return roots
+	return out
+}
+func (r Roots) all() []string {
+	var out []string
+	for a := range agentregistry.Adapters() {
+		if a.Sessions != nil {
+			if root := r.For(a.ID); root != "" {
+				out = append(out, root)
+			}
+		}
+	}
+	return out
 }
 
 // cacheVersion changes as what a record holds does: older entries are
@@ -101,7 +106,7 @@ type Catalog struct {
 	Roots      Roots
 	CachePath  string
 	cache      map[string]cached
-	Titles     map[string]title
+	titles     map[string]map[string]agentapi.SessionTitle
 	BytesRead  int64
 	Parsed     int
 	watched    map[string]bool
@@ -109,17 +114,12 @@ type Catalog struct {
 	savedAt    time.Time
 	unfinished map[string]unfinishedFile
 	retryOrder []string
-	// antigravity are Antigravity CLI's conversations, read from its index.
-	antigravity []Record
-}
-type title struct {
-	Name    string    `json:"thread_name"`
-	ID      string    `json:"id"`
-	Updated time.Time `json:"updated_at"`
+	// Index-only providers keep their last successful metadata snapshot.
+	indexes map[agentapi.ID][]Record
 }
 
 func New(roots Roots, cachePath string) *Catalog {
-	c := &Catalog{Roots: roots, CachePath: cachePath, cache: map[string]cached{}, Titles: map[string]title{}, unfinished: map[string]unfinishedFile{}}
+	c := &Catalog{Roots: roots, CachePath: cachePath, cache: map[string]cached{}, titles: map[string]map[string]agentapi.SessionTitle{}, indexes: map[agentapi.ID][]Record{}, unfinished: map[string]unfinishedFile{}}
 	if b, err := os.ReadFile(cachePath); err == nil {
 		_ = json.Unmarshal(b, &c.cache)
 		if c.cache == nil {
@@ -173,11 +173,20 @@ func (c *Catalog) scan(ctx context.Context, w *fsnotify.Watcher) ([]Record, erro
 			firstErr = err
 		}
 	}
-	if root := c.Roots.Antigravity; root != "" {
-		c.addWatch(w, root)
-		c.addWatch(w, filepath.Join(root, "cache"))
-		c.addWatch(w, filepath.Join(root, "conversations"))
-		c.readAntigravity()
+	for a := range agentregistry.Adapters() {
+		cap := a.Sessions
+		root := c.Roots.For(a.ID)
+		if cap == nil || root == "" {
+			continue
+		}
+		if cap.Watch != nil {
+			for _, path := range cap.Watch(root) {
+				c.addWatch(w, path)
+			}
+		}
+		if cap.Index != nil {
+			c.readIndex(a)
+		}
 	}
 	for path := range c.cache {
 		if firstErr == nil && !seen[path] {
@@ -187,16 +196,8 @@ func (c *Catalog) scan(ctx context.Context, w *fsnotify.Watcher) ([]Record, erro
 	return c.records(), firstErr
 }
 func sessionFile(agent, path string) bool {
-	name := filepath.Base(path)
-	switch agent {
-	case "Codex":
-		return strings.HasPrefix(name, "rollout-") && strings.HasSuffix(name, ".jsonl")
-	case "Claude Code", "CodeBuddy Code":
-		return strings.HasSuffix(name, ".jsonl") && !strings.HasPrefix(name, "agent-")
-	case "Pi":
-		return strings.HasSuffix(name, ".jsonl")
-	}
-	return false
+	a := agentregistry.Get(agent)
+	return a != nil && a.Sessions != nil && a.Sessions.Match != nil && a.Sessions.Match(path)
 }
 func (c *Catalog) addWatch(w *fsnotify.Watcher, path string) {
 	if w == nil || c.watched[path] {
@@ -269,8 +270,8 @@ func (c *Catalog) read(path, agent string) {
 	}
 	r := parse(agent, path, head, tail, info.ModTime())
 	// Codex may put large base instructions on its first metadata line.
-	if agent == "Codex" && r.ID == "" && len(head) == metadataWindow {
-		if meta, ok := CodexSession(path); ok {
+	if a := agentregistry.Get(agent); a != nil && a.Sessions != nil && a.Sessions.Metadata != nil && r.ID == "" && len(head) == metadataWindow {
+		if meta, ok := a.Sessions.Metadata(path); ok {
 			r = update(meta, info.ModTime(), tail)
 		}
 	}
@@ -292,19 +293,11 @@ func (c *Catalog) read(path, agent string) {
 	c.cache[path] = cached{end, info.ModTime().UnixNano(), r, cacheVersion}
 }
 func (c *Catalog) readTitles() {
-	f, err := os.Open(filepath.Join(c.Roots.Codex, "session_index.jsonl"))
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	c.Titles = map[string]title{}
-	// The index contains metadata alone. Bound even a corrupt index.
-	s := bufio.NewScanner(io.LimitReader(f, 16<<20))
-	s.Buffer(make([]byte, 4096), 1<<20)
-	for s.Scan() {
-		var t title
-		if json.Unmarshal(s.Bytes(), &t) == nil && t.ID != "" {
-			c.Titles[t.ID] = t
+	for a := range agentregistry.Adapters() {
+		if a.Sessions != nil && a.Sessions.Titles != nil && c.Roots.For(a.ID) != "" {
+			if titles := a.Sessions.Titles(c.Roots.For(a.ID)); titles != nil {
+				c.titles[a.Name] = titles
+			}
 		}
 	}
 }
@@ -312,11 +305,11 @@ func (c *Catalog) records() []Record {
 	byID := map[string]Record{}
 	for _, v := range c.cache {
 		r := v.Record
-		if r.Agent == "CodeBuddy Code" && r.TitleRank == 0 {
+		if a := agentregistry.Get(r.Agent); a != nil && a.Sessions != nil && a.Sessions.Visible != nil && !a.Sessions.Visible(r) {
 			continue // nothing asked yet, as a session that only ran a slash command
 		}
-		if r.Agent == "Codex" {
-			if t, ok := c.Titles[r.ID]; ok {
+		if titles := c.titles[r.Agent]; titles != nil {
+			if t, ok := titles[r.ID]; ok {
 				if t.Name != "" {
 					r.Title = compact(t.Name)
 				}
@@ -332,12 +325,14 @@ func (c *Catalog) records() []Record {
 			byID[r.Key()] = r
 		}
 	}
-	for _, r := range c.antigravity {
-		if r.Title == "" {
-			r.Title = r.Agent + " · " + r.Created.Format("01/02 15:04")
-		}
-		if old, ok := byID[r.Key()]; !ok || r.Updated.After(old.Updated) {
-			byID[r.Key()] = r
+	for _, records := range c.indexes {
+		for _, r := range records {
+			if r.Title == "" {
+				r.Title = r.Agent + " · " + r.Created.Format("01/02 15:04")
+			}
+			if old, ok := byID[r.Key()]; !ok || r.Updated.After(old.Updated) {
+				byID[r.Key()] = r
+			}
 		}
 	}
 	items := make([]Record, 0, len(byID))
@@ -420,7 +415,8 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 	retry := time.NewTicker(time.Second)
 	defer retry.Stop()
 	pending := map[string]bool{}
-	full, antigravity := false, false
+	full := false
+	changedIndexes := map[agentapi.ID]bool{}
 	var timer *time.Timer
 	var tick <-chan time.Time
 	defer func() {
@@ -475,10 +471,10 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 			if e.Op == fsnotify.Chmod {
 				continue
 			}
-			if c.Roots.antigravityFile(e.Name) {
-				antigravity = true
+			if a := c.indexOwner(e.Name); a != nil {
+				changedIndexes[a.ID] = true
 				schedule()
-			} else if c.provider(e.Name) != "" || filepath.Base(e.Name) == "session_index.jsonl" {
+			} else if c.provider(e.Name) != "" || c.titleFile(e.Name) {
 				pending[e.Name] = true
 				schedule()
 			} else if e.Op&(fsnotify.Remove|fsnotify.Rename) != 0 && c.watched[e.Name] {
@@ -496,11 +492,11 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 			if full {
 				items, _ = c.scan(ctx, w)
 			} else {
-				if antigravity {
-					c.readAntigravity()
+				for id := range changedIndexes {
+					c.readIndex(agentregistry.Get(string(id)))
 				}
 				for path := range pending {
-					if filepath.Base(path) == "session_index.jsonl" {
+					if c.titleFile(path) {
 						c.readTitles()
 					} else if agent := c.provider(path); agent != "" {
 						c.read(path, agent)
@@ -509,18 +505,18 @@ func (c *Catalog) Run(ctx context.Context, refresh <-chan struct{}, emit func([]
 				items = c.records()
 			}
 			pending = map[string]bool{}
-			full, antigravity = false, false
+			full = false
+			clear(changedIndexes)
 			emit(items)
 			c.saveSoon()
 		}
 	}
 }
 
-// readAntigravity reads Antigravity CLI's index again; a read that fails,
-// as of an index half written, keeps the conversations known.
-func (c *Catalog) readAntigravity() {
-	if records, err := readAntigravity(c.Roots.Antigravity); err == nil {
-		c.antigravity = records
+// A failed or partially written index keeps the last known conversations.
+func (c *Catalog) readIndex(a *agentapi.Adapter) {
+	if records, err := a.Sessions.Index(c.Roots.For(a.ID)); err == nil {
+		c.indexes[a.ID] = records
 	}
 }
 
@@ -539,6 +535,23 @@ func (c *Catalog) provider(path string) string {
 func (c *Catalog) relevantDir(path string) bool {
 	for _, root := range c.Roots.all() {
 		if within(root, path) || within(path, root) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Catalog) indexOwner(path string) *agentapi.Adapter {
+	for a := range agentregistry.Adapters() {
+		if a.Sessions != nil && a.Sessions.IndexFile != nil && a.Sessions.IndexFile(c.Roots.For(a.ID), path) {
+			return a
+		}
+	}
+	return nil
+}
+func (c *Catalog) titleFile(path string) bool {
+	for a := range agentregistry.Adapters() {
+		if a.Sessions != nil && a.Sessions.TitleFile != nil && a.Sessions.TitleFile(c.Roots.For(a.ID), path) {
 			return true
 		}
 	}

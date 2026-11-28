@@ -6,31 +6,14 @@ import (
 	"cmp"
 	"slices"
 	"time"
+
+	"carrel/internal/agentapi"
 )
 
 // Tokens are disjoint buckets. Reasoning is a subset of Output, not an extra
 // bucket. Providers with inclusive input counters are normalized by the parser.
-type Tokens struct {
-	Input, Output, CacheRead, CacheWrite, Reasoning int64
-}
-
-func (t Tokens) Total() int64  { return t.Input + t.Output + t.CacheRead + t.CacheWrite }
-func (t Tokens) Prompt() int64 { return t.Input + t.CacheRead + t.CacheWrite }
-func (t Tokens) Add(v Tokens) Tokens {
-	return Tokens{t.Input + v.Input, t.Output + v.Output, t.CacheRead + v.CacheRead, t.CacheWrite + v.CacheWrite, t.Reasoning + v.Reasoning}
-}
-func (t Tokens) Sub(v Tokens) Tokens {
-	return Tokens{max(0, t.Input-v.Input), max(0, t.Output-v.Output), max(0, t.CacheRead-v.CacheRead), max(0, t.CacheWrite-v.CacheWrite), max(0, t.Reasoning-v.Reasoning)}
-}
-
-type Event struct {
-	Key, Agent, Session, Cwd, Model string
-	Time                            time.Time
-	Tokens                          Tokens
-	// Cost is a CLI-reported USD amount, not proof of an account charge.
-	Cost    float64
-	HasCost bool
-}
+type Tokens = agentapi.Tokens
+type Event = agentapi.UsageEvent
 
 type Diagnostic struct{ Path, Message string }
 type ScanStats struct {

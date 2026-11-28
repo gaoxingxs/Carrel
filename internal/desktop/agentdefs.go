@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"carrel/internal/agentproc"
+	"carrel/internal/agentregistry"
 )
 
 // agentDef is an agent CLI Carrel starts: its program, the flag that gives
@@ -33,17 +34,14 @@ type agentDef struct {
 	Retired bool
 }
 
-var agentDefs = []agentDef{
-	{Name: "Claude Code", Program: "claude", AddDir: "--add-dir", Brief: "--append-system-prompt", Resume: []string{"--resume"}, SessionFlag: "--session-id", Indexed: true},
-	{Name: "Codex", Program: "codex", AddDir: "--add-dir", Brief: briefCodex, Resume: []string{"resume"}, Indexed: true},
-	// Its --add-dir makes the folder part of the workspace it searches.
-	{Name: "Antigravity CLI", Program: "agy", AddDir: "--add-dir", Resume: []string{"--conversation"}, Indexed: true},
-	{Name: "CodeBuddy Code", Program: "cbc", AddDir: "--add-dir", Brief: "--append-system-prompt", Resume: []string{"--resume"}, SessionFlag: "--session-id", Indexed: true},
-	// Pi reaches any folder; it only needs telling.
-	{Name: "Pi", Program: "pi", Brief: "--append-system-prompt", Resume: []string{"--session"}, SessionFlag: "--session-id", Indexed: true},
-	{Name: "OpenCode", Program: "opencode", Resume: []string{"--session"}},
-	{Name: "Gemini CLI", Program: "gemini", Resume: []string{"--resume"}, Retired: true},
-}
+var agentDefs = func() []agentDef {
+	var out []agentDef
+	for a := range agentregistry.Adapters() {
+		l := a.Launch
+		out = append(out, agentDef{Name: a.Name, Program: l.Program, AddDir: l.AddDir, Brief: l.Brief, Resume: l.Resume, SessionFlag: l.SessionFlag, Indexed: a.Sessions != nil, Retired: a.Retired})
+	}
+	return out
+}()
 
 // indexedAgent: the catalog reads the agent's transcripts.
 func indexedAgent(name string) bool {
@@ -93,11 +91,12 @@ var defaultAgents = func() []string {
 var agentNames = append(append([]string{"Shell"}, defaultAgents...), agentCustom)
 
 func findAgentDef(name string) (agentDef, bool) {
-	i := slices.IndexFunc(agentDefs, func(d agentDef) bool { return d.Name == name })
-	if i < 0 {
+	a := agentregistry.Get(name)
+	if a == nil {
 		return agentDef{}, false
 	}
-	return agentDefs[i], true
+	l := a.Launch
+	return agentDef{Name: a.Name, Program: l.Program, AddDir: l.AddDir, Brief: l.Brief, Resume: l.Resume, SessionFlag: l.SessionFlag, Indexed: a.Sessions != nil, Retired: a.Retired}, true
 }
 
 // agentLaunch is how an agent starts: the command set for it in Settings,

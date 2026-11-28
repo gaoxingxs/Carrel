@@ -2,9 +2,10 @@ package desktop
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode"
+
+	"carrel/internal/agentregistry"
 )
 
 // sessionMarks are the variables an agent sets for the programs it runs,
@@ -59,8 +60,8 @@ func titleName(title, agent, cwd string) string {
 	// Codex appends " | <working directory>" to its terminal title.
 	// Strip only a suffix matching the known directory, before compacting
 	// or comparing it with the conversation name; pipes can be topic text.
-	if agent == "Codex" && cwd != "" {
-		t = strings.TrimSpace(strings.TrimSuffix(t, " | "+filepath.Base(filepath.Clean(cwd))))
+	if a := agentregistry.Get(agent); a != nil && a.Launch.Title != nil {
+		t = a.Launch.Title(t, cwd)
 	}
 	if t == "" || strings.ContainsAny(t, `\/`) || strings.HasSuffix(strings.ToLower(t), ".exe") {
 		return ""

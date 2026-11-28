@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"carrel/internal/agentregistry"
 	"carrel/internal/remote"
 )
 
@@ -117,9 +118,16 @@ func (a *App) openChatSetting(id string, v *chatView, effort bool) {
 	if !a.canChatSend(id, v) || v.sending || len(v.outbox) > 0 || v.working {
 		return
 	}
-	command := "/model"
-	if effort && v.agent == "Pi" {
-		command = "/thinking"
+	adapter := agentregistry.Get(v.agent)
+	if adapter == nil || adapter.Commands == nil {
+		return
+	}
+	command := adapter.Commands.Model
+	if effort {
+		command = adapter.Commands.Effort
+	}
+	if command == "" {
+		return
 	}
 	draft, attachments := v.draft, v.attachments
 	v.attachments = nil

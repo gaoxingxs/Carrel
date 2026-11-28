@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"carrel/internal/agentproc"
+	"carrel/internal/agentregistry"
 	"carrel/internal/agents"
 	"carrel/internal/remote"
 	"carrel/internal/workspace"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -610,7 +612,7 @@ func (v *chatView) body(r agents.ChatRef) (string, bool) {
 // does not stop it; a prompt the CLI is showing does, as it needs an answer
 // first. Messages sent while another is on its way wait their turn.
 func (a *App) canChatSend(id string, v *chatView) bool {
-	return v.child == nil && v.active && !v.terminal && !v.commandWaiting && a.gitMutation != "branch" && a.chatProcessAvailable(id, v) && a.live[id].Status.State != "blocked" && v.question == nil && v.pasting == 0
+	return agentregistry.Get(v.agent).Capabilities().Input && v.child == nil && v.active && !v.terminal && !v.commandWaiting && a.gitMutation != "branch" && a.chatProcessAvailable(id, v) && a.live[id].Status.State != "blocked" && v.question == nil && v.pasting == 0
 }
 
 // canChatDeliver: a waiting message can go to the CLI now.

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"carrel/internal/agentregistry"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -184,13 +186,13 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 					}
 					ui.Row(c.Key("chat-model")).Grow(1).MinWidth(0).Height(26).Gap(6).Children(func() {
 						busy := !a.canChatSend(id, v) || v.sending || v.working || len(v.outbox) > 0
-						ui.ButtonBase(c.Key("choose-model")).Label(T("Choose model")).Height(26).PaddingX(6).Gap(5).Radius(radiusControl).Shrink(1).MinWidth(0).Disabled(busy).
+						ui.ButtonBase(c.Key("choose-model")).Label(T("Choose model")).Height(26).PaddingX(6).Gap(5).Radius(radiusControl).Shrink(1).MinWidth(0).Disabled(busy || !agentregistry.Get(v.agent).Capabilities().Model).
 							Tooltip(strings.Trim(model+" · "+v.status.Provider, " ·")).Children(func() {
 							agentIcon(c, v.agent, 14)
 							ui.Text(c, model).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1)
 							icon(c, "down").Size(10, 10).TextColor(faint)
 						}).OnClick(func() { a.openChatSetting(id, v, false) })
-						if v.agent != "CodeBuddy Code" || v.status.Effort != "" {
+						if chatEffortAvailable(v.agent, v.status.Effort) {
 							effort := effortName(v.status.Effort)
 							if effort == "" {
 								effort = T("Thinking")
@@ -339,4 +341,9 @@ func (a *App) chatOutState(c *ui.Context, id string, v *chatView, o *chatOutgoin
 		link("out-edit", T("Edit"), func() { a.editChat(v, o) })
 		remove(T("Discard message"))
 	}
+}
+
+func chatEffortAvailable(agent, observed string) bool {
+	a := agentregistry.Get(agent)
+	return a != nil && a.Commands != nil && a.Commands.Effort != "" && (!a.Commands.EffortWhenReported || observed != "")
 }

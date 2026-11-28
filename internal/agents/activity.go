@@ -9,6 +9,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"carrel/internal/agentapi"
+	"carrel/internal/agentregistry"
 )
 
 const activityWindow = 256 << 10
@@ -106,45 +109,30 @@ func (r *ActivityReader) Scan(ctx context.Context) error {
 }
 
 func (r *ActivityReader) accept(line []byte, fallback int64) {
-	var meta struct {
-		Type                string
-		Timestamp           json.RawMessage
-		IsSidechain, IsMeta bool
-		Payload             struct {
-			Type, Phase      string
-			LastAgentMessage string `json:"last_agent_message"`
-		}
-		Message struct {
-			StopReason string
-			ClaudeStop string `json:"stop_reason"`
-		}
-		ProviderData struct{ SkipRun bool }
+	o := agentapi.ActivityObservation{}
+	if a := agentregistry.Get(r.Agent); a != nil && a.Activity != nil {
+		o = a.Activity(line)
 	}
-	if json.Unmarshal(line, &meta) != nil || meta.IsSidechain || meta.IsMeta || meta.ProviderData.SkipRun {
+	if o.Skip {
 		return
 	}
-	at := chatTime(meta.Timestamp)
+	at := o.At
 	if at == 0 {
 		at = fallback
 	}
-	if r.Agent == "Codex" && meta.Type == "event_msg" {
-		switch meta.Payload.Type {
-		case "task_started":
-			r.Value, r.pending = Activity{State: "processing", At: at}, nil
-		case "task_complete", "task_completed":
-			if r.Value.State != "finished" {
-				r.Value = Activity{State: "finished", At: at}
+	if o.Handled {
+		if o.State != "" {
+			if o.State != "finished" || r.Value.State != "finished" {
+				r.Value = Activity{State: o.State, At: at}
 			}
-			if r.Value.Text == "" {
-				r.Value.Text = activityText(meta.Payload.LastAgentMessage, 320)
+			if o.State == "finished" && r.Value.Text == "" {
+				r.Value.Text = activityText(o.Text, 320)
 			}
 			r.pending = nil
-		case "turn_aborted":
-			r.Value, r.pending = Activity{State: "interrupted", At: at}, nil
 		}
 		return
 	}
-	final := r.Agent == "Codex" && (meta.Payload.Phase == "final" || meta.Payload.Phase == "final_answer") || r.Agent == "Claude Code" && meta.Message.ClaudeStop == "end_turn" || r.Agent == "Pi" && meta.Message.StopReason == "stop"
+	final := o.Final
 	messages := ChatLine(r.Agent, line)
 	for _, m := range messages {
 		switch m.Kind {

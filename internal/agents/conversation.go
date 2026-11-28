@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"regexp"
 	"strings"
-	"time"
+
+	"carrel/internal/agentregistry"
 )
 
 // Entry is one thing said or done in a conversation, as a phone lists it: a
@@ -21,11 +21,8 @@ type Entry struct {
 
 // Conversations are read from these agents' transcripts.
 func HasConversation(agent string) bool {
-	switch agent {
-	case "Claude Code", "Codex", "Pi", "CodeBuddy Code":
-		return true
-	}
-	return false
+	a := agentregistry.Get(agent)
+	return a != nil && a.Conversation != nil
 }
 
 const (
@@ -79,39 +76,27 @@ func ReadConversation(agent, path string, from int64) ([]Entry, int64, error) {
 	return entries, from + int64(end), nil
 }
 
-// ConversationLine is what one line of an agent's transcript adds.
-func ConversationLine(agent string, line []byte) []Entry {
-	switch agent {
-	case "Claude Code":
-		return claudeLine(line)
-	case "Codex":
-		return codexLine(line)
-	case "Pi":
-		return piLine(line)
-	case "CodeBuddy Code":
-		return codeBuddyEntries(line)
-	}
-	return nil
-}
+// ConversationLine projects the same decoded messages as desktop Chat.
+func ConversationLine(agent string, line []byte) []Entry { return PhoneEntries(ChatLine(agent, line)) }
 
-var commandName = regexp.MustCompile(`<command-name>\s*(/?[^<\s]+)\s*</command-name>`)
-
-// personText is what the person wrote, or "" for what a program put in
-// their place: reminders, a command's output, notifications. A slash
-// command shows as itself.
-func personText(s string) string {
-	s = strings.TrimSpace(s)
-	if m := commandName.FindStringSubmatch(s); m != nil {
-		name := m[1]
-		if !strings.HasPrefix(name, "/") {
-			name = "/" + name
+func PhoneEntries(messages []ChatMessage) []Entry {
+	var out []Entry
+	for _, m := range messages {
+		e := Entry{Kind: m.Kind, Text: cut(m.Text, maxMessage), Tool: m.Tool, At: m.At}
+		switch m.Kind {
+		case "user", "agent", "error":
+		case "tool":
+			raw := json.RawMessage(m.Text)
+			if !json.Valid(raw) {
+				raw, _ = json.Marshal(m.Text)
+			}
+			e.Text = toolDetail(raw)
+		default:
+			continue
 		}
-		return name
+		out = append(out, e)
 	}
-	if s == "" || strings.HasPrefix(s, "<") || strings.HasPrefix(s, "# AGENTS.md instructions") {
-		return ""
-	}
-	return cut(s, maxMessage)
+	return out
 }
 
 func cut(s string, n int) string {
@@ -159,215 +144,4 @@ func oneLine(s string) string {
 		s = strings.TrimSpace(s[:i]) + " …"
 	}
 	return cut(s, maxDetail)
-}
-
-func millis(t time.Time) int64 {
-	if t.IsZero() {
-		return 0
-	}
-	return t.UnixMilli()
-}
-
-type block struct {
-	Type      string          `json:"type"`
-	Text      string          `json:"text"`
-	Name      string          `json:"name"`
-	Input     json.RawMessage `json:"input"`
-	Arguments json.RawMessage `json:"arguments"`
-}
-
-// blocks reads content that is a string or a list of blocks.
-func blocks(raw json.RawMessage) []block {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return []block{{Type: "text", Text: s}}
-	}
-	var list []block
-	_ = json.Unmarshal(raw, &list)
-	return list
-}
-
-func claudeLine(line []byte) []Entry {
-	var o struct {
-		Type              string    `json:"type"`
-		IsSidechain       bool      `json:"isSidechain"`
-		IsMeta            bool      `json:"isMeta"`
-		IsAPIErrorMessage bool      `json:"isApiErrorMessage"`
-		Timestamp         time.Time `json:"timestamp"`
-		Message           struct {
-			Content json.RawMessage `json:"content"`
-			Model   string          `json:"model"`
-		} `json:"message"`
-	}
-	if json.Unmarshal(line, &o) != nil || o.IsSidechain || o.IsMeta || (o.Type != "user" && o.Type != "assistant") {
-		return nil
-	}
-	at := millis(o.Timestamp)
-	if o.Type == "assistant" && (o.IsAPIErrorMessage || o.Message.Model == "<synthetic>") {
-		text := chatContent(o.Message.Content)
-		if o.IsAPIErrorMessage || strings.HasPrefix(strings.ToLower(text), "api error") {
-			return conversationError(text, at)
-		}
-	}
-	var out []Entry
-	for _, b := range blocks(o.Message.Content) {
-		switch {
-		case b.Type == "text" && o.Type == "user":
-			if t := personText(b.Text); t != "" {
-				out = append(out, Entry{Kind: "user", Text: t, At: at})
-			}
-		case b.Type == "text":
-			if t := strings.TrimSpace(b.Text); t != "" {
-				out = append(out, Entry{Kind: "agent", Text: cut(t, maxMessage), At: at})
-			}
-		case b.Type == "tool_use":
-			out = append(out, Entry{Kind: "tool", Tool: b.Name, Text: toolDetail(b.Input), At: at})
-		}
-	}
-	return out
-}
-
-func codexLine(line []byte) []Entry {
-	var o struct {
-		Type      string    `json:"type"`
-		Timestamp time.Time `json:"timestamp"`
-		Payload   struct {
-			Type      string          `json:"type"`
-			Role      string          `json:"role"`
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
-			Input     json.RawMessage `json:"input"`
-			Content   json.RawMessage `json:"content"`
-			Message   string          `json:"message"`
-		} `json:"payload"`
-	}
-	if json.Unmarshal(line, &o) != nil {
-		return nil
-	}
-	p := o.Payload
-	at := millis(o.Timestamp)
-	if o.Type == "event_msg" && p.Type == "error" {
-		return conversationError(p.Message, at)
-	}
-	if o.Type != "response_item" {
-		return nil
-	}
-	switch p.Type {
-	case "message":
-		var out []Entry
-		for _, b := range blocks(p.Content) {
-			switch {
-			case p.Role == "user" && b.Type == "input_text":
-				if t := personText(b.Text); t != "" {
-					out = append(out, Entry{Kind: "user", Text: t, At: at})
-				}
-			case p.Role == "assistant" && b.Type == "output_text":
-				if t := strings.TrimSpace(b.Text); t != "" {
-					out = append(out, Entry{Kind: "agent", Text: cut(t, maxMessage), At: at})
-				}
-			}
-		}
-		return out
-	case "function_call":
-		return []Entry{{Kind: "tool", Tool: p.Name, Text: toolDetail(p.Arguments), At: at}}
-	case "custom_tool_call":
-		return []Entry{{Kind: "tool", Tool: p.Name, Text: toolDetail(p.Input), At: at}}
-	}
-	return nil
-}
-
-func piLine(line []byte) []Entry {
-	var o struct {
-		Type      string    `json:"type"`
-		Timestamp time.Time `json:"timestamp"`
-		Message   struct {
-			Role         string          `json:"role"`
-			Content      json.RawMessage `json:"content"`
-			StopReason   string          `json:"stopReason"`
-			ErrorMessage string          `json:"errorMessage"`
-		} `json:"message"`
-	}
-	if json.Unmarshal(line, &o) != nil || o.Type != "message" {
-		return nil
-	}
-	at := millis(o.Timestamp)
-	var out []Entry
-	for _, b := range blocks(o.Message.Content) {
-		switch {
-		case o.Message.Role == "user" && b.Type == "text":
-			if t := personText(b.Text); t != "" {
-				out = append(out, Entry{Kind: "user", Text: t, At: at})
-			}
-		case o.Message.Role == "assistant" && b.Type == "text":
-			if t := strings.TrimSpace(b.Text); t != "" {
-				out = append(out, Entry{Kind: "agent", Text: cut(t, maxMessage), At: at})
-			}
-		case o.Message.Role == "assistant" && b.Type == "toolCall":
-			out = append(out, Entry{Kind: "tool", Tool: b.Name, Text: toolDetail(b.Arguments), At: at})
-		}
-	}
-	if o.Message.Role == "assistant" && o.Message.StopReason == "error" {
-		out = append(out, conversationError(o.Message.ErrorMessage, at)...)
-	}
-	return out
-}
-
-func codeBuddyEntries(line []byte) []Entry {
-	var o struct {
-		Type        string          `json:"type"`
-		Role        string          `json:"role"`
-		Timestamp   int64           `json:"timestamp"`
-		IsSidechain bool            `json:"isSidechain"`
-		IsMeta      bool            `json:"isMeta"`
-		Content     json.RawMessage `json:"content"`
-		Name        string          `json:"name"`
-		Arguments   json.RawMessage `json:"arguments"`
-		Provider    struct {
-			SkipRun bool            `json:"skipRun"`
-			Error   json.RawMessage `json:"error"`
-		} `json:"providerData"`
-	}
-	if json.Unmarshal(line, &o) != nil || o.IsSidechain || o.IsMeta {
-		return nil
-	}
-	at := o.Timestamp
-	switch o.Type {
-	case "message":
-		if o.Role == "assistant" && chatErrorText(o.Provider.Error) != "" {
-			text := chatContent(o.Content)
-			if text == "" || text == "[]" || text == "null" {
-				text = chatErrorText(o.Provider.Error)
-			}
-			if !chatAborted(text) {
-				return conversationError(text, at)
-			}
-		}
-		if o.Provider.SkipRun {
-			return nil
-		}
-		var out []Entry
-		for _, b := range blocks(o.Content) {
-			switch {
-			case o.Role == "user" && (b.Type == "input_text" || b.Type == "text"):
-				if t := personText(b.Text); t != "" {
-					out = append(out, Entry{Kind: "user", Text: t, At: at})
-				}
-			case o.Role == "assistant" && (b.Type == "output_text" || b.Type == "text") && !o.Provider.SkipRun:
-				if t := strings.TrimSpace(b.Text); t != "" {
-					out = append(out, Entry{Kind: "agent", Text: cut(t, maxMessage), At: at})
-				}
-			}
-		}
-		return out
-	case "function_call":
-		return []Entry{{Kind: "tool", Tool: o.Name, Text: toolDetail(o.Arguments), At: at}}
-	}
-	return nil
-}
-
-func conversationError(text string, at int64) []Entry {
-	if text = strings.TrimSpace(text); text == "" {
-		return nil
-	}
-	return []Entry{{Kind: "error", Text: cut(text, maxMessage), At: at}}
 }

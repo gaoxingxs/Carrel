@@ -18,7 +18,7 @@ func TestCodeBuddyInclusiveCacheAndSharedResponseID(t *testing.T) {
 	line := `{"type":"function_call","id":"block","timestamp":1794889124363,"sessionId":"session","cwd":"/project","providerData":{"messageId":"response","model":"hy4-flash-free","rawUsage":{"prompt_tokens":100,"completion_tokens":20,"prompt_cache_hit_tokens":70,"prompt_cache_write_tokens":10,"completion_tokens_details":{"reasoning_tokens":5}}},"message":{"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":70}}}` + "\n"
 	write(t, filepath.Join(root, "projects", "p", "s.jsonl"), line+line)
 	s := i.Scan(context.Background())
-	if len(s.Events) != 1 || s.Events[0].Tokens != (Tokens{20, 20, 70, 10, 5}) {
+	if len(s.Events) != 1 || s.Events[0].Tokens != (Tokens{Input: 20, Output: 20, CacheRead: 70, CacheWrite: 10, Reasoning: 5}) {
 		t.Fatalf("CodeBuddy normalization: %+v", s)
 	}
 }
@@ -76,7 +76,7 @@ func TestOpenCodeV2WALIncrementalCompletionAndDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := i.Scan(context.Background())
-	if len(s.Diagnostics) != 0 || len(s.Events) != 1 || s.Events[0].Tokens != (Tokens{10, 15, 70, 20, 5}) {
+	if len(s.Diagnostics) != 0 || len(s.Events) != 1 || s.Events[0].Tokens != (Tokens{Input: 10, Output: 15, CacheRead: 70, CacheWrite: 20, Reasoning: 5}) {
 		t.Fatalf("v2: %+v", s)
 	}
 	i = New(i.Roots, i.CacheDir)

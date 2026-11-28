@@ -25,13 +25,25 @@ let connected = true;
 const node = () => ({dataset: {}, setAttribute() {}, classList: {add() {}, remove() {}}});
 const detail = Object.assign(Object.create(Detail.prototype), {
   id: 'a1', words: WORDS.en, tab: 'chat', dot: node(), nameEl: node(), statusEl: node(), element: node(), composer: node(),
-  activityEl: node(), activityText: node(), activityMark: node(),
+  activityEl: node(), activityText: node(), activityMark: node(), tabsEl: node(),
   send(m) { if (!connected) return false; messages.push(m); return true; },
   resumeTerm() {},
 });
 const agent = {id: 'a1', name: 'Agent', state: 'done', group: 0, statusId: '1'};
 detail.update(agent, 'on');
 assert.equal(messages.length, 0, 'no acknowledgement before opening the detail');
+
+const originalShow = detail.show;
+detail.show = function(tab) { this.tab = tab; };
+detail.update({...agent, capabilities: {conversation:false}}, 'on');
+assert.equal(detail.tab, 'term', 'unsupported chat opens the real terminal');
+assert.equal(detail.tabsEl.hidden, true);
+detail.update({...agent, capabilities: {conversation:true}}, 'on');
+assert.equal(detail.tabsEl.hidden, false, 'capabilities update after detecting an agent');
+detail.update(agent, 'on');
+assert.equal(detail.tabsEl.hidden, false, 'old servers without capabilities remain compatible');
+detail.show = originalShow;
+detail.tab = 'chat';
 detail.reopen();
 assert.deepEqual(messages.splice(0), [{t: 'open', id: 'a1'}, {t: 'seen', id: 'a1', statusId: '1'}]);
 detail.update(agent, 'on');

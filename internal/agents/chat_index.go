@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"carrel/internal/agentregistry"
 )
 
 const chatRecordLimit = 16 << 20
@@ -163,8 +165,10 @@ func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool,
 		if oversized {
 			refs = append(refs, ChatRef{ID: fmt.Sprintf("large:%d", s.Offset), Kind: "large", Offset: s.Offset, Length: n})
 		} else {
-			if s.Child && s.Agent == "Codex" && s.Offset == 0 {
-				s.childStart = subagentHistoryStart(line)
+			if s.Child && s.Offset == 0 {
+				if a := agentregistry.Get(s.Agent); a != nil && a.Children != nil && a.Children.HistoryStart != nil {
+					s.childStart = a.Children.HistoryStart(line)
+				}
 			}
 			ordinal := s.ordinal
 			if s.Child && s.childStart > 0 {
@@ -227,7 +231,7 @@ func chatDigest(f *os.File, start, end int64) [32]byte {
 // Scan; callers discard reads whose index generation no longer matches.
 func (s *ChatIndex) Read(ref ChatRef) (ChatMessage, error) {
 	if s.Embedded != nil {
-		return readEmbeddedMessage(*s.Embedded, ref)
+		return readEmbeddedMessage(s.Agent, *s.Embedded, ref)
 	}
 	if ref.Length > chatRecordLimit || ref.Length <= 0 {
 		return ChatMessage{}, errors.New("record exceeds the display limit")

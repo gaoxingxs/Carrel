@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"carrel/internal/agentproc"
+	"carrel/internal/agentregistry"
 	"carrel/internal/datadir"
 	"carrel/internal/workspace"
+
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -49,8 +51,8 @@ func commandWithPrompt(agent, program, args string, p workspace.Project, prompt 
 			configured = core[1:2]
 		}
 		cmd = append(cmd, launchBrief(d, cmd, args, p.Extra, len(core) > 0 && core[0], configured...)...)
-		if agent == "Gemini CLI" && len(p.Extra) > 0 {
-			cmd = append(cmd, "--include-directories", strings.Join(p.Extra, ","))
+		if a := agentregistry.Get(agent); a != nil && a.Launch.ExtraDirs != nil {
+			cmd = append(cmd, a.Launch.ExtraDirs(p.Extra)...)
 		}
 	default:
 		if strings.TrimSpace(program) == "" {
@@ -64,18 +66,9 @@ func commandWithPrompt(agent, program, args string, p workspace.Project, prompt 
 		}
 	}
 	if prompt != "" {
-		switch agent {
-		case "Pi":
-			// Pi treats even a positional @message as a file attachment.
-			if strings.HasPrefix(prompt, "@") {
-				prompt = "\n" + prompt
-			}
-			cmd = append(cmd, "--", prompt)
-		case "Antigravity CLI":
-			cmd = append(cmd, "--prompt-interactive", prompt)
-		case "OpenCode":
-			cmd = append(cmd, "--prompt", prompt)
-		default:
+		if a := agentregistry.Get(agent); a != nil && a.Launch.Prompt != nil {
+			cmd = append(cmd, a.Launch.Prompt(prompt)...)
+		} else {
 			cmd = append(cmd, "--", prompt)
 		}
 	}
