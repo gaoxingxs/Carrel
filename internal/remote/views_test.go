@@ -144,6 +144,14 @@ func TestConversationFollows(t *testing.T) {
 	if m["reset"] != false || len(entries) != 1 || entries[0].(map[string]any)["text"] != "Fixed." {
 		t.Fatalf("added %v", m)
 	}
+	f, _ = os.OpenFile(h.path, os.O_APPEND|os.O_WRONLY, 0)
+	_, _ = f.WriteString(`{"type":"message","timestamp":"2026-11-13T01:50:11Z","message":{"role":"assistant","content":[{"type":"text","text":"Partial reply"}],"stopReason":"error","errorMessage":"Model is at capacity"}}` + "\n")
+	f.Close()
+	m = until(t, p, "chat")
+	entries = m["entries"].([]any)
+	if m["reset"] != false || len(entries) != 2 || entries[0].(map[string]any)["text"] != "Partial reply" || entries[1].(map[string]any)["kind"] != "error" || entries[1].(map[string]any)["text"] != "Model is at capacity" {
+		t.Fatalf("failure after partial reply %v", m)
+	}
 
 	p.say(t, map[string]string{"t": "open", "id": "unknown"})
 	if m := until(t, p, "chat"); m["none"] != true || m["id"] != "unknown" {

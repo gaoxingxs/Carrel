@@ -46,6 +46,7 @@ export class TerminalViewport {
     this.composition = () => { this.follow = true; this.sync(); };
     this.pan = () => { this.follow = false; };
     this.tap = () => this.typed();
+    this.touchScroll = new TerminalTouchScroll(term, host, () => { this.follow = false; });
     host.addEventListener("scroll", this.scroll, { passive: true });
     host.addEventListener("touchmove", this.pan, { passive: true });
     host.addEventListener("wheel", this.pan, { passive: true });
@@ -117,11 +118,110 @@ export class TerminalViewport {
 
   dispose() {
     cancelAnimationFrame(this.frame);
+    this.touchScroll.dispose();
     for (const d of this.disposables) d.dispose();
     this.host.removeEventListener("scroll", this.scroll);
     this.host.removeEventListener("touchmove", this.pan);
     this.host.removeEventListener("wheel", this.pan);
     this.host.removeEventListener("click", this.tap);
     this.host.removeEventListener("compositionupdate", this.composition);
+  }
+}
+
+// xterm 6's virtual viewport handles wheels, but has no touch scrolling.
+// Keep normal-buffer history local; full-screen programs receive xterm's
+// usual wheel protocol. A drag never becomes a tap that opens the keyboard.
+export class TerminalTouchScroll {
+  constructor(term, host, onPan) {
+    this.term = term;
+    this.host = host;
+    this.onPan = onPan;
+    this.start = (ev) => {
+      this.gesture = null;
+      this.dragged = false;
+      if (ev.touches.length !== 1 || term.hasSelection()) return;
+      const t = ev.touches[0];
+      this.gesture = { id: t.identifier, x: t.clientX, y: t.clientY, lastY: t.clientY, rest: 0, moving: false };
+    };
+    this.move = (ev) => this.moveTouch(ev);
+    this.end = () => { this.gesture = null; };
+    this.click = (ev) => {
+      if (!this.dragged) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      this.dragged = false;
+    };
+    host.addEventListener("touchstart", this.start, { passive: true });
+    host.addEventListener("touchmove", this.move, { passive: false });
+    host.addEventListener("touchend", this.end, { passive: true });
+    host.addEventListener("touchcancel", this.end, { passive: true });
+    host.addEventListener("click", this.click, true);
+  }
+
+  moveTouch(ev) {
+    const g = this.gesture;
+    if (!g) return;
+    if (ev.touches.length !== 1 || this.term.hasSelection()) { this.gesture = null; return; }
+    const t = ev.touches[0];
+    if (t.identifier !== g.id) return;
+    if (!g.moving) {
+      const dx = Math.abs(t.clientX - g.x), dy = Math.abs(t.clientY - g.y);
+      if (Math.max(dx, dy) < 6) return;
+      if (dx > dy) { this.gesture = null; return; }
+      g.moving = true;
+    }
+    if (!ev.cancelable) { this.gesture = null; return; }
+    ev.preventDefault();
+    this.dragged = true;
+    this.onPan();
+    let delta = g.lastY - t.clientY;
+    g.lastY = t.clientY;
+    const { term, host } = this;
+    const screen = term.element?.querySelector(".xterm-screen");
+    const row = screen?.getBoundingClientRect().height / term.rows;
+    if (!(row > 0)) return;
+
+    // With the keyboard up the host exposes only part of the held grid.
+    // Move through that part and the scrollback as one continuous surface.
+    if (delta < 0 && host.scrollTop > 0) {
+      const used = Math.min(host.scrollTop, -delta);
+      host.scrollTop -= used;
+      delta += used;
+    }
+    const buffer = term.buffer.active;
+    if (buffer.type === "normal") {
+      g.rest += delta;
+      const lines = Math.trunc(g.rest / row);
+      const target = Math.max(0, Math.min(buffer.baseY, buffer.viewportY + lines));
+      const moved = target - buffer.viewportY;
+      if (moved) term.scrollLines(moved);
+      g.rest -= moved * row;
+      if (buffer.viewportY === buffer.baseY && g.rest > 0) {
+        host.scrollTop += g.rest;
+        g.rest = 0;
+      } else if (buffer.viewportY === 0 && g.rest < 0) g.rest = 0;
+    } else {
+      // Read-only viewers must not send navigation keys to a shared CLI.
+      if (!term.options.disableStdin) {
+        g.rest += delta;
+        const lines = Math.trunc(g.rest / row);
+        g.rest -= lines * row;
+        for (let i = 0; i < Math.abs(lines); i++) {
+          screen.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true,
+            clientX: t.clientX, clientY: t.clientY, deltaY: Math.sign(lines), deltaMode: 1 }));
+        }
+      }
+      if (delta > 0) host.scrollTop += delta;
+    }
+    this.onPan();
+  }
+
+  dispose() {
+    this.host.removeEventListener("touchstart", this.start);
+    this.host.removeEventListener("touchmove", this.move);
+    this.host.removeEventListener("touchend", this.end);
+    this.host.removeEventListener("touchcancel", this.end);
+    this.host.removeEventListener("click", this.click, true);
+    this.gesture = null;
   }
 }

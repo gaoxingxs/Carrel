@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Detail } from '../web/detail.js';
-import { KeyboardViewport } from '../web/terminal-viewport.js';
+import { KeyboardViewport, TerminalTouchScroll } from '../web/terminal-viewport.js';
 import { Terminal, onUserData } from '../web/xterm.js';
 
 // A delayed xterm write must finish before the next server grid is applied.
@@ -66,3 +66,59 @@ assert.deepEqual(sent, ['中文']);
 observer.dispose();
 actual.dispose();
 console.log('keyboard grid and user/automatic input distinction passed');
+
+// Touch scrolling crosses the keyboard-clipped grid and its history without
+// typing, refocusing, reversing direction, or retaining a listener on close.
+const host = new EventTarget();
+let top = 0;
+Object.defineProperty(host, 'scrollTop', { get: () => top, set: n => { top = Math.max(0, Math.min(100, n)); } });
+const buffer = {type:'normal', baseY:100, viewportY:100};
+let selected = false, pans = 0;
+const touchTerm = {
+  buffer:{active:buffer}, rows:20, options:{disableStdin:false},
+  hasSelection:() => selected,
+  element:{querySelector:() => ({getBoundingClientRect:() => ({height:400})})},
+  scrollLines(n) { buffer.viewportY = Math.max(0, Math.min(buffer.baseY, buffer.viewportY + n)); },
+};
+const scroll = new TerminalTouchScroll(touchTerm, host, () => pans++);
+function touch(type, y, x=50, count=1) {
+  const ev = new Event(type, {cancelable:true});
+  ev.touches = Array.from({length:count}, (_,i) => ({identifier:i,clientX:x,clientY:y}));
+  host.dispatchEvent(ev);
+  return ev.defaultPrevented;
+}
+host.scrollTop = 100;
+touch('touchstart',100);
+touch('touchmove',160);
+assert.equal(host.scrollTop,40);
+assert.equal(buffer.viewportY,100);
+touch('touchmove',220);
+assert.equal(host.scrollTop,0);
+assert.equal(buffer.viewportY,99);
+touch('touchmove',100);
+assert.equal(buffer.viewportY,100);
+assert.equal(host.scrollTop,100);
+touch('touchend',100);
+const click = new Event('click', {cancelable:true});
+host.dispatchEvent(click);
+assert.equal(click.defaultPrevented,true, 'drag must not open the keyboard');
+host.scrollTop = 0;
+touchTerm.options.disableStdin = true;
+touch('touchstart',100);
+for (let y=104;y<=140;y+=4) touch('touchmove',y);
+assert.equal(buffer.viewportY,98, 'small moves accumulate even in watch-only mode');
+touch('touchend',140);
+touch('touchstart',100);
+assert.equal(touch('touchmove',101,90),false, 'horizontal drag stays native');
+touch('touchstart',100);
+assert.equal(touch('touchmove',200,50,2),false, 'pinch stays native');
+selected = true;
+touch('touchstart',100);
+assert.equal(touch('touchmove',200),false, 'selection stays native');
+selected = false;
+scroll.dispose();
+const stopped = pans;
+touch('touchstart',100);
+touch('touchmove',200);
+assert.equal(pans,stopped, 'disposed view retained touch listeners');
+console.log('terminal touch history, keyboard clipping, selection and disposal passed');

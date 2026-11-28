@@ -3,7 +3,7 @@
 // itself: a tap on it brings the keyboard up.
 import { markdown } from "./md.js";
 import { TerminalViewport } from "./terminal-viewport.js";
-import { agentState } from "./status.js";
+import { agentState, agentActivity } from "./status.js";
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -150,6 +150,8 @@ export class Detail {
     window.visualViewport?.addEventListener("resize", this.viewportChanged);
     window.visualViewport?.addEventListener("scroll", this.viewportChanged);
     this.viewportChanged();
+    this.visibilityChanged = () => this.renderActivity();
+    document.addEventListener("visibilitychange", this.visibilityChanged);
   }
 
   build(onBack) {
@@ -237,7 +239,14 @@ export class Detail {
     composer.append(this.keysEl, form);
     this.composer = composer;
 
-    root.append(head, tabs, this.promptEl, this.chatEl, this.termWrap, composer);
+    this.activityEl = el("div", "activity");
+    this.activityEl.hidden = true;
+    this.activityEl.setAttribute("role", "status");
+    this.activityMark = el("span", "activity-mark");
+    this.activityMark.setAttribute("aria-hidden", "true");
+    this.activityText = el("span");
+    this.activityEl.append(this.activityMark, this.activityText);
+    root.append(head, tabs, this.promptEl, this.chatEl, this.termWrap, this.activityEl, composer);
     this.element = root;
     this.chatEl.hidden = this.tab !== "chat";
     this.termWrap.hidden = this.tab !== "term";
@@ -366,7 +375,7 @@ export class Detail {
     if (agent) {
       this.fresh = false;
       this.nameEl.textContent = agent.name;
-      const status = agent.group === 0 && agent.status ? agent.status : agent.title || [agent.project, agent.agent].filter(Boolean).join(" · ");
+      const status = this.tab === "term" && (agent.group === 0 || agent.state === "error") && agent.status ? agent.status : agent.title || [agent.project, agent.agent].filter(Boolean).join(" · ");
       this.statusEl.textContent = status;
       this.statusEl.dataset.group = agent.group;
       this.element.dataset.state = agentState(agent);
@@ -387,7 +396,26 @@ export class Detail {
       this.statusEl.dataset.group = "";
       this.composer.classList.add("off");
     }
+    this.renderActivity();
     this.acknowledge();
+  }
+
+  // One clock for the open, visible conversation. Only its text changes:
+  // no transcript rebuild, network polling, or scroll-to-bottom each second.
+  renderActivity() {
+    clearTimeout(this.activityTimer);
+    this.activityTimer = 0;
+    const { state, text } = agentActivity(this.agent, this.entries?.at(-1), this.words);
+    this.activityEl.hidden = this.closed || this.tab !== "chat" || !text;
+    const offline = this.linkState !== "on";
+    this.activityEl.dataset.state = offline ? "offline" : state;
+    // Do not announce an updated stopwatch every second to screen readers.
+    this.activityEl.setAttribute("aria-live", state === "working" ? "off" : "polite");
+    this.activityMark.textContent = state === "error" ? "!" : state === "done" ? "✓" : "";
+    this.activityText.textContent = offline && text ? this.words.offline : text;
+    if (!this.activityEl.hidden && !document.hidden && !offline && state === "working") {
+      this.activityTimer = setTimeout(() => this.renderActivity(), 1000);
+    }
   }
 
   // Acknowledge only the status shown here, never a board card or a hidden
@@ -424,6 +452,8 @@ export class Detail {
 
   close() {
     this.closed = true;
+    clearTimeout(this.activityTimer);
+    document.removeEventListener("visibilitychange", this.visibilityChanged);
     this.suspendTerm();
     this.send({ t: "close" });
     cancelAnimationFrame(this.fitFrame);
@@ -448,6 +478,7 @@ export class Detail {
     this.chatEl.hidden = tab !== "chat";
     this.termWrap.hidden = tab !== "term";
     this.layout();
+    this.update(this.agent, this.linkState);
     if (tab === "term") {
       this.resumeTerm();
     } else {
@@ -471,6 +502,7 @@ export class Detail {
         this.none = false;
         if (m.reset || !this.entries) this.entries = [];
         this.entries.push(...m.entries);
+        this.renderActivity();
         this.renderChat();
         return;
       case "term":
@@ -498,6 +530,7 @@ export class Detail {
         return;
       case "screen": {
         let pre = this.termEl.querySelector("pre.tty");
+        const stick = !pre || this.termEl.scrollHeight - this.termEl.scrollTop - this.termEl.clientHeight < 80;
         if (!pre) {
           this.termEl.replaceChildren();
           pre = el("pre", "tty");
@@ -507,7 +540,7 @@ export class Detail {
           this.layout();
         }
         pre.textContent = m.text;
-        this.termEl.scrollTop = this.termEl.scrollHeight;
+        if (stick) this.termEl.scrollTop = this.termEl.scrollHeight;
         return;
       }
     }
@@ -693,7 +726,10 @@ export class Detail {
       if (!node) {
         node = el("div", "msg " + e.kind);
         if (e.kind === "user") node.append(el("div", "bubble", e.text));
-        else node.append(markdown(e.text));
+        else {
+          if (e.kind === "error") node.append(el("div", "error-label", w.failed));
+          node.append(markdown(e.text));
+        }
         this.nodes.set(e, node);
       }
       nodes.push(node);

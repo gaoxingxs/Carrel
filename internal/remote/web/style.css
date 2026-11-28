@@ -244,6 +244,40 @@ body.in-detail main { max-width: none; padding: 0; }
 .dstatus { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dstatus[data-group="0"] { color: var(--yellow); }
 .agent-view[data-state="working"] .dstatus { color: var(--accent); }
+.agent-view[data-state="error"] .dstatus { color: var(--red); }
+
+.activity {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  max-height: 25vh;
+  flex: none;
+}
+.activity[hidden] { display: none; }
+.activity-mark { flex: none; width: 13px; text-align: center; font-weight: 700; }
+.activity[data-state="working"] .activity-mark {
+  height: 13px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: work-spin 1s linear infinite;
+}
+.activity[data-state="working"] { color: var(--accent); }
+.activity[data-state="error"], .msg.error { color: var(--red); }
+.activity[data-state="blocked"], .activity[data-state="attention"] { color: var(--yellow); }
+.activity[data-state="done"] { color: var(--green); }
+.msg.error { border-left: 2px solid var(--red); padding: 8px 10px; background: color-mix(in srgb, var(--red) 6%, transparent); border-radius: 4px; }
+.msg.error p { margin: 4px 0 0; }
+.error-label { font-weight: 600; font-size: 13px; }
+@keyframes work-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .activity[data-state="working"] .activity-mark { animation: none; } }
 
 .tabs {
   display: flex;

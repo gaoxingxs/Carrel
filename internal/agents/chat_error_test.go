@@ -22,6 +22,10 @@ func TestChatErrorsAcrossProviders(t *testing.T) {
 			if len(got) != 1 || got[0].Kind != "error" || !got[0].Error || got[0].Text != tc.want {
 				t.Fatalf("missing error: %+v", got)
 			}
+			phone := ConversationLine(tc.agent, []byte(tc.line))
+			if len(phone) != 1 || phone[0].Kind != "error" || phone[0].Text != tc.want || phone[0].At != got[0].At {
+				t.Fatalf("phone missing error: %+v", phone)
+			}
 			path := filepath.Join(t.TempDir(), "errors.jsonl")
 			if err := os.WriteFile(path, []byte(tc.line+"\n"), 0600); err != nil {
 				t.Fatal(err)
@@ -64,6 +68,9 @@ func TestChatErrorsPreservePartialReplyAndMetadataFilters(t *testing.T) {
 	} {
 		if got := ChatLine(tc.agent, []byte(tc.line)); len(got) != 0 {
 			t.Fatalf("unrelated record became error: %+v", got)
+		}
+		if got := ConversationLine(tc.agent, []byte(tc.line)); len(got) != 0 {
+			t.Fatalf("unrelated phone record became error: %+v", got)
 		}
 	}
 }

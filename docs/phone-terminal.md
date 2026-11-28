@@ -100,3 +100,30 @@ confirmed visibility, PTY input/output and process exit. The complete suite
 finished in 254 seconds for desktop; only the same two baseline Chat tests
 failed at `chat_test.go:503`. All other packages passed. Browser test pages
 and the local fixture server were closed after verification.
+
+Touch/history and conversation follow-up (2026-11-28): xterm 6's virtual
+viewport handles wheels but does not handle touch drags. The phone adapter
+now translates single-finger vertical drags into local normal-buffer
+scrollback, including the portion of the grid clipped by the soft keyboard.
+Full-screen programs receive xterm's existing wheel protocol; watch-only
+devices never send that input. Horizontal drags, multi-touch, and terminal
+selection are left alone. A completed drag does not focus the terminal.
+New output preserves the reading position in both xterm and text views.
+
+The conversation shows the current work duration from the board's existing
+`since` timestamp, plus working, finished, waiting and error states. The
+one-second clock updates only the visible conversation's status text; it
+does not rebuild messages, move the reading position, or send requests.
+It stops when the view is hidden, disconnected, closed, or no longer working.
+Seen errors remain visible. The compact transcript reader now preserves
+provider error records for Codex, Claude Code, Pi and CodeBuddy Code, with
+partial replies retained before their error.
+
+Regression coverage includes touch accumulation, keyboard clipping,
+read-only history, gesture cancellation, listener disposal, elapsed-time
+boundaries, timer lifetime, and delivery of a partial reply plus error over
+the encrypted connection. Browser checks at 320/390/430px covered touch
+scrolling, output arriving while reading, a held 50×44 grid at a reduced
+keyboard viewport, full-screen SGR wheel input, and zero read-only input.
+Conversation timing and error rendering were also checked in Chromium;
+physical iOS/Android testing remains outstanding.

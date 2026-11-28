@@ -9,14 +9,16 @@
 import { Detail } from '../web/detail.js';
 import { WORDS } from '../web/words.js';
 const messages = [];
-const detail = new Detail({ id: 'fixture', words: WORDS.zh, tab: 'term', onBack() {}, answer() {}, send(message) {
+const chat = new URL(location.href).searchParams.has('chat');
+const detail = new Detail({ id: 'fixture', words: WORDS.zh, tab: chat ? 'chat' : 'term', onBack() {}, answer() {}, send(message) {
   messages.push(message);
   if (message.cols) queueMicrotask(() => detail.onMessage({ t: 'size', cols: message.cols, rows: message.rows }));
   return true;
 }});
 document.getElementById('main').append(detail.element);
-detail.update({ name: '手机终端验证', state: 'working', shell: true }, 'up');
-detail.onMessage({ t: 'term', cols: 120, rows: 30, resizable: true });
+detail.update({ name: '手机视图验证', state: 'working', since: Date.now() - 65000, shell: !chat }, 'on');
+if (chat) detail.onMessage({ t: 'chat', reset: true, entries: [{kind:'user', text:'检查手机状态显示'}, {kind:'agent', text:'正在检查终端滚动和工作时间。'}] });
+else detail.onMessage({ t: 'term', cols: 120, rows: 30, resizable: true });
 window.phoneFixture = { detail, messages, output(text) {
   detail.onMessage({ t: 'out', data: btoa(String.fromCharCode(...new TextEncoder().encode(text))) });
 }};

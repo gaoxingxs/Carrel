@@ -13,7 +13,7 @@ import (
 // Entry is one thing said or done in a conversation, as a phone lists it: a
 // message of the person's or the agent's, or a tool the agent ran.
 type Entry struct {
-	Kind string `json:"kind"`           // user, agent or tool
+	Kind string `json:"kind"`           // user, agent, tool or error
 	Text string `json:"text,omitempty"` // the message; for a tool, what it was given, in a line
 	Tool string `json:"tool,omitempty"`
 	At   int64  `json:"at,omitempty"` // Unix milliseconds
@@ -189,18 +189,26 @@ func blocks(raw json.RawMessage) []block {
 
 func claudeLine(line []byte) []Entry {
 	var o struct {
-		Type        string    `json:"type"`
-		IsSidechain bool      `json:"isSidechain"`
-		IsMeta      bool      `json:"isMeta"`
-		Timestamp   time.Time `json:"timestamp"`
-		Message     struct {
+		Type              string    `json:"type"`
+		IsSidechain       bool      `json:"isSidechain"`
+		IsMeta            bool      `json:"isMeta"`
+		IsAPIErrorMessage bool      `json:"isApiErrorMessage"`
+		Timestamp         time.Time `json:"timestamp"`
+		Message           struct {
 			Content json.RawMessage `json:"content"`
+			Model   string          `json:"model"`
 		} `json:"message"`
 	}
 	if json.Unmarshal(line, &o) != nil || o.IsSidechain || o.IsMeta || (o.Type != "user" && o.Type != "assistant") {
 		return nil
 	}
 	at := millis(o.Timestamp)
+	if o.Type == "assistant" && (o.IsAPIErrorMessage || o.Message.Model == "<synthetic>") {
+		text := chatContent(o.Message.Content)
+		if o.IsAPIErrorMessage || strings.HasPrefix(strings.ToLower(text), "api error") {
+			return conversationError(text, at)
+		}
+	}
 	var out []Entry
 	for _, b := range blocks(o.Message.Content) {
 		switch {
@@ -230,13 +238,20 @@ func codexLine(line []byte) []Entry {
 			Arguments json.RawMessage `json:"arguments"`
 			Input     json.RawMessage `json:"input"`
 			Content   json.RawMessage `json:"content"`
+			Message   string          `json:"message"`
 		} `json:"payload"`
 	}
-	if json.Unmarshal(line, &o) != nil || o.Type != "response_item" {
+	if json.Unmarshal(line, &o) != nil {
 		return nil
 	}
 	p := o.Payload
 	at := millis(o.Timestamp)
+	if o.Type == "event_msg" && p.Type == "error" {
+		return conversationError(p.Message, at)
+	}
+	if o.Type != "response_item" {
+		return nil
+	}
 	switch p.Type {
 	case "message":
 		var out []Entry
@@ -266,8 +281,10 @@ func piLine(line []byte) []Entry {
 		Type      string    `json:"type"`
 		Timestamp time.Time `json:"timestamp"`
 		Message   struct {
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
+			Role         string          `json:"role"`
+			Content      json.RawMessage `json:"content"`
+			StopReason   string          `json:"stopReason"`
+			ErrorMessage string          `json:"errorMessage"`
 		} `json:"message"`
 	}
 	if json.Unmarshal(line, &o) != nil || o.Type != "message" {
@@ -289,6 +306,9 @@ func piLine(line []byte) []Entry {
 			out = append(out, Entry{Kind: "tool", Tool: b.Name, Text: toolDetail(b.Arguments), At: at})
 		}
 	}
+	if o.Message.Role == "assistant" && o.Message.StopReason == "error" {
+		out = append(out, conversationError(o.Message.ErrorMessage, at)...)
+	}
 	return out
 }
 
@@ -303,7 +323,8 @@ func codeBuddyEntries(line []byte) []Entry {
 		Name        string          `json:"name"`
 		Arguments   json.RawMessage `json:"arguments"`
 		Provider    struct {
-			SkipRun bool `json:"skipRun"`
+			SkipRun bool            `json:"skipRun"`
+			Error   json.RawMessage `json:"error"`
 		} `json:"providerData"`
 	}
 	if json.Unmarshal(line, &o) != nil || o.IsSidechain || o.IsMeta {
@@ -312,6 +333,18 @@ func codeBuddyEntries(line []byte) []Entry {
 	at := o.Timestamp
 	switch o.Type {
 	case "message":
+		if o.Role == "assistant" && chatErrorText(o.Provider.Error) != "" {
+			text := chatContent(o.Content)
+			if text == "" || text == "[]" || text == "null" {
+				text = chatErrorText(o.Provider.Error)
+			}
+			if !chatAborted(text) {
+				return conversationError(text, at)
+			}
+		}
+		if o.Provider.SkipRun {
+			return nil
+		}
 		var out []Entry
 		for _, b := range blocks(o.Content) {
 			switch {
@@ -330,4 +363,11 @@ func codeBuddyEntries(line []byte) []Entry {
 		return []Entry{{Kind: "tool", Tool: o.Name, Text: toolDetail(o.Arguments), At: at}}
 	}
 	return nil
+}
+
+func conversationError(text string, at int64) []Entry {
+	if text = strings.TrimSpace(text); text == "" {
+		return nil
+	}
+	return []Entry{{Kind: "error", Text: cut(text, maxMessage), At: at}}
 }
