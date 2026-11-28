@@ -25,9 +25,12 @@ import (
 // and its connections run off the main thread; what they need of the app,
 // the board, is handed over as it changes.
 type phoneState struct {
-	srv   *remote.Server
-	err   string   // why it could not start
-	addrs []string // this computer's addresses phones may reach, as base URLs
+	terminalColors [4]ui.Color
+	terminalDark   bool
+	terminalTheme  remote.TerminalTheme
+	srv            *remote.Server
+	err            string   // why it could not start
+	addrs          []string // this computer's addresses phones may reach, as base URLs
 	// pairing shows the QR code; qrFor is the link it holds.
 	pairing bool
 	qrFor   string
@@ -103,7 +106,7 @@ func (a *App) syncPhone() {
 		return
 	}
 	cards := a.agentCards()
-	b := remote.Board{Agents: make([]remote.Agent, len(cards)), Launch: a.phoneLaunchable()}
+	b := remote.Board{Agents: make([]remote.Agent, len(cards)), Launch: a.phoneLaunchable(), TerminalTheme: a.phoneTerminalTheme()}
 	for i, card := range cards {
 		b.Agents[i] = remote.Agent{Capabilities: agentregistry.Get(card.Agent).Capabilities(), ID: card.ID, Name: card.Name, Agent: card.Agent, Project: card.Project, ProjectID: a.terminalProject(card.ID), Group: card.group,
 			State: card.Status.State, Kind: card.Status.Kind, Status: card.Status.describe(), Seen: card.Status.Seen, StatusID: card.Status.phoneID(), Title: card.Title, Since: card.Since.UnixMilli()}

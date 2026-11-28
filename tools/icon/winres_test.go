@@ -35,6 +35,16 @@ func TestResourcesAreCurrent(t *testing.T) {
 		if img.Bounds().Dx() != size || img.Bounds().Dy() != size {
 			t.Fatalf("invalid %dpx icon", size)
 		}
+		// The tile must reach all four sides of its shell slot, while its
+		// continuous corners stay transparent.
+		for _, p := range [][2]int{{size / 2, 0}, {0, size / 2}, {size - 1, size / 2}, {size / 2, size - 1}} {
+			if _, _, _, a := img.At(p[0], p[1]).RGBA(); a < 0x8000 {
+				t.Errorf("%dpx icon still has outer padding at %v", size, p)
+			}
+		}
+		if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+			t.Errorf("%dpx icon lost its transparent corners", size)
+		}
 		images = append(images, data)
 	}
 	for name, arch := range sysoArchs {
@@ -53,13 +63,24 @@ func TestResourcesAreCurrent(t *testing.T) {
 	}
 	for i, size := range iconSizes {
 		want := images[i]
+		got := iconResource(t, rendered["carrel_windows_amd64.syso"], uint32(i+1))
 		if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
 			want, err = os.ReadFile(filepath.Join("testdata", "darwin-arm64", fmt.Sprintf("fold-%d.png", size)))
 			if err != nil {
 				t.Fatal(err)
 			}
+			// ARM64 references describe the original padded tile. Keep
+			// checking the renderer's artwork independently of Windows sizing.
+			img := draw(size, "fold")
+			if size <= hintedUpTo {
+				img = layered["fold"].hinted(size)
+			}
+			var b bytes.Buffer
+			if err := png.Encode(&b, img); err != nil {
+				t.Fatal(err)
+			}
+			got = b.Bytes()
 		}
-		got := iconResource(t, rendered["carrel_windows_amd64.syso"], uint32(i+1))
 		if !bytes.Equal(got, want) {
 			dir := filepath.Join(root, "artifacts", "icons")
 			if err := os.MkdirAll(dir, 0700); err != nil {

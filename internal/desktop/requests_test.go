@@ -216,6 +216,7 @@ func TestWelcomeAgentsStartAtAClick(t *testing.T) {
 // query goes unanswered.
 func TestTerminalsTellAgentsTheTheme(t *testing.T) {
 	defer usePalette(dark)
+	a := &App{}
 	for _, d := range []bool{false, true} {
 		usePalette(d)
 		bg := terminalTheme().Background
@@ -224,6 +225,18 @@ func TestTerminalsTellAgentsTheTheme(t *testing.T) {
 		}
 		if got := colorFgBg(); got != map[bool]string{false: "0;15", true: "15;0"}[d] {
 			t.Fatalf("dark=%v: COLORFGBG %q", d, got)
+		}
+		phone, core := a.phoneTerminalTheme(), coreDisplay()
+		if phone.Background != core.Bg || phone.Foreground != core.Fg || phone.Cursor != core.Cursor {
+			t.Fatalf("phone and agent see different defaults: %+v vs %+v", phone, core)
+		}
+		for i, c := range terminalTheme().Palette {
+			if phone.Palette[i] != fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) {
+				t.Fatalf("phone palette entry %d differs from desktop", i)
+			}
+		}
+		if n := testing.AllocsPerRun(100, func() { a.phoneTerminalTheme() }); n != 0 {
+			t.Fatalf("unchanged phone theme allocated %v times", n)
 		}
 	}
 }

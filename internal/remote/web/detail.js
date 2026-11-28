@@ -135,6 +135,9 @@ export class Detail {
     this.fresh = !!fresh;
     this.shell = false;
     this.term = null;
+    this.colorScheme = matchMedia("(prefers-color-scheme: dark)");
+    this.colorSchemeChanged = () => { if (!this.terminalTheme) this.applyTerminalTheme(); };
+    this.colorScheme.addEventListener("change", this.colorSchemeChanged);
     this.termSize = null;
     this.screenMode = false;
     this.ctrl = false;
@@ -494,6 +497,7 @@ export class Detail {
 
   close() {
     this.closed = true;
+    this.colorScheme.removeEventListener("change", this.colorSchemeChanged);
     clearTimeout(this.activityTimer);
     clearTimeout(this.submissionTimer);
     document.removeEventListener("visibilitychange", this.visibilityChanged);
@@ -589,6 +593,8 @@ export class Detail {
         if (this.term) this.queueTerm({ cols: m.cols, rows: m.rows });
         return;
       case "screen": {
+        this.termEl.style.removeProperty("--terminal-bg");
+        this.termEl.style.removeProperty("--terminal-fg");
         let pre = this.termEl.querySelector("pre.tty");
         const stick = !pre || this.termEl.scrollHeight - this.termEl.scrollTop - this.termEl.clientHeight < 80;
         if (!pre) {
@@ -615,6 +621,34 @@ export class Detail {
     note.textContent = text;
   }
 
+  setTerminalTheme(theme) {
+    const key = JSON.stringify(theme || null);
+    if (key === this.terminalThemeKey) return;
+    this.terminalThemeKey = key;
+    this.terminalTheme = theme?.background ? theme : null;
+    this.applyTerminalTheme();
+  }
+
+  terminalColors() {
+    const t = this.terminalTheme;
+    if (!t) return this.colorScheme.matches
+      ? { background: "#141721", foreground: "#c8cad0", cursor: "#1ba6e0", selectionBackground: "#1ba6e040" }
+      : { background: "#f9fafb", foreground: "#1f232c", cursor: "#0a85c2", selectionBackground: "#0a85c240" };
+    const colors = { background: t.background, foreground: t.foreground, cursor: t.cursor, cursorAccent: t.background, selectionBackground: t.selection };
+    const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"];
+    names.forEach((name, i) => { if (t.palette?.[i]) colors[name] = t.palette[i]; });
+    return colors;
+  }
+
+  applyTerminalTheme() {
+    if (!this.term) return;
+    const colors = this.terminalColors();
+    this.term.options.theme = colors;
+    this.term.options.minimumContrastRatio = this.terminalTheme?.minimumContrast || 1;
+    this.termEl.style.setProperty("--terminal-bg", colors.background);
+    this.termEl.style.setProperty("--terminal-fg", colors.foreground);
+  }
+
   async startTerm(cols, rows) {
     this.termSize = { cols, rows };
     const gen = (this.termGen = (this.termGen || 0) + 1);
@@ -639,7 +673,6 @@ export class Detail {
     this.termEl.replaceChildren();
     const box = el("div", "xterm-box");
     this.termEl.append(box);
-    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
     this.term = new Terminal({
       cols,
       rows,
@@ -648,10 +681,10 @@ export class Detail {
       scrollback: 3000,
       fontFamily: '"SF Mono", Menlo, Consolas, "Cascadia Mono", "Roboto Mono", monospace',
       fontSize: this.fontSize || 13,
-      theme: dark
-        ? { background: "#141721", foreground: "#c8cad0", cursor: "#1ba6e0" }
-        : { background: "#f9fafb", foreground: "#1f232c", cursor: "#0a85c2", selectionBackground: "#0a85c240" },
+      theme: this.terminalColors(),
+      minimumContrastRatio: this.terminalTheme?.minimumContrast || 1,
     });
+    this.applyTerminalTheme();
     this.termFit = new FitAddon();
     this.term.loadAddon(this.termFit);
     this.term.open(box);

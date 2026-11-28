@@ -191,6 +191,16 @@ func terminalTheme() *terminal.Theme {
 	return t
 }
 
+// panelSearchField gives panel filters the same idle and focused appearance.
+func panelSearchField(c *ui.Context) ui.Element {
+	e := ui.Row(c).Height(heightControl).Padding(0, 2, 0, 9).Gap(4).Radius(radiusControl).
+		Background(fg.Alpha(.04)).Border(1, ui.Transparent).Shrink(0)
+	if e.FocusWithin() {
+		e.Border(1, accent).Background(controlFace)
+	}
+	return e.Transition(fade)
+}
+
 // minContrast keeps program colors chosen for a dark terminal readable on
 // a light one (bright green on white), and dark blue readable on black.
 func minContrast() float32 {

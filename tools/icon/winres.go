@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -102,18 +101,13 @@ func sysoFiles(root, variant string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, ok := layered[variant]
+	_, ok := layered[variant]
 	if !ok {
 		return nil, fmt.Errorf("no layered mark %q", variant)
 	}
 	var images [][]byte
 	for _, size := range iconSizes {
-		var img image.Image
-		if size <= hintedUpTo {
-			img = l.hinted(size)
-		} else {
-			img = draw(size, variant)
-		}
+		img := windowsIcon(size, variant)
 		var b bytes.Buffer
 		if err := png.Encode(&b, img); err != nil {
 			return nil, err

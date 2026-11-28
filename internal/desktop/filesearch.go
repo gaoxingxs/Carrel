@@ -145,12 +145,8 @@ func (a *App) searchRows() []searchRow {
 // fileSearchBox is the field atop the file panel, with its options.
 func (a *App) fileSearchBox(c *ui.Context) {
 	s := &a.fsearch
-	box := ui.Row(c.Key("file-search-box")).Height(heightControl).Margin(2, 6, 6, 6).Padding(0, 2, 0, 9).Gap(4).Radius(radiusControl).
-		Background(fg.Alpha(.04)).Border(1, ui.Transparent).Shrink(0)
-	if box.FocusWithin() {
-		box.Border(1, accent).Background(controlFace)
-	}
-	box.Transition(fade).Children(func() {
+	box := panelSearchField(c.Key("file-search-box")).Margin(2, 6, 6, 6)
+	box.Children(func() {
 		if s.busy {
 			spinner(c, 12)
 		} else {

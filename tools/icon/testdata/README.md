@@ -6,6 +6,8 @@ macOS ARM64 has its own exact PNG references in `darwin-arm64/`. MyGo 0.10.0 vec
 
 After an intentional icon change:
 
+Windows resources render the same vectors at a larger size and crop the outer transparent inset, filling the shell's icon slot. `-windows` previews that footprint. The ARM64 references remain the padded artwork; its exact rendering is checked separately from Windows resource structure and full-slot coverage.
+
 - On Windows amd64, run `go run ./tools/icon -syso`.
 - On macOS ARM64, run this from the repository root, and review the resulting images:
 

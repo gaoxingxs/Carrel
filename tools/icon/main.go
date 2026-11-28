@@ -39,6 +39,7 @@ func main() {
 	variant := flag.String("variant", "fold", "the mark: fold, fold-dark, niche, c, bird, owl or cat")
 	size := flag.Int("size", grid, "its width and height in pixels")
 	syso := flag.Bool("syso", false, "write the executable's Windows resources, the icon at each size among them, beside main.go")
+	windows := flag.Bool("windows", false, "use the Windows icon's full tile footprint")
 	flag.Parse()
 
 	if *syso {
@@ -52,6 +53,9 @@ func main() {
 		if l, ok := layered[*variant]; ok {
 			img = l.hinted(*size)
 		}
+	}
+	if *windows {
+		img = windowsIcon(*size, *variant)
 	}
 	if err := os.MkdirAll(filepath.Dir(*out), 0755); err != nil {
 		log.Fatal(err)

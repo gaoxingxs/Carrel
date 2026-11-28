@@ -42,14 +42,14 @@ func (a *App) changesToolbar(c *ui.Context) {
 		*p = changesPanel{root: a.root}
 	}
 	d := a.currentCommitDraft()
-	ui.Row(c.Key("changes-toolbar")).FillWidth().Height(30).Shrink(0).Margin(2, 6, 4, 6).Gap(4).Children(func() {
-		field := ui.Row(c.Key("filter")).Grow(1).MinWidth(0).Height(28).PaddingX(6).Gap(4).Radius(radiusControl).Background(controlFace)
+	ui.Row(c.Key("changes-toolbar")).FillWidth().Height(heightControl).Shrink(0).Margin(2, 6, 6, 6).Gap(4).Children(func() {
+		field := panelSearchField(c.Key("filter")).Grow(1).MinWidth(0)
 		field.Children(func() {
-			icon(c, "search").Size(13, 13).TextColor(faint)
-			ui.TextInputBase(c.Key("query"), &p.query).Placeholder(T("Filter files")).Label(T("Filter changed files")).Grow(1).MinWidth(0).FontSize(textSmall).
+			icon(c, "search").Size(14, 14).TextColor(faint)
+			ui.TextInputBase(c.Key("query"), &p.query).Placeholder(T("Filter files")).Label(T("Filter changed files")).Grow(1).MinWidth(0).FontSize(textBody).
 				OnShortcut(0, ui.KeyEscape, func() { p.query = "" })
 			if p.query != "" {
-				iconButton(c, "clear", "close", T("Clear filter")).Size(20, 22).OnClick(func() { p.query = "" })
+				toneButton(c, "clear", T("Clear filter"), faint, func() { icon(c, "close").Size(12, 12) }).Size(22, 22).OnClick(func() { p.query = "" })
 			}
 		})
 		label := T("Commit…")

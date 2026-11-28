@@ -1,6 +1,26 @@
 package remote
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
+
+func TestBoardPublishesThemeChangesWithoutAgentChanges(t *testing.T) {
+	s := &Server{}
+	b := Board{TerminalTheme: TerminalTheme{Background: "#fafafa", Foreground: "#202020"}}
+	s.SetBoard(b)
+	before := bytes.Clone(s.board)
+	b.TerminalTheme.Background = "#101010"
+	b.TerminalTheme.Foreground = "#eeeeee"
+	b.TerminalTheme.Palette[7] = "#cccccc"
+	s.SetBoard(b)
+	if bytes.Equal(before, s.board) || s.boardValue.TerminalTheme != b.TerminalTheme {
+		t.Fatal("theme update was lost while the agents stayed unchanged")
+	}
+	if n := testing.AllocsPerRun(100, func() { s.SetBoard(b) }); n != 0 {
+		t.Fatalf("unchanged themed board allocated %v times", n)
+	}
+}
 
 func TestBoardSnapshotDoesNotAliasCaller(t *testing.T) {
 	s := &Server{}

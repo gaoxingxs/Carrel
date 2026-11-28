@@ -262,11 +262,23 @@ func (s *Server) Remove(id string) error {
 
 // Board is what the phones list, which they get as it changes.
 type Board struct {
-	Agents []Agent `json:"agents"`
+	Agents        []Agent       `json:"agents"`
+	TerminalTheme TerminalTheme `json:"terminalTheme"`
 	// Projects are where a phone starts a terminal or an agent, and Launch
 	// the agents it may start: those installed.
 	Projects []Project `json:"projects"`
 	Launch   []string  `json:"launch"`
+}
+
+// TerminalTheme accompanies the shared terminal stream. Programs choose their
+// explicit colors using the desktop's defaults, so viewers must share them.
+type TerminalTheme struct {
+	Foreground      string     `json:"foreground"`
+	Background      string     `json:"background"`
+	Cursor          string     `json:"cursor"`
+	Selection       string     `json:"selection"`
+	Palette         [16]string `json:"palette"`
+	MinimumContrast float32    `json:"minimumContrast"`
 }
 
 // Project is one of the app's projects.
@@ -314,7 +326,7 @@ func (s *Server) SetBoard(b Board) {
 		b.Launch = []string{}
 	}
 	s.mu.Lock()
-	if s.board != nil && slices.Equal(b.Agents, s.boardValue.Agents) && slices.Equal(b.Projects, s.boardValue.Projects) && slices.Equal(b.Launch, s.boardValue.Launch) {
+	if s.board != nil && b.TerminalTheme == s.boardValue.TerminalTheme && slices.Equal(b.Agents, s.boardValue.Agents) && slices.Equal(b.Projects, s.boardValue.Projects) && slices.Equal(b.Launch, s.boardValue.Launch) {
 		s.mu.Unlock()
 		return
 	}
@@ -328,7 +340,7 @@ func (s *Server) SetBoard(b Board) {
 	}
 	// Retain values, not caller-owned backing arrays. Repeated native paints
 	// can compare the snapshot without another JSON allocation/encoding.
-	s.boardValue = Board{Agents: slices.Clone(b.Agents), Projects: slices.Clone(b.Projects), Launch: slices.Clone(b.Launch)}
+	s.boardValue = Board{Agents: slices.Clone(b.Agents), Projects: slices.Clone(b.Projects), Launch: slices.Clone(b.Launch), TerminalTheme: b.TerminalTheme}
 	s.board = data
 	peers := make([]*peer, 0, len(s.peers))
 	for p := range s.peers {

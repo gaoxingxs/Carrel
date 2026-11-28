@@ -132,6 +132,7 @@ function openAgent(id, { tab, fresh } = {}) {
   const a = board && board.agents.find((x) => x.id === id);
   if (a && a.shell) tab = "term";
   detail = new Detail({ id, words, send, answer, tab, fresh, onBack: () => history.back() });
+  detail.setTerminalTheme(board?.terminalTheme);
   detail.setRole(canAnswer());
   detail.setPrompt(prompts.get(id) || null);
   document.body.classList.add("in-detail");
@@ -172,6 +173,7 @@ function openPending() {
 
 function render() {
   if (detail) {
+    detail.setTerminalTheme(board?.terminalTheme);
     detail.update(board && board.agents.find((a) => a.id === detail.id), linkEl.dataset.state);
     return;
   }

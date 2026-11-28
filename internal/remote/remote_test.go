@@ -147,6 +147,17 @@ func TestPairThenBoard(t *testing.T) {
 	if d := s.Devices(); len(d) != 1 || d[0].Label != "iPhone · Safari" {
 		t.Fatalf("devices %+v", d)
 	}
+	// With unchanged agents, a theme-only update must still reach an open
+	// phone through the encrypted board stream.
+	b := s.boardValue
+	b.TerminalTheme = TerminalTheme{Background: "#101010", Foreground: "#eeeeee"}
+	b.TerminalTheme.Palette[7] = "#cccccc"
+	s.SetBoard(b)
+	if m, err := p.next(t); err != nil {
+		t.Fatal(err)
+	} else if theme, ok := m["terminalTheme"].(map[string]any); !ok || theme["background"] != "#101010" || theme["palette"].([]any)[7] != "#cccccc" {
+		t.Fatalf("theme was not sent: %v", m)
+	}
 	s.SetBoard(Board{})
 	if m, _ := p.next(t); m["t"] != "board" || len(m["agents"].([]any)) != 0 {
 		t.Fatalf("new board %v", m)

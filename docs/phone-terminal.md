@@ -154,3 +154,17 @@ Terminal loading now catches CSS/module failures, times out after 15 seconds,
 releases its stream and exposes a retry button. A retry bypasses the browser's
 cached failed module import. Output accumulated during loading is capped at
 4 MiB of base64 data and released on failure. Generated xterm assets are unchanged.
+
+Terminal colors (2026-11-28): the encrypted board includes the desktop terminal's
+default foreground/background, cursor, selection, 16 ANSI colors and minimum
+contrast. The phone uses these as one palette, including IME preedit. The page's
+controls still follow the phone's system appearance. Thus a light desktop
+terminal also stays light on a dark phone: explicit CLI backgrounds cannot be
+reliably recolored independently of the program. RGB and indexed colors in the
+output stream remain intact. Desktop palette changes propagate to open details;
+clients connected to an older host fall back to the phone's current appearance.
+The theme is cached on the native main thread and sent with existing board
+updates, with no new polling or per-frame color encoding. Tests cover palette
+equality, theme-only board updates, unchanged-board allocations and encrypted
+delivery. Chromium mobile emulation covers opposite device/desktop appearances,
+live theme changes, ANSI colors, explicit input backgrounds and IME colors.
