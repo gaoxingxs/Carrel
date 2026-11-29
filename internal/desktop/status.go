@@ -9,6 +9,7 @@ import (
 
 	"carrel/internal/hc"
 	"carrel/internal/remote"
+	"carrel/internal/workspace"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -234,7 +235,7 @@ func (a *App) ring(id string, l *liveSession, msg string) {
 
 // watching: the terminal is in front of the person now.
 func (a *App) watching(id string) bool {
-	if !a.focused || a.preview != nil || a.overview || a.tasks.Open || a.usage.Open {
+	if a.devices.selected != "" || !a.focused || a.preview != nil || a.overview || a.tasks.Open || a.usage.Open {
 		return false
 	}
 	beside, _ := a.besideTerminal()
@@ -243,6 +244,9 @@ func (a *App) watching(id string) bool {
 
 // markSeen runs each frame: a terminal in front of the person has been seen.
 func (a *App) markSeen() {
+	if a.devices.selected != "" {
+		return
+	}
 	beside, _ := a.besideTerminal()
 	for _, id := range []string{a.state.ActiveSession, beside} {
 		a.markSeenOne(id)
@@ -341,12 +345,19 @@ func (a *App) alertPhones(id string, l *liveSession, title string) {
 		return
 	}
 	srv, term, body := a.phone.srv, l.Term, l.Status.describe()
+	if l.RunID == "" {
+		l.RunID = workspace.ID()
+	}
+	sid, run := l.SessionID, l.RunID
+	if sid == "" {
+		sid = id
+	}
 	go func() {
 		var pr *remote.Prompt
 		if term != nil {
 			pr = remote.ParsePrompt(term.Text())
 		}
-		srv.Alert(remote.Alert{ID: id, Title: title, Body: body, Prompt: pr})
+		srv.Alert(remote.Alert{ID: id, SessionID: sid, RunID: run, Title: title, Body: body, Prompt: pr})
 	}()
 }
 

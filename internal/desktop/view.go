@@ -12,6 +12,7 @@ import (
 func (a *App) view(c *ui.Context) {
 	a.drainUpdates()
 	a.syncChatViews()
+	a.syncDeviceConversation()
 	a.syncSearch()
 	a.releaseDocuments()
 	a.syncTaskTracking()
@@ -34,7 +35,9 @@ func (a *App) view(c *ui.Context) {
 			if a.focusMode {
 				a.pane(c, "center-pane", 0, 0, func() {
 					ui.Column(c.Key("focus")).Fill().Transition(paneEnter).Children(func() {
-						if a.usage.Open {
+						if v := a.deviceView(); v != nil {
+							a.deviceCenter(c, v)
+						} else if a.usage.Open {
 							a.usageView(c)
 						} else if a.tasks.Open {
 							a.tasksView(c)
@@ -50,7 +53,9 @@ func (a *App) view(c *ui.Context) {
 			ui.Split(c.Key("workspace-split"), &a.state.SidebarWidth, func() {
 				a.pane(c, "sidebar-pane", 0, seam, func() { a.sidebar(c) })
 			}, func() {
-				if a.usage.Open {
+				if v := a.deviceView(); v != nil {
+					a.pane(c, "device-pane", seam, 0, func() { a.deviceCenter(c, v) })
+				} else if a.usage.Open {
 					a.pane(c, "usage-pane", seam, 0, func() { ui.Column(c.Key("usage-in")).Fill().Transition(paneEnter).Children(func() { a.usageView(c) }) })
 				} else if a.tasks.Open {
 					a.pane(c, "tasks-pane", seam, 0, func() { ui.Column(c.Key("tasks-in")).Fill().Transition(paneEnter).Children(func() { a.tasksView(c) }) })
@@ -64,7 +69,9 @@ func (a *App) view(c *ui.Context) {
 		})
 	})
 	a.dialogs(c)
-	a.lightboxView(c)
+	if a.devices.selected == "" {
+		a.lightboxView(c)
+	}
 }
 
 // panelSlide is how the inspector comes and goes.
@@ -145,6 +152,10 @@ const cardRadius, cardInset = radiusSurface, 3
 // titleBar: the project's tabs on the left, the window's toggles on the
 // right; the room between drags the window.
 func (a *App) titleBar(c *ui.Context) {
+	if v := a.deviceView(); v != nil {
+		a.deviceTitle(c, v)
+		return
+	}
 	bar := c.TitleBar()
 	// The mark lines up with the sidebar's content under it: the search
 	// field's edge, a card's hairline, inset and padding in from the ground.
@@ -199,9 +210,17 @@ func (a *App) sidebar(c *ui.Context) {
 	// Nothing under the foot: the window's gutter is its margin.
 	flat(ui.Column(c.Key("sidebar")).Fill()).Padding(cardInset, 0, 0, 0).Children(func() {
 		ui.Column(c.Key("sidebar-nav")).Shrink(0).Padding(6, 6, 4, 6).Gap(2).Children(func() {
+			a.devicePicker(c)
+			if a.deviceView() != nil {
+				return
+			}
 			a.searchEntry(c)
 			a.tasksButton(c)
 		})
+		if v := a.deviceView(); v != nil {
+			a.deviceSidebar(c, v)
+			return
+		}
 		if strings.TrimSpace(a.search) != "" {
 			a.sidebarSearchResults(c)
 			a.sidebarFoot(c)

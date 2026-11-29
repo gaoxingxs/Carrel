@@ -1,10 +1,20 @@
 package remote
 
-import "slices"
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+)
 
 // RoleWatch is a device that watches agents: it reads the board, the
 // conversations and the terminals, and never types into one.
 const RoleWatch = "watch"
+
+var ErrAccessDenied = errors.New("this device is not allowed to operate sessions")
+
+// CanOperate accepts only the established operator role. Unknown future or
+// damaged roles must never become an implicit grant of write access.
+func CanOperate(role string) bool { return role == "" }
 
 // SetPairRole sets the role the next device paired takes. A code made for
 // another role is spent: a new code, a new QR code.
@@ -45,7 +55,8 @@ func (s *Server) SetRole(id, role string) error {
 	}
 	s.mu.Unlock()
 	for _, p := range told {
-		p.deliver(p.ctx, map[string]string{"t": "role", "role": role})
+		data, _ := json.Marshal(map[string]string{"t": "role", "role": role})
+		p.push(data)
 	}
 	go s.changed()
 	return err
@@ -55,12 +66,20 @@ func (s *Server) SetRole(id, role string) error {
 func (p *peer) answers() bool {
 	p.s.mu.Lock()
 	defer p.s.mu.Unlock()
-	return p.role != RoleWatch
+	return p.allowedLocked()
 }
 
 // A broadcast reaches both an old view winding down and its replacement.
 func (p *peer) answerChanges() (bool, <-chan struct{}) {
 	p.s.mu.Lock()
 	defer p.s.mu.Unlock()
-	return p.role != RoleWatch, p.roleChanged
+	return p.allowedLocked(), p.roleChanged
+}
+
+func (p *peer) allowedLocked() bool {
+	if p.ctx.Err() != nil || p.epoch == "" || p.epoch != p.s.epoch || p.s.srv == nil {
+		return false
+	}
+	i := slices.IndexFunc(p.s.devices, func(d Device) bool { return d.ID == p.device })
+	return i >= 0 && CanOperate(p.s.devices[i].Role)
 }

@@ -59,6 +59,20 @@ body {
   backdrop-filter: blur(14px);
 }
 .mark { width: 22px; height: 22px; border-radius: 6px; }
+.bar select.host { appearance: auto; background: transparent; color: var(--fg); border: 0; padding: 8px 0; }
+.bar select.host option { background: var(--card); color: var(--fg); }
+.add-device { flex: none; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 10px; font-size: 22px; }
+.device-dialog { width: min(440px, calc(100vw - 28px)); padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--fg); }
+.device-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.device-dialog h2 { font-size: 18px; margin: 0 0 20px; }
+.device-dialog label { display: block; margin-bottom: 6px; }
+.device-dialog input { width: 100%; min-height: 44px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; font: inherit; background: var(--bg); color: var(--fg); }
+.device-dialog [role=alert] { color: var(--red); overflow-wrap: anywhere; }
+.device-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+.device-actions button { min-height: 44px; padding: 8px 16px; }
+.device-scan-actions { display: flex; gap: 8px; margin-bottom: 16px; }
+.device-scan-actions button { flex: 1; min-height: 44px; padding: 8px; }
+.device-dialog video { width: 100%; max-height: 280px; margin-bottom: 12px; border-radius: 8px; }
 .host {
   flex: 1;
   min-width: 0;
@@ -213,6 +227,15 @@ body:not([data-link="on"]) .card { opacity: .55; }
    and a message box, filling the screen. */
 body.in-detail { padding: 0; }
 body.in-detail .bar { display: none; }
+.operation-status { position: relative; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--border); font-size: 13px; }
+.operation-status[hidden] { display: none; }
+body.in-detail .operation-status { position: fixed; bottom: env(safe-area-inset-bottom, 0px); left: 0; right: 0; }
+body.in-detail:has(.operation-status:not([hidden])) .agent-view { padding-bottom: 76px; }
+.lifecycle-action { flex-shrink: 0; padding: 7px 10px; border-radius: 8px; }
+.device-actions select { min-width: 0; flex: 1; padding: 8px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+.operation-status button, .lifecycle-action, .group .device-actions button { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--accent); font: inherit; }
+.operation-status button:disabled, .lifecycle-action:disabled, .group .device-actions button:disabled { opacity: .4; }
+.group .device-actions { margin-bottom: 10px; }
 body.in-detail main { max-width: none; padding: 0; }
 .agent-view {
   position: fixed;

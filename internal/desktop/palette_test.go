@@ -71,6 +71,7 @@ func TestTerminalKeepsItsCtrlKeys(t *testing.T) {
 		t.Skip("requires native terminal library on Windows")
 	}
 	a := testApp(t)
+	go a.monitorProcesses()
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: shellDir(t)}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
@@ -100,7 +101,8 @@ func TestTerminalKeepsItsCtrlKeys(t *testing.T) {
 		t.Fatal("tab by number failed")
 	}
 	tt.Key(appMod, ui.KeyW)
+	waitUI(t, tt, func() bool { return !a.lifecycle[second] })
 	if len(a.terminals) != 1 || a.state.ActiveSession != first {
-		t.Fatal("close terminal shortcut failed")
+		t.Fatalf("close terminal shortcut failed: tabs=%d active=%s want=%s notice=%s lifecycle=%v", len(a.terminals), a.state.ActiveSession, first, a.message, a.lifecycle)
 	}
 }

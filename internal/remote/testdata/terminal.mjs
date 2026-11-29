@@ -39,6 +39,26 @@ assert.equal(detail.termQueue.length, 1);
 assert.equal(detail.termWriting, true);
 console.log('terminal output/resize ordering passed');
 
+// A suspended view drops queued output, and an old write completion cannot
+// drain newly subscribed output even when the xterm object is reused.
+const callbacks=[];
+const lifecycle=Object.assign(Object.create(Detail.prototype),{
+  term:{write(_data,done){callbacks.push(done)}},termQueue:[],termWriting:false,
+  fit(){}, saveDraft(){return true},setCtrl(){},send(){return true},
+});
+lifecycle.queueTerm(new Uint8Array([1]));
+lifecycle.queueTerm(new Uint8Array([2]));
+lifecycle.suspend();
+assert.equal(lifecycle.termQueue.length,0);
+lifecycle.queueTerm(new Uint8Array([3]));
+lifecycle.queueTerm(new Uint8Array([4]));
+callbacks[0]();assert.equal(lifecycle.termQueue.length,1);
+callbacks[1]();assert.equal(lifecycle.termQueue.length,0);
+let overflow=false;
+lifecycle.termWriting=true;lifecycle.failTerm=()=>{overflow=true;lifecycle.suspendTerm()};
+for(let i=0;i<257;i++)lifecycle.queueTerm({cols:80,rows:24});
+assert(overflow);assert.equal(lifecycle.termQueue.length,0);
+
 // The first keyboard animation frame must not shrink the shared PTY, nor
 // may Chrome's resizes-content shrinkage erase the unobstructed baseline.
 const keyboard = new KeyboardViewport();

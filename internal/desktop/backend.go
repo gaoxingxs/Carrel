@@ -504,6 +504,9 @@ func (a *App) runCore(id string, live *liveSession, s workspace.Session, p works
 				return
 			}
 			live.Address = t.Address
+			if record := a.terminalInfo(id); record != nil && record.Agent == "Shell" && len(record.Command) == 0 && len(t.Argv) > 0 {
+				record.Command = slices.Clone(t.Argv)
+			}
 			if t.PID != nil {
 				live.ShellPID = *t.PID
 			}
@@ -618,7 +621,10 @@ func matchShell(self int, procs []agentproc.Process, names []string, claimed map
 			continue
 		}
 		st := start(p.PID)
-		if !st.IsZero() && st.Before(created.Add(-2*time.Second)) {
+		// Local launch is deferred until after live.Created. Accepting an
+		// earlier shell can bind a still-exiting terminal from the previous
+		// window, so stopping this view would wait for the wrong process.
+		if !st.IsZero() && st.Before(created) {
 			continue
 		}
 		if best == 0 || (!st.IsZero() && st.Before(bestStart)) {

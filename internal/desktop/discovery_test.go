@@ -221,11 +221,12 @@ func TestProjectMatchingAndRefreshIsolation(t *testing.T) {
 	}
 }
 
-func TestNativeOrdinaryTerminalTabsNotPersisted(t *testing.T) {
+func TestNativeOrdinaryTerminalsRetainStoppedHistory(t *testing.T) {
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires terminal")
 	}
 	a := testApp(t)
+	go a.monitorProcesses()
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: shellDir(t)}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
@@ -242,6 +243,7 @@ func TestNativeOrdinaryTerminalTabsNotPersisted(t *testing.T) {
 		t.Fatal("tab switch failed")
 	}
 	click(t, tt, "关闭终端 终端 1")
+	waitUI(t, tt, func() bool { return !a.lifecycle[first] })
 	if len(a.terminals) != 1 {
 		t.Fatal("close tab failed")
 	}
@@ -250,8 +252,8 @@ func TestNativeOrdinaryTerminalTabsNotPersisted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Sessions) != 0 || saved.ActiveSession != "" {
-		t.Fatal("shell persisted as conversation")
+	if s := saved.Session(first); s == nil || s.Agent != "Shell" || s.Origin != "terminal" || s.ExternalID != "" {
+		t.Fatal("stopped shell history was not retained as a terminal record")
 	}
 }
 

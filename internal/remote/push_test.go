@@ -149,11 +149,15 @@ func TestPushAlerts(t *testing.T) {
 
 	// An agent's alert, with its menu, while the page is not in front.
 	prompt := ParsePrompt("Do you want to proceed?\n❯ 1. Yes\n  2. No\n")
-	s.Alert(Alert{ID: "a1", Title: "Fix the sign-in redirect", Body: "Waiting for your approval", Prompt: prompt})
+	s.SetInfo(Info{Name: "Alpha"})
+	s.Alert(Alert{ID: "a1", SessionID: "stable", RunID: "run", Title: "Fix the sign-in redirect", Body: "Waiting for your approval", Prompt: prompt})
 	ps.wait(t, 2)
 	_ = json.Unmarshal(b.decrypt(t, ps.got[1]), &a)
 	if a.ID != "a1" || a.Prompt == nil || len(a.Prompt.Options) != 2 || a.Prompt.FP != prompt.FP {
 		t.Fatalf("alert %+v", a)
+	}
+	if a.HostID != HostIdentity(s.PublicKey()) || a.Epoch != s.epoch || a.SessionID != "stable" || a.RunID != "run" || !strings.HasPrefix(a.Title, "Alpha · ") {
+		t.Fatalf("notification lost device/run identity: %+v", a)
 	}
 
 	// The page in front: no alert, the person sees it there.

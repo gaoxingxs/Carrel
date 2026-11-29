@@ -45,10 +45,14 @@ type PushSub struct {
 
 // Alert is what an agent needs, for the phones not looking.
 type Alert struct {
-	ID     string  `json:"id"`
-	Title  string  `json:"title"`
-	Body   string  `json:"body"`
-	Prompt *Prompt `json:"prompt,omitempty"`
+	HostID    string  `json:"hostId,omitempty"`
+	Epoch     string  `json:"serverEpoch,omitempty"`
+	SessionID string  `json:"sessionId,omitempty"`
+	RunID     string  `json:"runId,omitempty"`
+	ID        string  `json:"id"`
+	Title     string  `json:"title"`
+	Body      string  `json:"body"`
+	Prompt    *Prompt `json:"prompt,omitempty"`
 }
 
 const vapidFile = "vapid.json"
@@ -160,7 +164,13 @@ func (s *Server) PushError(id string) string {
 
 // push sends one alert to one device.
 func (s *Server) push(d Device, a Alert) {
-	if d.Role == RoleWatch {
+	s.mu.Lock()
+	a.HostID, a.Epoch = HostIdentity(s.key.Public), s.epoch
+	if s.info.Name != "" && a.ID != "" {
+		a.Title = s.info.Name + " · " + a.Title
+	}
+	s.mu.Unlock()
+	if !CanOperate(d.Role) {
 		a.Prompt = nil
 	}
 	payload, _ := json.Marshal(a)

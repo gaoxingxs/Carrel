@@ -18,15 +18,50 @@
 <body>
 <header class="bar">
   <img class="mark" src="icon.png" alt="">
-  <span class="host" id="host">Carrel</span>
+  <select class="host" id="host" aria-label="Device"><option>Carrel</option></select>
+  <button class="add-device" id="add-device" type="button" aria-label="Add device">+</button>
+  <button class="add-device" id="save-device" type="button" aria-label="Save device link" hidden>↗</button>
   <button class="bell" id="bell" hidden aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Zm-2.2 15.5a2.3 2.3 0 0 0 4.4 0Z" fill="currentColor"/></svg></button>
   <span class="link" id="link" data-state="connecting"></span>
 </header>
+<div id="operation-status" class="operation-status" role="status" hidden></div>
 <main id="main"></main>
 <nav class="tabbar" id="tabbar" hidden>
   <button data-view="agents"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7 10 3 2-3 2M12 15h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="label">Agents</span><span class="badge" hidden></span></button>
   <button data-view="projects"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M20 19a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9l-.81-1.2A2 2 0 0 0 7.93 4H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><span class="label">Projects</span></button>
 </nav>
 <div class="toast" id="toast" role="status" hidden></div>
+<dialog id="stop-dialog" class="device-dialog" aria-labelledby="stop-title">
+  <h2 id="stop-title"></h2>
+  <p id="stop-description"></p>
+  <ul id="stop-scope"></ul>
+  <div class="device-actions"><button id="stop-cancel" type="button"></button><button id="stop-confirm" type="button"></button></div>
+</dialog>
+<dialog id="entry-dialog" class="device-dialog" aria-labelledby="entry-title">
+  <h2 id="entry-title">Save device link</h2>
+  <p id="entry-hint"></p>
+  <input id="entry-url" type="url" readonly aria-label="Device link">
+  <div class="device-actions">
+    <button id="entry-close" type="button">Close</button>
+    <button id="entry-share" type="button">Share</button>
+    <button id="entry-copy" type="button">Copy link</button>
+  </div>
+</dialog>
+<dialog id="device-dialog" class="device-dialog" aria-labelledby="device-title">
+  <h2 id="device-title">Add device</h2>
+  <div class="device-scan-actions">
+    <button id="device-scan" type="button">Scan QR code</button>
+    <button id="device-image" type="button">Import QR image</button>
+    <input id="device-image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+  </div>
+  <video id="device-camera" muted playsinline hidden></video>
+  <label id="device-link-label" for="device-link">Pairing link</label>
+  <input id="device-link" type="url" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p id="device-error" role="alert" hidden></p>
+  <div class="device-actions">
+    <button id="device-cancel" type="button">Cancel</button>
+    <button id="device-connect" type="button">Connect</button>
+  </div>
+</dialog>
 </body>
 </html>

@@ -211,7 +211,10 @@ func (c *Client) read(r *bufio.Reader) {
 		ch <- reply{Error: &Error{Message: i18n.T("The connection to herdr-core was lost")}}
 		delete(c.calls, id)
 	}
-	routes := c.routes
+	routes := make([]*route, 0, len(c.routes))
+	for _, rt := range c.routes {
+		routes = append(routes, rt)
+	}
 	c.mu.Unlock()
 	for _, rt := range routes {
 		rt.mu.Lock()
@@ -239,6 +242,7 @@ func (c *Client) route(channel uint32) *route {
 	rt := c.routes[channel]
 	if rt == nil {
 		rt = newRoute()
+		rt.ended = c.closed
 		c.routes[channel] = rt
 	}
 	return rt

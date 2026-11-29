@@ -68,26 +68,32 @@ type Server struct {
 	dir string
 	key noise.DHKey
 
-	mu          sync.Mutex
-	devices     []Device
-	code        string
-	codeRole    string // the role the code pairs a device in
-	codeUntil   time.Time
-	codeMisses  int
-	fails       []time.Time
-	pausedTill  time.Time
-	peers       map[*peer]struct{}
-	board       []byte
-	boardValue  Board
-	info        Info
-	hosts       []string
-	host        Host
-	submissions map[string]*submission
-	vapid       *ecdsa.PrivateKey
-	pushClient  *http.Client
-	pushErrs    map[string]string // the last push that failed, by device
-	srv         *http.Server
-	addr        string
+	mu              sync.Mutex
+	devices         []Device
+	code            string
+	codeRole        string // the role the code pairs a device in
+	codeUntil       time.Time
+	codeMisses      int
+	fails           []time.Time
+	pausedTill      time.Time
+	peers           map[*peer]struct{}
+	board           []byte
+	boardValue      Board
+	info            Info
+	hosts           []string
+	host            Host
+	submissions     map[string]*submission
+	vapid           *ecdsa.PrivateKey
+	pushClient      *http.Client
+	pushErrs        map[string]string // the last push that failed, by device
+	srv             *http.Server
+	addr            string
+	epoch           string // changes on each successful Start, even on the same Server
+	directory       directoryIndex
+	operationCtx    context.Context
+	operationCancel context.CancelFunc
+	operations      map[operationKey]*operationRecord
+	operationWater  map[string]uint64
 	// changed is told, on a goroutine of the server, that the devices or
 	// the connections changed.
 	changed func()
@@ -116,7 +122,7 @@ func Open(dir string, changed func()) (*Server, error) {
 }
 
 // PublicKey is the key the phone checks Carrel by.
-func (s *Server) PublicKey() []byte { return s.key.Public }
+func (s *Server) PublicKey() []byte { return slices.Clone(s.key.Public) }
 
 // SetInfo sets what phones show of this computer, as they connect.
 func (s *Server) SetInfo(info Info) {
@@ -131,20 +137,25 @@ func (s *Server) SetInfo(info Info) {
 // under: a tunnel's.
 func (s *Server) Start(listen string, hosts []string) error {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.srv != nil {
 		s.hosts = slices.Clone(hosts)
-		s.mu.Unlock()
 		return nil
 	}
-	s.mu.Unlock()
+	epoch, err := newEpoch()
+	if err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
-	s.mu.Lock()
 	s.srv, s.addr, s.hosts = srv, ln.Addr().String(), slices.Clone(hosts)
-	s.mu.Unlock()
+	s.epoch = epoch
+	s.operationCtx, s.operationCancel = context.WithCancel(context.Background())
+	s.operations = make(map[operationKey]*operationRecord)
+	s.operationWater = make(map[string]uint64)
 	go func() { _ = srv.Serve(ln) }()
 	return nil
 }
@@ -174,7 +185,10 @@ func (s *Server) Addr() string {
 func (s *Server) Stop() {
 	s.mu.Lock()
 	srv := s.srv
-	s.srv, s.addr = nil, ""
+	s.srv, s.addr, s.epoch = nil, "", ""
+	if s.operationCancel != nil {
+		s.operationCancel()
+	}
 	peers := slices.Collect(func(yield func(*peer) bool) {
 		for p := range s.peers {
 			if !yield(p) {
@@ -354,9 +368,10 @@ func (s *Server) SetBoard(b Board) {
 
 // hello is what the phone says in the first handshake message.
 type hello struct {
-	V     int    `json:"v"`
-	Code  string `json:"code,omitempty"`
-	Label string `json:"label,omitempty"`
+	V            int      `json:"v"`
+	Code         string   `json:"code,omitempty"`
+	Label        string   `json:"label,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // welcome is Carrel's answer in the second: the device, or why not.
@@ -368,15 +383,22 @@ type welcome struct {
 	Role string `json:"role,omitempty"`
 	// VAPID is the key push alerts are signed with, for the page to
 	// subscribe with; Push, that this device has.
-	VAPID string `json:"vapid,omitempty"`
-	Push  bool   `json:"push,omitempty"`
+	VAPID        string   `json:"vapid,omitempty"`
+	Push         bool     `json:"push,omitempty"`
+	HostID       string   `json:"hostId,omitempty"`
+	ServerKey    string   `json:"serverKey,omitempty"`
+	ServerEpoch  string   `json:"serverEpoch,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
 	Info
 }
 
 // admit lets in a paired device, or pairs one that brings the code.
-func (s *Server) admit(key []byte, h hello) (Device, string) {
+func (s *Server) admit(key []byte, h hello, epoch string) (Device, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.srv == nil || epoch == "" || epoch != s.epoch {
+		return Device{}, "stopped"
+	}
 	now := s.now()
 	if i := slices.IndexFunc(s.devices, func(d Device) bool { return subtle.ConstantTimeCompare(d.Key, key) == 1 }); i >= 0 {
 		s.devices = slices.Clone(s.devices)

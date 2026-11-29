@@ -139,8 +139,10 @@ The server retains up to 256 small submission receipts keyed by device and
 random request token. A reconnect queries the receipt rather than resending the
 message; missing receipts require the person to inspect the terminal. A `sent`
 receipt confirms that Enter was dispatched to the CLI, not that a model finished
-or that the CLI saved a transcript record. Drafts and pending tokens live in the
-page, so closing/reloading the page does not provide durable outbox storage.
+or that the CLI saved a transcript record. Drafts and pending tokens are now
+saved per origin, target key and session before sending. Reloading queries the
+saved receipt; it does not replay the message. See [cross-device sessions](cross-device-sessions.md)
+for device switching, lifecycle operations, notification routing and validation limits.
 
 Conversation subscriptions recheck the current transcript identity every three
 seconds. The compact reader checks file identity, modification time and bounded

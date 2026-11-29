@@ -304,10 +304,11 @@ func (a *App) setPhone(on bool) {
 // phoneSettings is the Settings section: the switch, the address, pairing
 // and the devices paired.
 func (a *App) phoneSettings(c *ui.Context) {
+	a.savedDeviceSettings(c)
 	f := &a.settings
 	p := &a.phone
-	a.settingRow(c, T("Phone access"), func() {
-		ui.Switch(c.Key("phone"), &f.phone).Label(T("Follow your agents from a phone")).OnChange(func() { a.setPhone(f.phone) })
+	a.settingRow(c, T("Allow device access"), func() {
+		ui.Switch(c.Key("phone"), &f.phone).Label(T("Allow device access")).OnChange(func() { a.setPhone(f.phone) })
 		if p.err != "" {
 			ui.Text(c, p.err).FontSize(textBody).TextColor(red).Grow(1).MinWidth(0).SingleLine().Tooltip(p.err)
 		}
@@ -450,7 +451,7 @@ func roleOf(i int) string {
 }
 
 func roleIndex(role string) int {
-	if role == remote.RoleWatch {
+	if !remote.CanOperate(role) {
 		return 1
 	}
 	return 0

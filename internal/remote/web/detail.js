@@ -100,6 +100,7 @@ function fromBase64(s) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+const streamToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
 
 const store = {
   get(k) {
@@ -118,11 +119,14 @@ const store = {
 };
 
 export class Detail {
-  constructor({ id, words, send, onBack, answer, tab, fresh }) {
+  constructor({ id, words, send, onBack, answer, tab, fresh, state, scroll, onStateError = () => {} }) {
     this.id = id;
     this.words = words;
-    this.send = send;
-    this.draft = messageDraft(id);
+    this.send = msg => send(["input", "paste", "submit", "term", "resize", "unterm"].includes(msg.t) ? { ...msg, runId: this.agent?.runId } : msg);
+    this.state = state;
+    this.onStateError = onStateError;
+    this.restoreScroll = scroll;
+    this.draft = state ? state.draft(id) : messageDraft(id);
     this.answer = answer;
     this.canAnswer = true;
     this.prompt = null;
@@ -183,7 +187,10 @@ export class Detail {
     this.statusEl = el("div", "dstatus");
     title.append(this.nameEl, this.statusEl);
     this.dot = el("span", "link");
-    head.append(back, title, this.dot);
+    this.lifecycleButton = el("button", "lifecycle-action");
+    this.lifecycleButton.hidden = true;
+    this.lifecycleButton.onclick = () => this.onLifecycle?.();
+    head.append(back, title, this.lifecycleButton, this.dot);
 
     const tabs = el("nav", "tabs");
     this.tabsEl = tabs;
@@ -231,6 +238,8 @@ export class Detail {
     sendButton.disabled = true;
     this.input.addEventListener("input", () => {
       this.draft.text = this.input.value;
+      clearTimeout(this.saveTimer);
+      this.saveTimer = setTimeout(() => this.saveDraft(), 200);
       this.renderSubmission();
       this.input.style.height = "auto";
       this.input.style.height = Math.min(this.input.scrollHeight, 120) + "px";
@@ -244,9 +253,10 @@ export class Detail {
     });
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
-      if (!this.canAnswer || this.closed || document.hidden || this.draft.pending || !this.input.value.trim()) return;
+      if (!this.canAnswer || this.closed || document.hidden || this.draft.pending || !this.input.value.trim() || this.agent?.lifecycle && this.agent.lifecycle !== "running") return;
       this.draft.text = this.input.value;
-      if (this.linkState !== "on" || !submitDraft(this.draft, this.send, this.id)) this.draft.error = w.offline;
+      if (this.linkState !== "on") this.draft.error = w.offline;
+      else if (!submitDraft(this.draft, this.send, this.id, () => this.state?.saveDraft(this.id, this.draft)) && !this.draft.error) this.draft.error = w.offline;
       this.renderSubmission();
       this.pollSubmission();
     });
@@ -371,8 +381,8 @@ export class Detail {
   }
 
   type(data) {
-    if (!this.canAnswer || this.closed || document.hidden) return;
-    const message = { t: "input", id: this.id, data };
+    if (!this.canAnswer || this.closed || document.hidden || this.linkState !== "on" || this.agent?.lifecycle && this.agent.lifecycle !== "running") return;
+    const message = { t: "input", id: this.id, token: this.termToken, data };
     if (this.tab === "term" && this.term && this.resizable) {
       clearTimeout(this.resizeTimer);
       const size = this.measureTerm();
@@ -387,6 +397,7 @@ export class Detail {
   // before a terminal just started reaches it.
   update(agent, linkState) {
     const w = this.words;
+    const changedRun = this.agent && (this.agent.runId !== agent?.runId || this.agent.lifecycle !== agent?.lifecycle);
     this.agent = agent;
     this.linkState = linkState;
     this.renderSubmission();
@@ -399,6 +410,11 @@ export class Detail {
       this.statusEl.dataset.group = agent.group;
       this.element.dataset.state = agentState(agent);
       this.composer.classList.remove("off");
+      if (agent.lifecycle && agent.lifecycle !== "running") this.composer.classList.add("off");
+      if (agent.lifecycle === "stopped") this.statusEl.textContent = w.sessionStopped;
+      this.lifecycleButton.hidden = !this.protocol?.includes("operations/1") || !["running", "stopped"].includes(agent.lifecycle);
+      this.lifecycleButton.textContent = agent.lifecycle === "running" ? w.stopSession : agent.resume === "resume" ? w.resumeSession : w.restartSession;
+      this.lifecycleButton.disabled = !this.operationEnabled || linkState !== "on" || !this.canAnswer;
       const terminalOnly = !!agent.shell || agent.capabilities?.conversation === false;
       if (terminalOnly !== !!this.shell) {
         // A shell has no conversation: its terminal is all there is.
@@ -416,8 +432,14 @@ export class Detail {
       this.statusEl.dataset.group = "";
       this.composer.classList.add("off");
     }
+    if (linkState !== "on") {
+      this.statusEl.textContent = w.offline;
+      this.statusEl.dataset.group = "";
+      this.composer.classList.add("off");
+    }
     this.renderActivity();
     this.acknowledge();
+    if (changedRun && linkState === "on") { this.suspend(); this.reopen(); }
   }
 
   // One clock for the open, visible conversation. Only its text changes:
@@ -449,9 +471,11 @@ export class Detail {
   // reopen asks Carrel again for what shows: on opening, and after the
   // connection came back.
   reopen() {
+    if (document.hidden || this.closed) return;
     this.diagnostic = "";
     this.seenSent = null;
-    this.opened = this.send({ t: "open", id: this.id }) !== false;
+    this.chatToken = streamToken();
+    this.opened = this.send({ t: "open", id: this.id, ...(this.protocol?.includes("chat-stream/1") ? { token: this.chatToken } : {}) }) !== false;
     this.acknowledge();
     this.resumeTerm();
     this.pollSubmission();
@@ -461,30 +485,35 @@ export class Detail {
     if (!this.sendButton) return;
     const d = this.draft, pending = d.pending;
     this.input.readOnly = !!pending;
-    this.sendButton.disabled = !!pending || !d.text.trim() || this.linkState !== "on" || !this.canAnswer;
+    this.sendButton.disabled = !!pending || !d.text.trim() || this.linkState !== "on" || !this.canAnswer || !!this.agent?.lifecycle && this.agent.lifecycle !== "running";
     this.sendNote.replaceChildren();
-    const text = pending ? this.linkState !== "on" ? this.words.sendDisconnected : pending.state === "unknown" ? this.words.sendUnknown : this.words.sending : d.error;
+    const text = pending ? this.linkState !== "on" ? this.words.sendDisconnected : pending.state === "unknown" ? this.words.sendUnknown : this.words.sending : this.words[d.error] || d.error;
     this.sendNote.hidden = !text;
     this.sendNote.append(document.createTextNode(text || ""));
     if (pending?.state === "unknown") {
       const reviewed = el("button", "", this.words.sendReviewed);
-      reviewed.onclick = () => { d.pending = null; d.error = ""; this.renderSubmission(); };
+      reviewed.onclick = () => { d.pending = null; d.error = ""; this.saveDraft(); this.renderSubmission(); };
       this.sendNote.append(reviewed);
     }
   }
 
   pollSubmission() {
     clearTimeout(this.submissionTimer);
-    if (!this.draft?.pending || this.closed) return;
+    if (!this.draft?.pending || this.closed || document.hidden) return;
     if (this.linkState === "on") this.send({ t: "submission", id: this.id, token: this.draft.pending.token });
     if (this.draft.pending.state !== "unknown") this.submissionTimer = setTimeout(() => this.pollSubmission(), 2000);
   }
 
   resumeTerm() {
     if (this.tab !== "term" || document.hidden || this.closed) return;
+    if (this.agent?.lifecycle === "stopped" && !this.protocol?.includes("history/1")) {
+      this.termNote(this.words.termEnded);
+      return;
+    }
     this.lastSize = null;
     this.resizable = false;
-    this.send({ t: "term", id: this.id });
+    this.termToken = streamToken();
+    this.send({ t: this.agent?.lifecycle === "stopped" && this.protocol?.includes("history/1") ? "history" : "term", id: this.id, token: this.termToken });
   }
 
   suspendTerm() {
@@ -493,9 +522,28 @@ export class Detail {
     this.resizable = false;
     this.termGen = (this.termGen || 0) + 1;
     this.pending = null;
+    this.termQueue = [];
+    this.termQueueBytes = 0;
+    this.termWriting = false;
+  }
+
+  saveDraft() {
+    clearTimeout(this.saveTimer);
+    try { this.state?.saveDraft(this.id, this.draft); return true; }
+    catch (error) { this.onStateError(error); return false; }
+  }
+
+  suspend() {
+    this.saveDraft();
+    clearTimeout(this.submissionTimer);
+    this.setCtrl(false);
+    this.suspendTerm();
+    this.send({ t: "close" });
+    this.chatToken = this.termToken = null;
   }
 
   close() {
+    this.saveDraft();
     this.closed = true;
     this.colorScheme.removeEventListener("change", this.colorSchemeChanged);
     clearTimeout(this.activityTimer);
@@ -530,15 +578,28 @@ export class Detail {
       this.resumeTerm();
     } else {
       this.suspendTerm();
-      this.send({ t: "unterm" });
+      this.send({ t: "unterm", id: this.id, token: this.termToken });
       this.scrollDown(true);
     }
   }
 
   onMessage(m) {
+    if (m.t !== "submission" && (this.closed || document.hidden)) return;
+    if (["term", "out", "size", "screen"].includes(m.t) && this.tab !== "term") return;
+    if (["chat", "diagnostic"].includes(m.t) && this.protocol?.includes("chat-stream/1") && m.token !== this.chatToken) return;
+    if (["term", "out", "size", "screen"].includes(m.t) && this.protocol?.includes("terminal-stream/1") && (m.token !== this.termToken || m.runId !== this.agent?.runId)) return;
+    if (m.t === "history") {
+      if (m.token !== this.termToken || this.agent?.lifecycle !== "stopped" || this.tab !== "term" || this.closed || document.hidden) return;
+      if (m.error) { this.termNote(m.error); return; }
+      this.resizable = false;
+      this.pending = [fromBase64(m.data || "")]; this.pendingBytes = m.data?.length || 0;
+      this.startTerm(m.cols, m.rows);
+      return;
+    }
     switch (m.t) {
       case "submission":
         if (receiveSubmission(this.draft, m)) {
+          this.saveDraft();
           this.input.value = this.draft.text;
           if (!this.draft.text) this.input.style.height = "auto";
           this.renderSubmission();
@@ -553,14 +614,23 @@ export class Detail {
         if (m.none) {
           this.none = true;
           this.entries = [];
+          this.entrySizes = []; this.entryBytes = 0;
           this.renderChat();
           // Nothing to read: the terminal says more.
           if (this.tab === "chat") this.show("term");
           return;
         }
         this.none = false;
-        if (m.reset || !this.entries) { this.entries = []; this.open.clear(); this.nodes = new WeakMap(); }
+        if (m.reset || !this.entries || !this.entrySizes) { this.entries = []; this.entrySizes = []; this.entryBytes = 0; this.open.clear(); this.nodes = new WeakMap(); }
+        if (!Array.isArray(m.entries)) return;
         this.entries.push(...m.entries);
+        for (const e of m.entries) {
+          const size = new TextEncoder().encode(JSON.stringify(e)).length;
+          this.entrySizes.push(size); this.entryBytes += size;
+        }
+        while (this.entries.length > 300 || this.entryBytes > (2 << 20)) {
+          this.open.delete(this.entries.shift()); this.entryBytes -= this.entrySizes.shift();
+        }
         this.renderActivity();
         this.renderChat();
         return;
@@ -587,6 +657,7 @@ export class Detail {
         return;
       case "size":
         if (this.pending) {
+          if (this.pending.length >= 256) { this.failTerm(); return; }
           this.pending.push({ cols: m.cols, rows: m.rows });
           return;
         }
@@ -676,7 +747,7 @@ export class Detail {
     this.term = new Terminal({
       cols,
       rows,
-      disableStdin: !this.canAnswer,
+      disableStdin: !this.canAnswer || this.agent?.lifecycle === "stopped",
       cursorBlink: false,
       scrollback: 3000,
       fontFamily: '"SF Mono", Menlo, Consolas, "Cascadia Mono", "Roboto Mono", monospace',
@@ -692,10 +763,11 @@ export class Detail {
     box.addEventListener("compositionstart", () => { this.composing = true; });
     box.addEventListener("compositionend", () => { this.composing = false; this.fit(); });
     this.termQueue = [];
+    this.termQueueBytes = 0;
     this.termWriting = false;
     // Only the last terminal asked for takes what came before it.
     if (this.pending) {
-      for (const data of this.pending) this.queueTerm(data);
+      for (const data of this.pending) if (!this.queueTerm(data)) return;
       this.pending = null;
     }
     this.termInput = onUserData(this.term, (data) => {
@@ -716,7 +788,7 @@ export class Detail {
 
   failTerm() {
     this.suspendTerm();
-    this.send({ t: "unterm" });
+    this.send({ t: "unterm", id: this.id, token: this.termToken });
     this.termViewport?.dispose();
     this.termInput?.dispose();
     this.term?.dispose();
@@ -736,23 +808,32 @@ export class Detail {
   // xterm writes asynchronously. Preserve the wire order even when a
   // resize arrives while output at the previous width is still queued.
   queueTerm(event) {
+    const bytes = event.byteLength || 0;
+    if (this.termQueue.length >= 256 || (this.termQueueBytes || 0) + bytes > (4 << 20)) {
+      this.failTerm();
+      return false;
+    }
     this.termQueue.push(event);
+    this.termQueueBytes = (this.termQueueBytes || 0) + bytes;
     this.drainTerm();
+    return true;
   }
 
   drainTerm() {
     if (!this.term || this.termWriting) return;
     while (this.termQueue.length) {
       const event = this.termQueue.shift();
+      this.termQueueBytes = Math.max(0, (this.termQueueBytes || 0) - (event.byteLength || 0));
       if (event.cols) {
         this.term.resize(event.cols, event.rows);
         this.termSize = event;
         this.fit();
       } else {
         const term = this.term;
+        const generation = this.termGen;
         this.termWriting = true;
         term.write(event, () => {
-          if (this.term !== term) return;
+          if (this.term !== term || this.termGen !== generation) return;
           this.termWriting = false;
           this.drainTerm();
         });
@@ -806,7 +887,7 @@ export class Detail {
       this.resizeTimer = setTimeout(() => {
         if (this.closed || this.tab !== "term" || document.hidden || !this.canAnswer || !this.resizable) return;
         if (this.lastSize?.cols === cols && this.lastSize?.rows === rows) return;
-        if (this.send({ t: "resize", id: this.id, cols, rows }) !== false) this.lastSize = { cols, rows };
+        if (this.send({ t: "resize", id: this.id, token: this.termToken, cols, rows }) !== false) this.lastSize = { cols, rows };
       }, 80);
     });
   }
@@ -897,6 +978,9 @@ export class Detail {
   }
 
   scrollDown(always) {
-    if (always) this.chatEl.scrollTop = this.chatEl.scrollHeight;
+    if (Number.isFinite(this.restoreScroll)) {
+      this.chatEl.scrollTop = this.restoreScroll;
+      this.restoreScroll = null;
+    } else if (always) this.chatEl.scrollTop = this.chatEl.scrollHeight;
   }
 }

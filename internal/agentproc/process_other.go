@@ -36,5 +36,6 @@ func Snapshot() ([]Process, error) {
 	}
 	return items, nil
 }
-func CommandLine(int) string  { return "" }
-func StartTime(int) time.Time { return time.Time{} }
+func CommandLine(int) string              { return "" }
+func StartTime(int) time.Time             { return time.Time{} }
+func EnvironmentValue(int, string) string { return "" }

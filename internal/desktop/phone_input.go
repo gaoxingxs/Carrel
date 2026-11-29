@@ -12,6 +12,20 @@ type phoneInput struct {
 	busy  bool
 }
 
+func (h phoneHost) MessageRun(ctx context.Context, id, run, text string, allowed func() bool) error {
+	type target struct {
+		id   string
+		live *liveSession
+	}
+	t, ok := onMain(h.a, func() target { tid, l := h.a.deviceTerminal(id, run); return target{tid, l} })
+	if !ok || t.live == nil {
+		return ended()
+	}
+	// Message checks this callback on the UI thread immediately before each
+	// write; a resumed process cannot inherit a delayed message.
+	return h.Message(ctx, t.id, text, func() bool { _, l := h.a.deviceTerminal(id, run); return allowed() && l == t.live })
+}
+
 // Message owns one paste/Enter transaction independently of the desktop pane.
 // A cancelled paste remains resumable, but never gets pasted twice. All shared
 // terminal identity and input state is inspected on the UI thread.
@@ -32,6 +46,9 @@ func (h phoneHost) Message(ctx context.Context, id, text string, allowed func() 
 		l = a.liveTerminal(id)
 		if l == nil || l.Lost {
 			return ended()
+		}
+		if l.phoneQuestion {
+			return review
 		}
 		if v := a.chats[id]; v != nil {
 			if v.sending {

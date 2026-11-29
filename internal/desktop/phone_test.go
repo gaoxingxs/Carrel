@@ -23,6 +23,15 @@ import (
 )
 
 // testPhone pairs with Carrel as the page does, and reads what it sends.
+func togglePhoneAccess(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	switchEl, ok := tt.AccessByRole(ui.RoleSwitch, T("Allow device access"))
+	if !ok {
+		t.Fatal("device access switch missing")
+	}
+	tt.ClickAt(switchEl.Bounds.X+switchEl.Bounds.W/2, switchEl.Bounds.Y+switchEl.Bounds.H/2)
+}
+
 type testPhone struct {
 	ws      *websocket.Conn
 	send    *noise.CipherState
@@ -103,8 +112,8 @@ func TestPhoneAccess(t *testing.T) {
 	tt := ui.NewTester(a.view, 1300, 1000)
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Advance(time.Second)
-	click(t, tt, "手机")
-	click(t, tt, "在手机上查看你的 Agent")
+	click(t, tt, T("Device access"))
+	togglePhoneAccess(t, tt)
 	if !a.state.Phone.On || !a.phoneRunning() {
 		t.Fatalf("phone access did not start: %q", a.phone.err)
 	}
@@ -167,7 +176,7 @@ func TestPhoneAccess(t *testing.T) {
 		t.Fatal("device kept")
 	}
 
-	click(t, tt, "在手机上查看你的 Agent")
+	togglePhoneAccess(t, tt)
 	if a.state.Phone.On || a.phoneRunning() {
 		t.Fatal("phone access did not stop")
 	}

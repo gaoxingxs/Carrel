@@ -49,28 +49,33 @@ type liveSession struct {
 	History    bool
 	ExitCode   int
 	SessionID  string
+	RunID      string // process instance; reconnecting its view does not replace it
+	operation  bool   // a lifecycle operation currently owns this process
 	Detected   agentproc.Agent
 	DetectedAt time.Time
 	transcript string // verified rollout opened by this process; independent of input identity
 	Created    time.Time
 	// The process the terminal runs: from the core, or found among this
 	// process's children for a local terminal.
-	ShellPID   int
-	ShellCwd   string
-	shellNames []string
+	ShellPID     int
+	localProcess shellProcess // observed PID and creation time of a local PTY
+	ShellCwd     string
+	shellNames   []string
 	// A core terminal: its address, and Lost while the connection is down.
-	Conn          *coreConn
-	Address       string
-	Lost          bool
-	labeled       string
-	labeledParent string
-	Status        agentStatus
-	baseline      baseline
-	gen           int
-	lastInput     time.Time
-	phoneInput    *phoneInput
-	phoneError    chatErrorState
-	StartErr      string // why the program could not start
+	Conn             *coreConn
+	Address          string
+	Lost             bool
+	labeled          string
+	labeledParent    string
+	Status           agentStatus
+	baseline         baseline
+	gen              int
+	lastInput        time.Time
+	phoneInput       *phoneInput
+	phoneQuestion    bool
+	answeredQuestion string
+	phoneError       chatErrorState
+	StartErr         string // why the program could not start
 	// title is what the program titled the terminal; titleBusy that it
 	// turned a spinner before it, as an agent at work does. reported: the
 	// program reports its own states (OSC 7501), which then win.
@@ -143,6 +148,7 @@ type App struct {
 	coreRetiring           map[string]bool
 
 	state           workspace.State
+	lifecycle       map[string]bool // stable records currently starting/resuming
 	store           *workspace.Store
 	win             *mygo.Window
 	theme           *ui.Theme
@@ -305,6 +311,7 @@ type App struct {
 	toast                        bool // message is yet to show
 	settings                     settingsForm
 	phone                        phoneState
+	devices                      deviceState
 	palette                      commandPalette
 	paletteList                  ui.ListState
 	// addMenu is the + button whose menu of terminal and agents is open.
@@ -335,9 +342,11 @@ func newApp(store *workspace.Store, state workspace.State) *App {
 	if a.state.LastAgent == "自定义" {
 		a.state.LastAgent = agentCustom
 	}
-	// Legacy Shell entries were terminal tabs, not agent conversations. Their
-	// files remain on disk; the new list only contains agent conversations.
-	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.Agent == "Shell" && s.Origin != "herdr" })
+	// Keep new terminal records for remote history and restart; legacy tabs
+	// retain their previous migration behavior.
+	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool {
+		return s.Agent == "Shell" && s.Origin != "herdr" && s.Origin != "terminal"
+	})
 	started := time.Now()
 	keep := map[string]bool{}
 	for _, session := range a.state.Sessions {
@@ -350,6 +359,7 @@ func newApp(store *workspace.Store, state workspace.State) *App {
 	}()
 	go a.writer()
 	a.pruneSearchSources()
+	a.loadDevices()
 	return a
 }
 
@@ -666,6 +676,8 @@ func (a *App) shutdown() {
 		return
 	}
 	a.cancel()
+	a.stopDevice()
+	a.devices.workers.Wait()
 	shutdownNotifications()
 	tunnelDone := a.phone.tunnelDone
 	a.stopPhoneTunnel()

@@ -103,6 +103,15 @@ func keyCaps(mods ui.Modifiers, key string) []string {
 }
 
 func (a *App) shortcuts(c *ui.Context) {
+	if a.devices.selected != "" {
+		if c.Shortcut(ui.Cmd, ui.KeyComma) {
+			a.openSettings()
+		}
+		if c.Shortcut(appMod, ui.KeyB) {
+			a.focusMode = !a.focusMode
+		}
+		return
+	}
 	// Ctrl+K is a search entry outside Terminal; terminal programs keep it.
 	if !mac && (a.live[a.state.ActiveSession] == nil || a.chats[a.state.ActiveSession] != nil && !a.chats[a.state.ActiveSession].terminal) && c.Shortcut(ui.Ctrl, ui.KeyK) {
 		a.openPalette()
@@ -206,6 +215,11 @@ func (a *App) tabAt(i int) {
 // closeFrontTerminal closes the terminal in front, asking first when an
 // agent runs in it.
 func (a *App) closeFrontTerminal() {
+	if v := a.deviceView(); v != nil {
+		v.session = ""
+		a.syncDeviceConversation()
+		return
+	}
 	if a.usage.Open {
 		a.hideUsage()
 		return
@@ -225,8 +239,8 @@ func (a *App) closeFrontTerminal() {
 		return
 	}
 	if l.Running && l.Detected.Name != "" {
-		a.ask(Tf("Close the terminal and stop %s?", l.Detected.Name), func() { a.closeTerminal(id) })
+		a.ask(Tf("Close the terminal and stop %s?", l.Detected.Name), func() { a.stopLocalTerminal(id, false) })
 		return
 	}
-	a.closeTerminal(id)
+	a.stopLocalTerminal(id, false)
 }

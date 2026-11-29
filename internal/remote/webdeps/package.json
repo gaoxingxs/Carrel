@@ -1,8 +1,9 @@
 {
   "private": true,
-  "description": "Builds the phone page's third-party files in ../web: crypto.js (the primitives of its Noise handshake) and xterm.js with xterm.css. Run: npm ci && npm run build",
+  "description": "Builds the phone page's third-party files in ../web: crypto.js, xterm.js with xterm.css, and the lazily loaded qr.js decoder. Run: npm ci && npm run build",
   "scripts": {
-    "build": "npm run build:crypto && npm run build:xterm",
+    "build": "npm run build:crypto && npm run build:xterm && npm run build:qr",
+    "build:qr": "esbuild qr-entry.js --bundle --format=esm --minify --legal-comments=inline --banner:js=\"/* Built from internal/remote/webdeps: jsQR 1.4.0, Apache-2.0; see qr.LICENSE.txt. */\" --outfile=../web/qr.js && node -e \"require('fs').copyFileSync('node_modules/jsqr/LICENSE','../web/qr.LICENSE.txt')\"",
     "build:crypto": "esbuild entry.js --bundle --format=esm --minify --legal-comments=inline --banner:js=\"/* Built from internal/remote/webdeps: @noble/curves, @noble/ciphers and @noble/hashes 2.4.0, MIT License, (c) Paul Miller (paulmillr.com). */\" --outfile=../web/crypto.js",
     "build:xterm": "esbuild xterm-entry.js --bundle --format=esm --minify --legal-comments=inline --banner:js=\"/* Built from internal/remote/webdeps: @xterm/xterm 6.0.0, @xterm/addon-fit 0.11.0, MIT License, (c) The xterm.js authors. */\" --outfile=../web/xterm.js && node -e \"require('fs').copyFileSync('node_modules/@xterm/xterm/css/xterm.css','../web/xterm.css')\""
   },
@@ -12,6 +13,7 @@
     "@noble/hashes": "2.4.0",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "jsqr": "1.4.0"
   }
 }

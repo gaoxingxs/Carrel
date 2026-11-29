@@ -2,8 +2,10 @@ package remote
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,20 +36,23 @@ const (
 )
 
 type peer struct {
-	s      *Server
-	device string
-	ws     *websocket.Conn
-	send   *noise.CipherState
-	recv   *noise.CipherState
-	out    chan []byte
-	ctx    context.Context
-	cancel context.CancelFunc
-	once   sync.Once
+	s            *Server
+	device       string
+	ws           *websocket.Conn
+	send         *noise.CipherState
+	recv         *noise.CipherState
+	out          chan []byte
+	ctx          context.Context
+	cancel       context.CancelFunc
+	once         sync.Once
+	epoch        string
+	capabilities []string // immutable after handshake
 	// role is the device's, which Carrel may change while connected:
 	// guarded by the server's mu. visible: the page is in front.
-	role        string
-	visible     atomic.Bool
-	roleChanged chan struct{}
+	role         string
+	visible      atomic.Bool
+	questionBusy atomic.Bool
+	roleChanged  chan struct{}
 	// views are what the phone looks at besides the board; the reader
 	// goroutine alone changes them.
 	views views
@@ -65,20 +70,37 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(inMax)
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &peer{s: s, ws: ws, out: make(chan []byte, queueSize), ctx: ctx, cancel: cancel, roleChanged: make(chan struct{}), views: views{typed: make(chan struct{}, 1)}}
+	s.mu.Lock()
+	p.epoch = s.epoch
+	s.mu.Unlock()
 	if !p.handshake() {
 		cancel()
 		return
 	}
 	s.mu.Lock()
-	if s.srv == nil {
+	if s.srv == nil || s.epoch != p.epoch {
 		s.mu.Unlock()
 		p.close("stopped")
 		return
 	}
+	i := slices.IndexFunc(s.devices, func(d Device) bool { return d.ID == p.device })
+	if i < 0 {
+		s.mu.Unlock()
+		p.close("removed")
+		return
+	}
+	// Permission may have changed while the handshake response was in flight.
+	roleChanged := p.role != s.devices[i].Role
+	p.role = s.devices[i].Role
+	role := p.role
 	s.peers[p] = struct{}{}
 	board := s.board
 	s.mu.Unlock()
 	go s.changed()
+	if roleChanged {
+		data, _ := json.Marshal(map[string]string{"t": "role", "role": role})
+		p.push(data)
+	}
 	if board != nil {
 		p.push(board)
 	}
@@ -113,7 +135,7 @@ func (p *peer) handshake() bool {
 		reply.Error = errBadHello
 	} else {
 		var d Device
-		d, reply.Error = p.s.admit(hs.PeerStatic(), h)
+		d, reply.Error = p.s.admit(hs.PeerStatic(), h, p.epoch)
 		p.device, reply.Device = d.ID, d.ID
 		p.role, reply.Role, reply.Push = d.Role, d.Role, d.Push != nil
 		if reply.Error == "" && h.Code != "" {
@@ -123,6 +145,15 @@ func (p *peer) handshake() bool {
 	p.s.mu.Lock()
 	reply.Info = p.s.info
 	reply.VAPID = p.s.vapidPublic()
+	if reply.Error == "" {
+		p.capabilities = negotiateCapabilities(h.Capabilities, p.s.host)
+		reply.Capabilities = p.capabilities
+		if p.supports(CapabilityIdentity) {
+			reply.HostID = HostIdentity(p.s.key.Public)
+			reply.ServerKey = base64.RawURLEncoding.EncodeToString(p.s.key.Public)
+			reply.ServerEpoch = p.epoch
+		}
+	}
 	p.s.mu.Unlock()
 	data, _ := json.Marshal(reply)
 	msg, toPhone, fromPhone, err := hs.WriteMessage(nil, data)

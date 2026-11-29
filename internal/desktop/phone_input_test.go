@@ -104,11 +104,19 @@ func TestPhoneMessageCancelledPasteCanResume(t *testing.T) {
 func TestPhoneMessageStopsOnTerminalInput(t *testing.T) {
 	a, id, conn, tt, _ := keyboardFixture(t, "Codex", "hello")
 	done := make(chan error, 1)
+	changed := false
 	go func() {
-		done <- (phoneHost{a}).Message(context.Background(), id, "pending", func() bool { return true })
+		done <- (phoneHost{a}).Message(context.Background(), id, "pending", func() bool {
+			// This guard runs on the UI thread. Simulate a terminal keystroke
+			// immediately after paste, before the next Enter check.
+			l := a.live[id]
+			if l.phoneInput != nil && l.phoneInput.paste.marked && !changed {
+				l.lastInput = time.Now()
+				changed = true
+			}
+			return true
+		})
 	}()
-	waitUI(t, tt, func() bool { return a.live[id].phoneInput != nil && a.live[id].phoneInput.paste.marked })
-	a.live[id].lastInput = time.Now()
 	finished := false
 	var err error
 	waitUI(t, tt, func() bool {

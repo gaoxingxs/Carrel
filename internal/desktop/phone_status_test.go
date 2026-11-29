@@ -122,8 +122,15 @@ func TestPhoneAcknowledgesOnlyTheStatusItSaw(t *testing.T) {
 	if a.live[id].Status.Seen {
 		t.Fatal("old acknowledgement dismissed the new turn")
 	}
-	phone.say(t, remoteRequest("seen", id, a.live[id].Status.phoneID()))
-	awaitPhoneWithoutPaint(t, a, msgs, "board")
+	currentID := a.live[id].Status.phoneID()
+	phone.say(t, remoteRequest("seen", id, currentID))
+	for {
+		board := awaitPhoneWithoutPaint(t, a, msgs, "board")
+		agent := board["agents"].([]any)[0].(map[string]any)
+		if agent["statusId"] == currentID && agent["seen"] == true {
+			break
+		}
+	}
 	if !a.live[id].Status.Seen {
 		t.Fatal("current acknowledgement was not applied")
 	}

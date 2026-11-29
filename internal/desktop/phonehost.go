@@ -61,39 +61,43 @@ func (h phoneHost) Transcript(id string) (agent, path string) {
 				return [2]string{s.Agent, s.SourcePath}
 			}
 		}
+		if s := h.a.state.Session(id); s != nil {
+			return [2]string{s.Agent, s.SourcePath}
+		}
 		return [2]string{}
 	})
 	return got[0], got[1]
 }
 
 func (h phoneHost) Type(id string, data []byte) error {
-	sent, _ := onMain(h.a, func() bool {
-		if l := h.a.liveTerminal(id); l != nil {
-			l.Term.Send(data)
-			l.lastInput = time.Now()
-			return true
-		}
-		return false
-	})
-	if !sent {
-		return ended()
-	}
-	return nil
+	return h.Input(id, string(data), false, func() bool { return true })
 }
 
 func (h phoneHost) Paste(id, text string) error {
-	sent, _ := onMain(h.a, func() bool {
-		if l := h.a.liveTerminal(id); l != nil {
-			l.Term.Paste(text)
-			l.lastInput = time.Now()
-			return true
+	return h.Input(id, text, true, func() bool { return true })
+}
+
+func (h phoneHost) Input(id, data string, paste bool, allowed func() bool) error {
+	deadline := time.Now().Add(5 * time.Second)
+	err, ran := onMain(h.a, func() error {
+		if h.a.ctx.Err() != nil || !time.Now().Before(deadline) || !allowed() {
+			return remote.ErrAccessDenied
 		}
-		return false
+		if l := h.a.liveTerminal(id); l != nil {
+			if paste {
+				l.Term.Paste(data)
+			} else {
+				l.Term.Send([]byte(data))
+			}
+			l.lastInput = time.Now()
+			return nil
+		}
+		return ended()
 	})
-	if !sent {
+	if !ran {
 		return ended()
 	}
-	return nil
+	return err
 }
 
 func (h phoneHost) Watch(id string) (remote.Watcher, error) {
@@ -167,12 +171,20 @@ func (w *coreWatcher) Close() error { return w.s.Close() }
 // Launch starts a shell, or an agent, in a new terminal of a project, as
 // the desktop's + does, without changing what the desktop shows.
 func (h phoneHost) Launch(project, agent string) (string, error) {
+	return h.LaunchAllowed(project, agent, func() bool { return true })
+}
+
+func (h phoneHost) LaunchAllowed(project, agent string, allowed func() bool) (string, error) {
 	type started struct {
 		id  string
 		err error
 	}
+	deadline := time.Now().Add(5 * time.Second)
 	got, ok := onMain(h.a, func() started {
 		a := h.a
+		if a.ctx.Err() != nil || !time.Now().Before(deadline) || !allowed() {
+			return started{err: remote.ErrAccessDenied}
+		}
 		p := a.state.Project(project)
 		if p == nil {
 			return started{err: errors.New(T("This project is gone"))}

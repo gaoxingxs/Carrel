@@ -27,6 +27,17 @@ func waitCommitUI(t *testing.T, tt *ui.Tester, done func() bool) {
 	}
 }
 
+func clickCommitGenerate(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	// The repository watcher may still be refreshing after the dialog opens.
+	// A click on the disabled control is ignored; wait for actual UI readiness.
+	waitCommitUI(t, tt, func() bool {
+		button, ok := tt.Access(T("Generate commit message"))
+		return ok && !button.Disabled
+	})
+	click(t, tt, T("Generate commit message"))
+}
+
 func TestCommitGenerationUI(t *testing.T) {
 	a, p, tt := worktreeFixture(t)
 	a.panel = panelChanges
@@ -63,7 +74,7 @@ func TestCommitGenerationUI(t *testing.T) {
 			return "", ctx.Err()
 		}
 	}
-	click(t, tt, T("Generate commit message"))
+	clickCommitGenerate(t, tt)
 	d := a.currentCommitDraft()
 	if !d.Generating {
 		t.Fatalf("Generate did not start: %+v", d)
@@ -122,7 +133,7 @@ func TestCommitGenerationDoesNotOverwriteChanges(t *testing.T) {
 				}
 				return "generated", nil
 			}
-			click(t, tt, T("Generate commit message"))
+			clickCommitGenerate(t, tt)
 			waitCommitUI(t, tt, func() bool { return len(started) > 0 })
 			<-started
 			switch mode {

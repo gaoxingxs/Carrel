@@ -13,8 +13,13 @@ type MessageHost interface {
 	Message(context.Context, string, string, func() bool) error
 }
 
+type RunMessageHost interface {
+	MessageRun(context.Context, string, string, string, func() bool) error
+}
+
 type submission struct {
 	id, state, error string
+	run              string
 	digest           [32]byte
 	at               time.Time
 }
@@ -33,7 +38,7 @@ func (p *peer) submit(host Host, r request) {
 	s.mu.Lock()
 	if old := s.submissions[key]; old != nil {
 		state, msg := old.state, old.error
-		if old.id != r.ID || r.T == "submit" && old.digest != sha256.Sum256([]byte(r.Data)) {
+		if old.id != r.ID || r.T == "submit" && (old.digest != sha256.Sum256([]byte(r.Data)) || old.run != r.RunID) {
 			state, msg = "failed", "Submission identifier does not match the message"
 		}
 		s.mu.Unlock()
@@ -56,6 +61,12 @@ func (p *peer) submit(host Host, r request) {
 	h, ok := host.(MessageHost)
 	if !ok {
 		reply("failed", "Update Carrel to send messages")
+		return
+	}
+	modern := p.supports(CapabilityChatStream)
+	bound, boundOK := host.(RunMessageHost)
+	if modern && (!boundOK || r.RunID == "" || r.Epoch != p.epoch || r.HostID != HostIdentity(s.key.Public)) {
+		reply("failed", "stale_or_unsupported_target")
 		return
 	}
 	s.mu.Lock()
@@ -86,14 +97,20 @@ func (p *peer) submit(host Host, r request) {
 		reply("failed", "Too many pending messages")
 		return
 	}
-	entry := &submission{id: r.ID, state: "sending", digest: sha256.Sum256([]byte(r.Data)), at: time.Now()}
+	entry := &submission{id: r.ID, run: r.RunID, state: "sending", digest: sha256.Sum256([]byte(r.Data)), at: time.Now()}
 	s.submissions[key] = entry
 	s.mu.Unlock()
 	reply("sending", "")
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 4*time.Minute)
 		defer cancel()
-		err := h.Message(ctx, r.ID, r.Data, func() bool { return ctx.Err() == nil && p.visible.Load() && p.answers() })
+		allowed := func() bool { return ctx.Err() == nil && p.visible.Load() && p.answers() }
+		var err error
+		if modern {
+			err = bound.MessageRun(ctx, r.ID, r.RunID, r.Data, allowed)
+		} else {
+			err = h.Message(ctx, r.ID, r.Data, allowed)
+		}
 		state, message := "sent", ""
 		if err != nil {
 			state, message = "failed", err.Error()

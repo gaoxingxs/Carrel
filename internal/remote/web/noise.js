@@ -131,13 +131,21 @@ export class Reader {
   constructor(cipher) {
     this.cipher = cipher;
     this.parts = [];
+    this.bytes = 0;
   }
   add(sealed) {
+    if (sealed.length > 65535) throw new Error("oversized Noise frame");
     const plain = this.cipher.open(new Uint8Array(0), sealed);
+    this.bytes += Math.max(0, plain.length - 1);
+    if (!plain.length || plain[0] > 1 || this.bytes > (8 << 20) || this.parts.length >= 512) {
+      this.parts = []; this.bytes = 0;
+      throw new Error("invalid or oversized Noise message");
+    }
     this.parts.push(plain.subarray(1));
     if (plain[0] === 1) return null;
     const whole = concat(...this.parts);
     this.parts = [];
+    this.bytes = 0;
     return whole;
   }
 }

@@ -16,10 +16,10 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(alert.title || "Carrel", {
       body: alert.body || "",
-      tag: alert.id || "carrel",
+      tag: (alert.hostId || self.location.origin) + ":" + (alert.sessionId || alert.id || "carrel"),
       renotify: true,
       icon: "icon-192.png",
-      data: { id: alert.id, fp: alert.prompt ? alert.prompt.fp : "" },
+      data: { id: alert.sessionId || alert.id, hostId: alert.hostId, epoch: alert.serverEpoch, runId: alert.runId, fp: alert.prompt ? alert.prompt.fp : "" },
       actions: shown.map((o) => ({ action: o.key, title: o.label.length > 24 ? o.label.slice(0, 23) + "…" : o.label })),
     }),
   );
@@ -27,9 +27,12 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const { id, fp } = event.notification.data || {};
+  const { id, fp, hostId, epoch, runId } = event.notification.data || {};
   const params = new URLSearchParams();
   if (id) params.set("a", id);
+  if (hostId) params.set("h", hostId);
+  if (epoch) params.set("epoch", epoch);
+  if (runId) params.set("run", runId);
   if (event.action && fp) {
     params.set("key", event.action);
     params.set("fp", fp);

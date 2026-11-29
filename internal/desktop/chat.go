@@ -204,7 +204,7 @@ func (a *App) syncChatViews() {
 			delete(a.chats, id)
 			continue
 		}
-		shown := !a.usage.Open && !a.tasks.Open && !a.overview && a.preview == nil && (id == a.state.ActiveSession || id == a.splitID)
+		shown := a.devices.selected == "" && !a.usage.Open && !a.tasks.Open && !a.overview && a.preview == nil && (id == a.state.ActiveSession || id == a.splitID)
 		active := shown && !v.terminal
 		if active != v.active {
 			v.active = active
@@ -617,6 +617,9 @@ func (a *App) canChatSend(id string, v *chatView) bool {
 
 // canChatDeliver: a waiting message can go to the CLI now.
 func (a *App) canChatDeliver(id string, v *chatView) bool {
+	if l := a.live[id]; l != nil && l.phoneQuestion {
+		return false
+	}
 	if l := a.live[id]; l != nil && l.phoneInput != nil {
 		p := l.phoneInput
 		if p.busy || p.paste.input == l.lastInput && p.paste.gen == l.gen && p.paste.detected == l.Detected {

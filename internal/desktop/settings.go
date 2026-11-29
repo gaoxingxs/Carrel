@@ -247,7 +247,7 @@ var settingsSections = [...]struct{ name, icon string }{
 	settingsEditor:     {"Editor", "edit"},
 	settingsTerminal:   {"Terminal", "terminal"},
 	settingsAgents:     {"Agents", "spark"},
-	settingsPhone:      {"Phone", "phone"},
+	settingsPhone:      {"Device access", "phone"},
 }
 
 // openSettingsAt opens Settings on a section.

@@ -142,9 +142,12 @@ func (a *App) dialogs(c *ui.Context) {
 			})
 		})
 	})
-	a.popupView(c)
+	if a.devices.selected == "" {
+		a.popupView(c)
+	}
 	a.fileDialog(c)
 	a.settingsDialog(c)
+	a.deviceDialog(c)
 	a.keysDialog(c)
 	a.dataDirectoryDialog(c)
 	a.worktreeDialog(c)

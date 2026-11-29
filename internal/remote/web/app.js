@@ -6,6 +6,11 @@ import { newKey, publicKey, b64url, unb64url } from "./noise.js";
 import { WORDS } from "./words.js";
 import { Detail } from "./detail.js";
 import { agentState } from "./status.js";
+import { DeviceDirectory, pairingLink } from "./devices.js";
+import { DeviceScanner } from "./device-scan.js";
+import { ViewState } from "./view-state.js";
+import { SessionClient, sessionTree } from "./session-client.js";
+import { notificationTarget } from "./notification.js";
 
 const store = {
   get(k) {
@@ -35,26 +40,167 @@ const tabbarEl = document.getElementById("tabbar");
 // answer to give. Either leaves the address bar before anything else.
 let code = null;
 let pending = null; // { id, key, fp }: open this agent, and answer, once shown
+let devices = null;
+let serverKey = null;
+let deviceError = null;
+let currentHostName = "Carrel";
+try { devices = new DeviceDirectory(localStorage, location.origin); }
+catch (error) { deviceError = error; }
 function readFragment() {
-  const frag = new URLSearchParams(location.hash.slice(1));
-  if (frag.get("k")) {
-    store.set("carrel.server", frag.get("k"));
-    code = frag.get("c");
+  const hash = location.hash;
+  // Clear before parsing or connecting, including malformed fragments.
+  if (hash) history.replaceState(history.state, "", location.pathname + location.search);
+  const frag = new URLSearchParams(hash.slice(1));
+  try {
+    if (!devices) return;
+    const received = devices.receive(hash);
+    serverKey = received.key;
+    code = received.code;
+  } catch (error) {
+    deviceError = error;
+    return;
   }
-  if (frag.get("a")) pending = { id: frag.get("a"), key: frag.get("key"), fp: frag.get("fp") };
-  if (location.hash) history.replaceState(history.state, "", location.pathname + location.search);
+  if (frag.get("a")) pending = { id: frag.get("a"), key: frag.get("key"), fp: frag.get("fp"), hostId: frag.get("h"), epoch: frag.get("epoch"), runId: frag.get("run") };
 }
 readFragment();
+let viewState = null;
+let savedView = null;
+try {
+  if (serverKey) {
+    viewState = new ViewState(localStorage, serverKey);
+    savedView = viewState.view();
+  }
+} catch (error) { deviceError = error; }
+let restoreView = true;
 addEventListener("hashchange", () => {
   const frag = new URLSearchParams(location.hash.slice(1));
   // A pairing link opened where the page is open already only changes the
   // fragment: start over with it, as a new page would.
-  if (frag.get("k")) {
+  if (frag.has("k") || frag.has("d")) {
     location.reload();
     return;
   }
   readFragment();
   openPending();
+});
+
+function renderDevices() {
+  hostEl.setAttribute("aria-label", words.device);
+  document.getElementById("add-device").setAttribute("aria-label", words.addDevice);
+  document.getElementById("save-device").setAttribute("aria-label", words.saveDevice);
+  const entries = devices?.entries || [];
+  const current = entries.find(e => e.endpoint === location.origin && e.key === serverKey);
+  document.getElementById("save-device").hidden = !current;
+  hostEl.replaceChildren();
+  if (!current) hostEl.append(new Option(currentHostName, ""));
+  for (const entry of entries) {
+    const option = new Option(entry.name || new URL(entry.endpoint).host, entry.id);
+    option.selected = entry === current;
+    hostEl.append(option);
+  }
+}
+
+function leaveDevice() {
+  saveView();
+  scanner.stop();
+  leaving = true;
+  connectionGeneration++;
+  opening = false;
+  clearTimeout(timer);
+  clearInterval(pinger);
+  if (detail) detail.suspend();
+  sessions?.disconnect();
+  if (link) {
+    link.send({ t: "close" });
+    link.send({ t: "visible", on: false });
+    link.close();
+    link = null;
+  }
+  setLink("off");
+}
+
+function navigateDevice(target, pairingCode = null) {
+  const url = devices.navigation(target, pairingCode);
+  // Keep this page and its draft if storage is full or unavailable.
+  if (!saveView()) throw new Error("deviceStateFailed");
+  leaveDevice();
+  location.assign(url);
+}
+
+hostEl.addEventListener("change", () => {
+  const target = devices?.entries.find(e => e.id === hostEl.value);
+  if (!target || target.endpoint === location.origin && target.key === serverKey) return;
+  try { navigateDevice(target); }
+  catch (error) { toast(words[error.code || error.message] || words.deviceDirectoryInvalid); renderDevices(); }
+});
+
+const entryDialog = document.getElementById("entry-dialog");
+const entryURL = document.getElementById("entry-url");
+document.getElementById("save-device").addEventListener("click", () => {
+  document.getElementById("entry-title").textContent = words.saveDevice;
+  document.getElementById("entry-hint").textContent = words.saveDeviceHint;
+  document.getElementById("entry-copy").textContent = words.copyDevice;
+  document.getElementById("entry-share").textContent = words.shareDevice;
+  document.getElementById("entry-share").hidden = !navigator.share;
+  document.getElementById("entry-close").textContent = words.closeDevice;
+  entryURL.value = location.origin + "/#k=" + serverKey;
+  entryURL.setAttribute("aria-label", words.device);
+  entryDialog.showModal();
+  entryURL.select();
+});
+document.getElementById("entry-close").addEventListener("click", () => entryDialog.close());
+document.getElementById("entry-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(entryURL.value); toast(words.deviceCopied); }
+  catch { entryURL.focus(); entryURL.select(); toast(words.deviceCopyManually); }
+});
+document.getElementById("entry-share").addEventListener("click", async () => {
+  try { await navigator.share({ title: currentHostName + " · Carrel", url: entryURL.value }); }
+  catch (error) { if (error.name !== "AbortError") toast(words.deviceCopyManually); }
+});
+
+const deviceDialog = document.getElementById("device-dialog");
+function showDeviceError(error) {
+  const message = document.getElementById("device-error");
+  const key = error?.code || error?.message;
+  message.textContent = words[key] || words.deviceCameraUnavailable;
+  message.hidden = false;
+}
+const scanner = new DeviceScanner(document.getElementById("device-camera"), link => {
+  document.getElementById("device-link").value = link;
+  document.getElementById("device-error").hidden = true;
+}, showDeviceError);
+document.getElementById("device-scan").addEventListener("click", () => scanner.camera());
+document.getElementById("device-image").addEventListener("click", () => document.getElementById("device-image-file").click());
+document.getElementById("device-image-file").addEventListener("change", event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (file) scanner.image(file);
+});
+deviceDialog.addEventListener("close", () => scanner.stop());
+document.getElementById("add-device").addEventListener("click", () => {
+  document.getElementById("device-title").textContent = words.addDevice;
+  document.getElementById("device-link-label").textContent = words.pairingLink;
+  document.getElementById("device-cancel").textContent = words.cancelDevice;
+  document.getElementById("device-connect").textContent = words.connectDevice;
+  document.getElementById("device-scan").textContent = words.scanDevice;
+  document.getElementById("device-image").textContent = words.imageDevice;
+  document.getElementById("device-link").value = "";
+  document.getElementById("device-error").hidden = true;
+  deviceDialog.showModal();
+  document.getElementById("device-link").focus();
+});
+document.getElementById("device-cancel").addEventListener("click", () => deviceDialog.close());
+document.getElementById("device-connect").addEventListener("click", () => {
+  try {
+    if (!devices) throw deviceError;
+    const { target, code } = pairingLink(document.getElementById("device-link").value);
+    navigateDevice(target, code);
+    deviceDialog.close();
+  } catch (error) {
+    const message = document.getElementById("device-error");
+    message.textContent = words[error?.code || error?.message] || words.deviceDirectoryInvalid;
+    message.hidden = false;
+  }
 });
 
 // The device's own key, made once and kept on this device.
@@ -93,19 +239,105 @@ function toast(text) {
 }
 
 let board = null;
+let legacyBoard = null;
+let sessions = null;
+try { sessions = new SessionClient({ state: viewState, send, changed: sessionsChanged, error: key => toast(words[key] || key), preview: showStopPreview }); }
+catch (error) { deviceError = error; }
 let notice = null;
 // view is the board's list in front: "agents", or "projects"; project the
 // project opened from it, null for the list.
-let view = store.get("carrel.view") === "projects" ? "projects" : "agents";
-let project = null;
+let view = savedView?.view || (store.get("carrel.view") === "projects" ? "projects" : "agents");
+let project = savedView?.project || null;
 // launching is what the phone asked to start, { project, agent }, until
 // Carrel says it started or why not.
 let launching = null;
+const createAgents = new Map();
 // detail is the agent shown, null for the board.
 let detail = null;
 // role is this device's: "" answers agents, "watch" only watches them.
 let role = "";
-const canAnswer = () => role !== "watch";
+const canAnswer = () => role === "";
+
+function sessionEntry(id) { return sessions?.entries.find(e => e.kind === "session" && e.id === id); }
+function sessionsChanged() {
+  if (sessions?.ready && legacyBoard) {
+    const projects = sessions.entries.filter(e => e.kind === "project");
+    const agents = sessions.entries.filter(e => e.kind === "session").map(e => {
+      const old = legacyBoard.agents.find(a => a.id === e.terminalId || a.id === e.id) || {};
+      return { ...old, id: e.id, name: e.name, agent: e.agent, shell: e.agent === "Shell", projectId: e.project,
+        project: projects.find(p => p.id === e.project)?.name || "", runId: e.runId, terminalId: e.terminalId,
+        lifecycle: e.state, terminal: e.terminal, resume: e.resume, parent: e.parent, checkout: e.checkout,
+        capabilities: { ...old.capabilities, conversation: e.chat }, group: old.group ?? 2,
+        state: old.state || "idle", since: old.since || e.updated || Date.now(),
+        title: e.state === "stopped" ? words.sessionStopped : old.title };
+    });
+    board = { ...legacyBoard, projects, agents };
+  }
+  renderOperation();
+  render();
+  openPending();
+  restoreSavedView();
+}
+
+function renderOperation() {
+  const box = document.getElementById("operation-status");
+  if (!box) return;
+  box.replaceChildren();
+  const p = sessions?.pending;
+  box.hidden = !p;
+  if (!p) return;
+  box.append(el("span", "", (words.operationStates[p.state] || p.state) + (p.error ? " · " + (words[p.error] || p.error) : "")));
+  if (p.state === "succeeded" && sessionEntry(p.sessionId)) {
+    const open = el("button", "", words.openSession); open.onclick = () => openAgent(p.sessionId); box.append(open);
+  }
+  if (["succeeded", "failed", "unknown"].includes(p.state)) {
+    const reviewed = el("button", "", words.sendReviewed); reviewed.onclick = () => sessions.review(); box.append(reviewed);
+  }
+}
+
+function showStopPreview(p, scope) {
+  const dialog = document.getElementById("stop-dialog");
+  document.getElementById("stop-title").textContent = currentHostName + " · " + p.name;
+  document.getElementById("stop-description").textContent = words.stopScope;
+  const list = document.getElementById("stop-scope"); list.replaceChildren();
+  for (const child of scope) if (child.sessionId !== p.id) list.append(el("li", "", child.name + (child.outliveParent ? " · " + words.keepsRunning : "")));
+  const cancel = document.getElementById("stop-cancel"), confirm = document.getElementById("stop-confirm");
+  cancel.textContent = words.cancelDevice; cancel.onclick = () => dialog.close();
+  confirm.textContent = words.stopSession;
+  confirm.onclick = () => {
+    dialog.close();
+    const e = sessionEntry(p.id);
+    if (sessions.epoch === p.epoch && e?.runId === p.runId) sessions.submit({ action: "stop", sessionId: p.id, runId: p.runId });
+  };
+  dialog.showModal();
+}
+
+const legacyStreams = new Set();
+function sendDetail(msg) {
+  if (!link || leaving) return false;
+  const capability = msg.t === "open" ? "chat-stream/1" : msg.t === "term" ? "terminal-stream/1" : null;
+  if (capability && !sessions?.supports(capability)) {
+    if (legacyStreams.has(capability)) {
+      // Unlabelled legacy output cannot be assigned to a reopened view. End
+      // this connection before opening another stream, even for the same ID.
+      const previous = link;
+      link = null; connectionGeneration++; clearInterval(pinger);
+      sessions?.disconnect(); detail?.suspendTerm(); setLink("off");
+      previous.close(); queueMicrotask(open);
+      return false;
+    }
+    legacyStreams.add(capability);
+  }
+  const e = sessionEntry(msg.id);
+  if (e) {
+    if (["input", "paste", "term", "resize", "unterm", "answer", "prompt"].includes(msg.t)) {
+      if (sessions.supports("terminal-stream/1")) Object.assign(msg, { hostId: sessions.hostId, serverEpoch: sessions.epoch, runId: msg.runId ?? e.runId });
+      else if (e.terminalId) msg.id = e.terminalId;
+    }
+    if (msg.t === "submit" && sessions.supports("chat-stream/1")) msg.runId ??= e.runId;
+  }
+  return send(msg);
+}
 // prompts are the menus the agents that need the person show, by agent;
 // asked, the state each was asked for in, so a menu is asked for once.
 const prompts = new Map();
@@ -120,31 +352,55 @@ function ago(ms) {
 }
 
 function send(msg) {
-  return link ? link.send(msg) : false;
+  return link && !leaving ? link.send(msg) : false;
+}
+
+function saveView() {
+  try {
+    if (detail) {
+      if (!detail.saveDraft()) return false;
+      viewState?.saveSession(detail.id, { tab: detail.tab, scroll: detail.restoreScroll ?? detail.chatEl.scrollTop });
+    }
+    viewState?.saveView({ view, project, agent: detail?.id, tab: detail?.tab, scroll: detail?.restoreScroll ?? detail?.chatEl.scrollTop });
+    return true;
+  } catch (error) { toast(words[error.message] || words.deviceStateFailed); return false; }
 }
 
 function answer(id, key, fp) {
-  send({ t: "answer", id, key, fp });
+  sendDetail({ t: "answer", id, key, fp });
 }
 
-function openAgent(id, { tab, fresh } = {}) {
+function openAgent(id, { tab, fresh, replace = false } = {}) {
+  let kept;
+  try { kept = viewState?.session(id); }
+  catch (error) { toast(words.deviceStateFailed); return; }
   closeAgent();
   const a = board && board.agents.find((x) => x.id === id);
   if (a && a.shell) tab = "term";
-  detail = new Detail({ id, words, send, answer, tab, fresh, onBack: () => history.back() });
+  try {
+    detail = new Detail({ id, words, send: sendDetail, answer, tab: tab || kept?.tab, fresh,
+      state: viewState, scroll: kept?.scroll, onStateError: () => toast(words.deviceStateFailed),
+      onBack: () => history.back() });
+  } catch (error) { toast(words.deviceStateFailed); render(); return; }
   detail.setTerminalTheme(board?.terminalTheme);
+  detail.protocol = sessions?.capabilities || [];
+  detail.onLifecycle = () => { const e = sessionEntry(id); if (!e) return; if (e.state === "running") sessions.previewStop(e); else if (e.state === "stopped") sessions.submit({ action: e.resume, sessionId: e.id }); };
   detail.setRole(canAnswer());
   detail.setPrompt(prompts.get(id) || null);
   document.body.classList.add("in-detail");
   tabbarEl.hidden = true;
   main.replaceChildren(detail.element);
-  if (link) detail.reopen();
   detail.update(a, linkEl.dataset.state);
-  history.pushState({ agent: id }, "");
+  if (link) detail.reopen();
+  const state = { agent: id, project };
+  if (replace) history.replaceState(state, "");
+  else history.pushState(state, "");
+  saveView();
 }
 
 function closeAgent() {
   if (!detail) return;
+  saveView();
   detail.close();
   detail = null;
   document.body.classList.remove("in-detail");
@@ -154,26 +410,30 @@ addEventListener("popstate", (ev) => {
   const st = ev.state || {};
   if (detail && !st.agent) closeAgent();
   project = st.project || null;
+  if (st.agent && (!detail || detail.id !== st.agent)) {
+    if (board && link) openAgent(st.agent, { replace: true });
+    else { savedView = { ...st, view }; restoreView = true; }
+  }
   render();
+  saveView();
 });
 
 // openPending opens the agent an alert named, once the board shows it, and
 // gives the answer its button chose.
 function openPending() {
   if (!pending || !board || !link) return;
-  const { id, key, fp } = pending;
+  if (sessions?.supports("directory/1") && !sessions.ready) return;
+  const target = notificationTarget(pending, sessions, board.agents, canAnswer());
   pending = null;
-  if (!board.agents.some((a) => a.id === id)) return;
-  if (!detail || detail.id !== id) openAgent(id);
-  if (key && fp) {
-    if (canAnswer()) answer(id, key, fp);
-    else toast(words.watchOnly);
-  }
+  if (target.id && (!detail || detail.id !== target.id)) openAgent(target.id);
+  if (target.error) toast(words[target.error]);
+  if (target.answer) sendDetail({ t: "answer", ...target.answer });
 }
 
 function render() {
   if (detail) {
     detail.setTerminalTheme(board?.terminalTheme);
+    detail.operationEnabled = !!sessions?.canOperate() && !sessions.stop;
     detail.update(board && board.agents.find((a) => a.id === detail.id), linkEl.dataset.state);
     return;
   }
@@ -193,7 +453,7 @@ function askPrompts() {
     const key = a.state + "|" + a.kind + "|" + a.since;
     if (asked.get(a.id) !== key) {
       asked.set(a.id, key);
-      send({ t: "prompt", id: a.id });
+      sendDetail({ t: "prompt", id: a.id });
     }
   }
   for (const id of [...prompts.keys()]) if (!need.has(id)) prompts.delete(id);
@@ -266,10 +526,13 @@ function renderBoard() {
     return;
   }
   for (let g = 0; g < 3; g++) {
-    const list = agents.filter((a) => a.group === g);
+    const list = agents.filter((a) => a.group === g && a.lifecycle !== "stopped");
     if (list.length) main.append(section(words.groups[g], list, g));
   }
-  if (shells.length) main.append(section(words.terminals, shells));
+  const activeShells = shells.filter(a => a.lifecycle !== "stopped");
+  if (activeShells.length) main.append(section(words.terminals, activeShells));
+  const stopped = board.agents.filter(a => a.lifecycle === "stopped");
+  if (stopped.length) main.append(section(words.sessionHistory, stopped));
 }
 
 // renderProjects lists the projects: each with what runs in it.
@@ -332,6 +595,29 @@ function renderProject() {
   title.append(el("div", "name", p.name), el("div", "where", [p.branch, p.path].filter(Boolean).join(" · ")));
   head.append(back, title);
   main.append(head);
+  if (sessions?.ready) {
+    for (const checkout of sessions.entries.filter(e => e.kind === "checkout" && e.project === p.id)) {
+      const sectionEl = el("section", "group");
+      sectionEl.append(el("h2", "", checkout.name));
+      const create = el("div", "device-actions");
+      const agent = el("select"); agent.setAttribute("aria-label", words.chooseAgent);
+      for (const name of checkout.launch || []) agent.append(new Option(name === "Shell" ? words.shell : name, name));
+      if ((checkout.launch || []).includes(createAgents.get(checkout.id))) agent.value = createAgents.get(checkout.id);
+      agent.onchange = () => createAgents.set(checkout.id, agent.value);
+      const start = el("button", "", words.newSession);
+      start.disabled = !sessions.canOperate() || checkout.missing || !agent.options.length;
+      start.onclick = () => sessions.submit({ action: "create", project: checkout.project, checkout: checkout.id, agent: agent.value });
+      create.append(agent, start); sectionEl.append(create);
+      const list = board.agents.filter(a => a.checkout === checkout.id);
+      for (const { entry, depth } of sessionTree(list)) {
+        const card = agentCard(entry);
+        card.style.marginInlineStart = Math.min(depth, 5) * 12 + "px";
+        sectionEl.append(card);
+      }
+      main.append(sectionEl);
+    }
+    return;
+  }
   if (canAnswer()) {
     const start = el("section", "group");
     start.append(el("h2", "", words.start));
@@ -423,14 +709,24 @@ let attempt = 0;
 let timer = 0;
 let pinger = 0;
 let opening = false;
+let connectionGeneration = 0;
+let leaving = false;
 
 function onMessage(m) {
+  if (sessions?.receive(m)) return;
+  if (sessions?.ready && !sessions.supports("terminal-stream/1") && m.id) {
+    const e = sessions.entries.find(e => e.kind === "session" && e.terminalId === m.id);
+    if (e) m = { ...m, id: e.id };
+  }
   switch (m.t) {
     case "board":
+      legacyBoard = m;
       board = m;
+      sessionsChanged();
       askPrompts();
       render();
       openPending();
+      restoreSavedView();
       return;
     case "prompt":
       if (m.prompt) prompts.set(m.id, m.prompt);
@@ -453,6 +749,7 @@ function onMessage(m) {
       return;
     case "role":
       role = m.role || "";
+      if (sessions) { sessions.role = role; sessionsChanged(); }
       if (detail) detail.setRole(canAnswer());
       render();
       return;
@@ -466,11 +763,12 @@ function onMessage(m) {
       else if (m.error) toast(m.error);
       return;
   }
-  if (detail && m.id === detail.id) detail.onMessage(m);
+  if (detail && (m.id === detail.id || !sessions?.supports("terminal-stream/1") && m.id === sessionEntry(detail.id)?.terminalId)) detail.onMessage(m);
 }
 
 function onClose(closeCode) {
   link = null;
+  sessions?.disconnect();
   if (detail) detail.suspendTerm();
   clearInterval(pinger);
   setLink("off");
@@ -493,8 +791,13 @@ function retry() {
 
 async function open() {
   clearTimeout(timer);
-  if (opening || link) return;
-  const server = store.get("carrel.server");
+  if (opening || link || leaving) return;
+  if (deviceError) {
+    setLink("off");
+    screen(words[deviceError.code || deviceError.message] || words.deviceDirectoryInvalid);
+    return;
+  }
+  const server = serverKey;
   if (!server) {
     setLink("off");
     screen(words.scan);
@@ -504,11 +807,18 @@ async function open() {
   setLink("connecting");
   if (!board) screen(code ? words.pairing : words.connecting, { spinner: true });
   const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
-  const hello = { v: 1, label: label() };
+  const hello = { v: 1, label: label(), capabilities: ["identity/1", "directory/1", "history/1", "operations/1", "chat-stream/1", "messages/1", "terminal-stream/1", "terminal-size/1"] };
   if (code) hello.code = code;
+  const generation = ++connectionGeneration;
   try {
-    link = await connect({ url, server: unb64url(server), device, hello, onMessage, onClose });
+    const connected = await connect({ url, server: unb64url(server), device, hello,
+      onMessage: (m) => { if (generation === connectionGeneration && !leaving) onMessage(m); },
+      onClose: (closeCode) => { if (generation === connectionGeneration && !leaving) onClose(closeCode); },
+    });
+    if (generation !== connectionGeneration || leaving) { connected.close(); return; }
+    link = connected;
   } catch (err) {
+    if (generation !== connectionGeneration || leaving) return;
     opening = false;
     if (err.code) {
       // Carrel answered and said no: trying again changes nothing.
@@ -533,9 +843,19 @@ async function open() {
   words = WORDS[w.lang] || WORDS.en;
   store.set("carrel.lang", w.lang || "en");
   document.documentElement.lang = w.lang === "zh" ? "zh-CN" : "en";
-  hostEl.textContent = w.name || "Carrel";
+  currentHostName = w.name || "Carrel";
+  try { devices.confirm(server, currentHostName); }
+  catch (error) {
+    deviceError = error;
+    leaveDevice();
+    screen(words[error.code] || words.deviceDirectoryInvalid);
+    return;
+  }
+  renderDevices();
   document.title = w.name ? w.name + " · Carrel" : "Carrel";
   role = w.role || "";
+  legacyStreams.clear();
+  sessions?.connect(w);
   vapid = w.vapid || "";
   setBell(!!w.push);
   setLink("on");
@@ -543,10 +863,12 @@ async function open() {
   // Menus are asked for again on this connection.
   asked.clear();
   if (detail) {
+    detail.protocol = sessions?.capabilities || [];
     detail.setRole(canAnswer());
     detail.reopen();
   }
   render();
+  restoreSavedView();
   clearInterval(pinger);
   pinger = setInterval(() => link && link.send({ t: "ping" }), 20000);
 }
@@ -593,7 +915,7 @@ bellEl.addEventListener("click", async () => {
     send({
       t: "push",
       sub: { endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth, subject: location.origin },
-      hello: { title: hostEl.textContent, body: words.alertsOn },
+      hello: { title: currentHostName, body: words.alertsOn },
     });
     setBell(true);
   } catch (err) {
@@ -603,12 +925,12 @@ bellEl.addEventListener("click", async () => {
 
 // Coming back to the page reconnects at once; the phone may have slept.
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { scanner.stop(); saveView(); }
   if (link) link.send({ t: "visible", on: !document.hidden });
   if (detail) {
-    if (document.hidden) detail.suspendTerm();
+    if (document.hidden) detail.suspend();
     else if (link) {
-      detail.resumeTerm();
-      detail.acknowledge();
+      detail.reopen();
     }
   }
   if (!document.hidden && !link) {
@@ -624,19 +946,28 @@ addEventListener("online", () => {
 });
 addEventListener("resize", () => detail && detail.fit());
 addEventListener("pagehide", () => {
-  if (detail) detail.suspendTerm();
-  if (link) link.send({ t: "visible", on: false });
+  leaveDevice();
 });
 addEventListener("pageshow", (ev) => {
-  if (ev.persisted && link && !document.hidden) {
-    link.send({ t: "visible", on: true });
-    if (detail) {
-      detail.resumeTerm();
-      detail.acknowledge();
-    }
+  if (ev.persisted) {
+    leaving = false;
+    attempt = 0;
+    open();
   }
 });
 setInterval(() => !detail && board && render(), 30000);
+setInterval(() => { if (!document.hidden && !leaving) sessions?.tick(); }, 500);
 
 if (pushable) navigator.serviceWorker.register("sw.js").catch(() => {});
+renderDevices();
 open();
+
+function restoreSavedView() {
+  if (!restoreView || !board || !link) return;
+  if (sessions?.supports("directory/1") && !sessions.ready) return;
+  restoreView = false;
+  if (pending) { openPending(); return; }
+  if (detail) return;
+  const id = history.state?.agent || savedView?.agent;
+  if (id && board.agents.some(a => a.id === id)) openAgent(id, { replace: !!history.state?.agent });
+}

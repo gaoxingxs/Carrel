@@ -278,7 +278,7 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 		}
 		m.Separator()
 		if m.Item(T("Stop process")).Icon(menuIcon("stop")).Chosen() {
-			a.ask(T("Close the terminal and stop the agent in it?"), func() { a.closeTerminal(card.ID) })
+			a.ask(T("Close the terminal and stop the agent in it?"), func() { a.stopLocalTerminal(card.ID, true) })
 		}
 	})
 }

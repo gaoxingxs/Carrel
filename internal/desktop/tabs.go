@@ -51,7 +51,7 @@ func (a *App) tabs(c *ui.Context) {
 					a.restartSession(s.ID)
 				}
 				if m.Item(T("Stop process")).Icon(menuIcon("stop")).Disabled(l == nil || !l.Running).Chosen() {
-					a.ask(T("Stop this terminal's process?"), func() { a.closeTerminal(t.ID) })
+					a.ask(T("Stop this terminal's process?"), func() { a.stopLocalTerminal(t.ID, true) })
 				}
 			})
 			e.Transition(fade).Children(func() {
@@ -67,9 +67,9 @@ func (a *App) tabs(c *ui.Context) {
 				if front || tab.Hovered() || l == nil {
 					iconButton(c, "close", "close", Tf("Close terminal %s", name)).Size(20, 20).OnClick(func() {
 						if l != nil && l.Running && l.Detected.Name != "" {
-							a.ask(T("Close the terminal and stop the agent in it?"), func() { a.closeTerminal(t.ID) })
+							a.ask(T("Close the terminal and stop the agent in it?"), func() { a.stopLocalTerminal(t.ID, false) })
 						} else {
-							a.closeTerminal(t.ID)
+							a.stopLocalTerminal(t.ID, false)
 						}
 					})
 				} else {

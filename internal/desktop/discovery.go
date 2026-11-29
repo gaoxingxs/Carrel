@@ -3,6 +3,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -365,11 +366,31 @@ func (a *App) monitorProcesses() {
 						for _, s := range shells {
 							claimed[s.PID] = true
 						}
-						shell.PID, shell.Started = matchShell(self, processes, target.Names, claimed, target.Created, agentproc.StartTime)
+						if runtime.GOOS == "windows" {
+							// Native PTYs start asynchronously, so creation order can
+							// differ from tab order. Match the explicit per-launch tag.
+							for _, p := range processes {
+								if p.Parent == self && !claimed[p.PID] && agentproc.EnvironmentValue(p.PID, "CARREL_TERMINAL_ID") == target.ID {
+									shell.PID, shell.Started = p.PID, agentproc.StartTime(p.PID)
+									break
+								}
+							}
+						} else {
+							shell.PID, shell.Started = matchShell(self, processes, target.Names, claimed, target.Created, agentproc.StartTime)
+						}
 						if shell.PID == 0 {
 							continue
 						}
 						shells[target.ID] = shell
+						command := agentproc.SplitArgs(agentproc.CommandLine(shell.PID))
+						a.post(func() {
+							if l := a.live[target.ID]; l != nil && l.Term == target.Term && l.gen == target.Gen && l.Running {
+								l.localProcess = shell
+								if record := a.terminalInfo(target.ID); record != nil && record.Agent == "Shell" && len(record.Command) == 0 && len(command) > 0 {
+									record.Command = slices.Clone(command)
+								}
+							}
+						})
 					}
 					// A reused PID is another program.
 					if !shell.Started.IsZero() && !agentproc.StartTime(shell.PID).Equal(shell.Started) {
@@ -581,6 +602,10 @@ func (a *App) sessionSelected(id string) bool {
 	return false
 }
 func (a *App) snapshotTerminal(id string, l *liveSession) {
+	if l == nil || l.Term == nil {
+		return
+	}
+	a.rememberTerminal(id, l)
 	sid := l.SessionID
 	if sid == "" {
 		sid = id

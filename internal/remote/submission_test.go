@@ -2,9 +2,61 @@ package remote
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 )
+
+type runMessageHost struct{ *messageHost }
+
+func (h *runMessageHost) MessageRun(ctx context.Context, id, run, text string, allowed func() bool) error {
+	if run != "current-run" {
+		return fmt.Errorf("stale run")
+	}
+	return h.Message(ctx, id, text, allowed)
+}
+
+func TestModernMessageRequiresCurrentTargetAndRun(t *testing.T) {
+	s, _ := start(t)
+	h := &runMessageHost{&messageHost{fakeHost: &fakeHost{}, gate: make(chan struct{}), started: make(chan struct{}, 1)}}
+	close(h.gate)
+	s.SetHost(h)
+	code, _ := s.Code()
+	p, err := dial(t, s, s.PublicKey(), newDeviceKey(t), hello{V: 1, Code: code, Capabilities: []string{CapabilityIdentity, CapabilityChatStream, CapabilityMessages}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.ws.CloseNow()
+	p.say(t, request{T: "visible", On: true})
+	for _, variant := range []string{"missing-run", "old-run", "old-epoch", "other-host", "valid"} {
+		r := request{T: "submit", ID: "session", RunID: "current-run", Epoch: p.welcome.ServerEpoch, HostID: p.welcome.HostID, Token: variant, Data: "hello"}
+		switch variant {
+		case "missing-run":
+			r.RunID = ""
+		case "old-run":
+			r.RunID = "previous-run"
+		case "old-epoch":
+			r.Epoch = "previous-epoch"
+		case "other-host":
+			r.HostID = "another-host"
+		}
+		p.say(t, r)
+		m := until(t, p, "submission")
+		if m["state"] == "sending" {
+			m = until(t, p, "submission")
+		}
+		want := "failed"
+		if variant == "valid" {
+			want = "sent"
+		}
+		if m["state"] != want {
+			t.Fatalf("%s: %v", variant, m)
+		}
+	}
+	if h.calls.Load() != 1 {
+		t.Fatalf("invalid input reached a process: %d calls", h.calls.Load())
+	}
+}
 
 type messageHost struct {
 	*fakeHost

@@ -38,7 +38,7 @@ func shellDir(t *testing.T) string {
 
 func TestMatchShellClaimsInOrder(t *testing.T) {
 	now := time.Now()
-	starts := map[int]time.Time{10: now.Add(-time.Minute), 11: now.Add(time.Second), 12: now.Add(2 * time.Second), 13: now.Add(time.Second)}
+	starts := map[int]time.Time{10: now.Add(-500 * time.Millisecond), 11: now.Add(time.Second), 12: now.Add(2 * time.Second), 13: now.Add(time.Second)}
 	procs := []agentproc.Process{
 		{PID: 10, Parent: 1, Name: "pwsh.exe"},    // started before the terminal
 		{PID: 11, Parent: 1, Name: "pwsh.exe"},    // the first terminal's

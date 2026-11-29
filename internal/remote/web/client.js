@@ -50,7 +50,12 @@ export function connect({ url, server, device, hello, onMessage, onClose }) {
           welcome,
           send(msg) {
             if (ws.readyState !== WebSocket.OPEN) return false;
-            for (const chunk of sealMessage(answer.send, encode(msg))) ws.send(chunk);
+            const data = encode(msg);
+            if (data.length > (1 << 20) || (ws.bufferedAmount || 0) + data.length > (1 << 20)) {
+              ws.close();
+              return false;
+            }
+            for (const chunk of sealMessage(answer.send, data)) ws.send(chunk);
             return true;
           },
           close() {

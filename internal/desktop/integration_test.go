@@ -123,6 +123,7 @@ func TestTerminalLifecycleAndHistory(t *testing.T) {
 	}
 	root := shellDir(t)
 	a := testApp(t)
+	go a.monitorProcesses()
 	p := workspace.Project{ID: workspace.ID(), Name: "Terminal", Root: root}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
@@ -137,6 +138,7 @@ func TestTerminalLifecycleAndHistory(t *testing.T) {
 	if err := a.launch(s, p); err != nil {
 		t.Fatal(err)
 	}
+	a.syncProcessTargets()
 	tt := ui.NewTester(a.view, 1200, 700)
 	term := a.live[s.ID].Term
 	tt.Type("echo PERSISTED_TERMINAL_MARKER")
@@ -145,8 +147,9 @@ func TestTerminalLifecycleAndHistory(t *testing.T) {
 	tt.Type("echo 中文输入验证")
 	tt.Key(0, ui.KeyEnter)
 	waitUI(t, tt, func() bool { return strings.Count(term.Text(), "中文输入验证") >= 2 })
+	waitUI(t, tt, func() bool { return a.live[s.ID].localProcess.PID > 0 })
 	a.closeSession(s.ID)
-	tt.Frame()
+	waitUI(t, tt, func() bool { return !a.lifecycle[s.ID] && a.live[s.ID] != nil && a.live[s.ID].History })
 	if a.live[s.ID] == nil || !a.live[s.ID].History || !strings.Contains(a.live[s.ID].Term.Text(), "PERSISTED_TERMINAL_MARKER") {
 		t.Fatal("stopped terminal history not restored")
 	}

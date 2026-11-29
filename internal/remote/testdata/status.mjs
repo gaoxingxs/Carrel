@@ -25,7 +25,7 @@ let connected = true;
 const node = () => ({dataset: {}, setAttribute() {}, classList: {add() {}, remove() {}}});
 const detail = Object.assign(Object.create(Detail.prototype), {
   id: 'a1', words: WORDS.en, tab: 'chat', dot: node(), nameEl: node(), statusEl: node(), element: node(), composer: node(),
-  activityEl: node(), activityText: node(), activityMark: node(), tabsEl: node(),
+  activityEl: node(), activityText: node(), activityMark: node(), tabsEl: node(), lifecycleButton: node(),
   send(m) { if (!connected) return false; messages.push(m); return true; },
   resumeTerm() {},
 });
@@ -56,6 +56,7 @@ detail.acknowledge();
 assert.equal(messages.pop().statusId, '2');
 detail.update({...agent, statusId: '3'}, 'off');
 assert.equal(messages.length, 0);
+assert.equal(detail.statusEl.textContent, WORDS.en.offline, 'retained detail must identify disconnected data');
 connected = false;
 detail.update({...agent, statusId: '3'}, 'on');
 assert.equal(messages.length, 0);
@@ -122,3 +123,27 @@ detail.update(null, 'on');
 assert.equal(detail.element.dataset.state, 'idle', 'ended agent retained an active marker');
 assert.equal(timers.size, 0);
 console.log('phone status marks, work clock, errors and visible-detail acknowledgement passed');
+
+const bounded = Object.assign(Object.create(Detail.prototype), {
+  id:'same',tab:'chat',protocol:['chat-stream/1','terminal-stream/1'],chatToken:'current',termToken:'term-current',
+  agent:{runId:'run',lifecycle:'running'},open:new Set(),nodes:new WeakMap(),
+  renderActivity(){},renderChat(){}, saveDraft(){return true},setCtrl(){},send(){return true},
+});
+document.hidden=false;
+bounded.onMessage({t:'chat',token:'current',reset:true,entries:Array.from({length:500},(_,i)=>({kind:'user',text:String(i)}))});
+assert.equal(bounded.entries.length,300);assert.equal(bounded.entries[0].text,'200');
+bounded.onMessage({t:'chat',token:'old',reset:true,entries:[{text:'wrong'}]});
+assert.equal(bounded.entries.length,300);
+document.hidden=true;
+bounded.onMessage({t:'chat',token:'current',reset:true,entries:[{text:'hidden'}]});
+assert.equal(bounded.entries.length,300);
+document.hidden=false;
+bounded.suspend();
+bounded.onMessage({t:'chat',token:'current',reset:true,entries:[{text:'late'}]});
+assert.equal(bounded.entries.length,300);
+bounded.chatToken='reopened';
+bounded.onMessage({t:'chat',token:'reopened',reset:true,entries:[{text:'new'}]});
+assert.equal(bounded.entries[0].text,'new');
+bounded.onMessage({t:'chat',token:'reopened',entries:[{text:'x'.repeat(3<<20)}]});
+assert.equal(bounded.entries.length,0,'oversized content evicted');
+console.log('phone hidden/suspended views, late tokens and bounded conversation content passed');

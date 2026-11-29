@@ -153,7 +153,7 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 }
 
 func TestPhoneSizeLifetime(t *testing.T) {
-	for _, action := range []string{"unterm", "close", "hidden", "disconnect", "role", "replace", "ended"} {
+	for _, action := range []string{"unterm", "close", "hidden", "disconnect", "role", "unknown-role", "replace", "ended"} {
 		t.Run(action, func(t *testing.T) {
 			s, p, h := pairedPhone(t)
 			defer p.ws.CloseNow()
@@ -186,8 +186,12 @@ func TestPhoneSizeLifetime(t *testing.T) {
 				p.say(t, request{T: "visible", On: false})
 			case "disconnect":
 				p.ws.CloseNow()
-			case "role":
-				if err := s.SetRole(s.Devices()[0].ID, RoleWatch); err != nil {
+			case "role", "unknown-role":
+				role := RoleWatch
+				if action == "unknown-role" {
+					role = "future-role"
+				}
+				if err := s.SetRole(s.Devices()[0].ID, role); err != nil {
 					t.Fatal(err)
 				}
 				until(t, p, "role")

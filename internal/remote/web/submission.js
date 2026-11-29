@@ -6,10 +6,13 @@ export function messageDraft(id) {
   return drafts.get(id);
 }
 
-export function submitDraft(draft, send, id) {
+export function submitDraft(draft, send, id, persist = () => {}) {
   if (draft.pending || !draft.text.trim()) return false;
   const token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
   draft.pending = { token, text: draft.text, state: "sending" };
+  // Store the query token before any side effect. A reload can only query it.
+  try { persist(); }
+  catch { draft.pending = null; draft.error = "deviceStateFailed"; return false; }
   try {
     if (send({ t: "submit", id, token, data: draft.text }) !== false) {
       draft.error = "";
@@ -17,6 +20,7 @@ export function submitDraft(draft, send, id) {
     }
   } catch {}
   draft.pending = null;
+  try { persist(); } catch { draft.error = "deviceStateFailed"; }
   return false;
 }
 

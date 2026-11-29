@@ -36,7 +36,8 @@ func (a *App) settingIndex() []settingEntry {
 		{settingsAgents, "Plus button", []string{"+", "new", "default", "Terminal", "agent", "project", "start"}},
 		{settingsTerminal, "Shell", []string{"PowerShell", "bash", "zsh", "cmd", "Command Prompt"}},
 		{settingsTerminal, "Terminal backend", []string{"herdr-core", "This app", "Where new terminals run"}},
-		{settingsPhone, "Phone access", []string{"mobile", "remote", "QR", "Pair", "Address", "Devices", "Follow your agents from a phone", "Cloudflare", "devtunnel", "Microsoft", "穿透"}},
+		{settingsPhone, "Allow device access", []string{"Phone", "Phone access", "mobile", "remote", "QR", "Pair", "Address", "Devices", "Cloudflare", "devtunnel", "Microsoft", "手机访问", "穿透"}},
+		{settingsPhone, "Saved devices", []string{"Add device", "remote", "连接", "设备"}},
 	}
 	if a.coreServer.Path == "" && a.core == nil {
 		e = append(e, settingEntry{settingsTerminal, "Install command", []string{"herdr-core", "install"}})

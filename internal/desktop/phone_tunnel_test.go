@@ -43,7 +43,7 @@ func TestPhoneTunnelUI(t *testing.T) {
 	a.openSettingsAt(settingsPhone)
 	tt.Frame()
 	tt.Advance(time.Second)
-	click(t, tt, "在手机上查看你的 Agent")
+	togglePhoneAccess(t, tt)
 	waitUI(t, tt, func() bool { return a.phoneRunning() && len(a.phone.addrs) > 0 })
 	selectPhoneAddress(t, tt, tunnel.Cloudflare.Name())
 	waitUI(t, tt, func() bool { return a.phone.tunnelURL != "" })
@@ -79,7 +79,7 @@ func TestPhoneTunnelUI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	click(t, tt, "在手机上查看你的 Agent")
+	togglePhoneAccess(t, tt)
 	waitUI(t, tt, func() bool { return active.Load() == 0 })
 	if a.phoneRunning() || a.phone.tunnelURL != "" || a.phone.qr != nil {
 		t.Fatal("phone access did not stop")

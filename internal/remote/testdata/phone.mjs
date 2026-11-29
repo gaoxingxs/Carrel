@@ -3,6 +3,7 @@
 // Prints what it saw as JSON.
 import { connect } from "../web/client.js";
 import { newKey, unb64url } from "../web/noise.js";
+import assert from "node:assert/strict";
 
 const [url, serverKey, code] = process.argv.slice(2);
 const server = unb64url(serverKey);
@@ -33,6 +34,22 @@ first.close();
 const again = await connect({ url, server, device, hello: { v: 1 } });
 out.Again = again.welcome;
 again.close();
+
+// A slow socket must fail closed before more user input can be queued. Test
+// against the real encrypted handshake; only the reported backlog is injected.
+const NativeWebSocket = globalThis.WebSocket;
+let socket;
+globalThis.WebSocket = class extends NativeWebSocket {
+  constructor(...args) { super(...args); socket = this; }
+};
+const slow = await connect({ url, server, device, hello: { v: 1 } });
+Object.defineProperty(socket, "bufferedAmount", { get: () => 1 << 20 });
+assert.equal(slow.send({ t: "ping" }), false);
+assert.notEqual(socket.readyState, NativeWebSocket.OPEN);
+const large = await connect({ url, server, device, hello: { v: 1 } });
+assert.equal(large.send({ t: "ping", text: "x".repeat(1 << 20) }), false);
+assert.notEqual(socket.readyState, NativeWebSocket.OPEN);
+globalThis.WebSocket = NativeWebSocket;
 
 try {
   await connect({ url, server: newKey().public, device, hello: { v: 1 } });

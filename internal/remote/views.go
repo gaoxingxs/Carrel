@@ -31,6 +31,17 @@ type Host interface {
 	Launch(project, agent string) (string, error)
 }
 
+// InputHost and LaunchHost recheck authorization at the actual execution
+// point, after crossing any host-side UI queue. The old Host methods remain
+// available to synchronous hosts and existing callers.
+type InputHost interface {
+	Input(id, data string, paste bool, allowed func() bool) error
+}
+
+type LaunchHost interface {
+	LaunchAllowed(project, agent string, allowed func() bool) (string, error)
+}
+
 // Watcher is a terminal's output as it comes, at the terminal's own size.
 type Watcher interface {
 	Size() (cols, rows int)
@@ -102,12 +113,13 @@ const (
 // while that shows. Each runs on a goroutine of its own until replaced,
 // closed, or the connection ends.
 type views struct {
-	chat, term context.CancelFunc
-	chatID     string
-	termID     string
-	sizes      chan terminalSize
-	inputs     chan terminalInput
-	termCtx    context.Context
+	chat, term         context.CancelFunc
+	chatID             string
+	termID             string
+	termToken, termRun string
+	sizes              chan terminalSize
+	inputs             chan terminalInput
+	termCtx            context.Context
 	// typed wakes the screen of a local terminal, which the input changed.
 	typed chan struct{}
 }
@@ -126,6 +138,7 @@ func (p *peer) stopTerm() {
 		p.views.term = nil
 	}
 	p.views.termID, p.views.sizes, p.views.inputs, p.views.termCtx = "", nil, nil, nil
+	p.views.termToken, p.views.termRun = "", ""
 }
 
 // deliver queues msg, waiting while the queue is full: a terminal's output
@@ -146,13 +159,25 @@ func (p *peer) deliver(ctx context.Context, msg any) bool {
 }
 
 type request struct {
-	T        string `json:"t"`
-	ID       string `json:"id"`
-	Data     string `json:"data"`
-	Cols     int    `json:"cols"`
-	Rows     int    `json:"rows"`
-	StatusID string `json:"statusId"`
-	Token    string `json:"token"`
+	T             string          `json:"t"`
+	ID            string          `json:"id"`
+	Data          string          `json:"data"`
+	Cols          int             `json:"cols"`
+	Rows          int             `json:"rows"`
+	StatusID      string          `json:"statusId"`
+	Token         string          `json:"token"`
+	Since         uint64          `json:"since"`
+	Revision      uint64          `json:"revision"`
+	Cursor        string          `json:"cursor"`
+	Limit         int             `json:"limit"`
+	HostID        string          `json:"hostId"`
+	Epoch         string          `json:"serverEpoch"`
+	RunID         string          `json:"runId"`
+	Sequence      uint64          `json:"sequence"`
+	Digest        string          `json:"digest"`
+	Operation     *Operation      `json:"operation"`
+	Answer        *QuestionAnswer `json:"answer,omitempty"`
+	QuestionState string          `json:"questionState,omitempty"`
 	// An answer: the option's key, for the prompt named FP.
 	Key string `json:"key"`
 	FP  string `json:"fp"`
@@ -174,12 +199,26 @@ func (p *peer) handle(r request) {
 		return
 	}
 	switch r.T {
+	case "question", "answer-question":
+		p.interaction(host, r)
+	case "directory":
+		p.directory(r, host)
+	case "history":
+		p.history(r, host)
+	case "operate", "receipt":
+		p.operation(r, host)
+	case "stop-preview":
+		p.stopPreview(r, host)
 	case "open":
 		p.stopChat()
 		ctx, cancel := context.WithCancel(p.ctx)
 		p.views.chat = cancel
 		p.views.chatID = r.ID
-		go p.followChat(ctx, host, r.ID)
+		token := ""
+		if p.supports(CapabilityChatStream) {
+			token = r.Token
+		}
+		go p.followChat(ctx, host, r.ID, token)
 	case "seen":
 		if r.ID != "" && r.ID == p.views.chatID && p.visible.Load() && r.StatusID != "" {
 			if h, ok := host.(SeenHost); ok {
@@ -190,20 +229,28 @@ func (p *peer) handle(r request) {
 		p.stopChat()
 		p.stopTerm()
 	case "term":
+		if p.supports(CapabilityTerminalStream) && (!p.terminalEpoch(r) || r.Token == "" || len(r.Token) > 128 || r.RunID == "") {
+			return
+		}
 		p.stopTerm()
 		ctx, cancel := context.WithCancel(p.ctx)
 		p.views.term = cancel
 		p.views.termID = r.ID
+		p.views.termToken, p.views.termRun = r.Token, r.RunID
 		p.views.sizes = make(chan terminalSize, 1)
 		p.views.inputs = make(chan terminalInput)
 		p.views.termCtx = ctx
 		sizes, inputs := p.views.sizes, p.views.inputs
 		go func() {
 			defer cancel() // wake an input waiting on a view that ended
-			p.followTerm(ctx, host, r.ID, sizes, inputs)
+			if p.supports(CapabilityTerminalStream) {
+				p.followBoundTerm(ctx, host, r, sizes, inputs)
+			} else {
+				p.followTerm(ctx, host, r.ID, sizes, inputs)
+			}
 		}()
 	case "resize":
-		if !p.answers() || r.ID != p.views.termID || p.views.sizes == nil || !validTerminalSize(r.Cols, r.Rows) {
+		if !p.answers() || !p.matchingTerm(r) || r.ID != p.views.termID || p.views.sizes == nil || !validTerminalSize(r.Cols, r.Rows) {
 			return
 		}
 		// Coalesce rotation/keyboard animation to the latest size.
@@ -213,7 +260,9 @@ func (p *peer) handle(r request) {
 		}
 		p.views.sizes <- terminalSize{r.Cols, r.Rows}
 	case "unterm":
-		p.stopTerm()
+		if p.matchingTerm(r) {
+			p.stopTerm()
+		}
 	case "visible":
 		p.visible.Store(r.On)
 		if !r.On {
@@ -224,7 +273,7 @@ func (p *peer) handle(r request) {
 			p.deliver(p.ctx, map[string]string{"t": "error", "error": err.Error()})
 		}
 	case "prompt":
-		go p.sendPrompt(host, r.ID)
+		go p.sendPrompt(host, r.ID, r)
 	case "launch":
 		if !p.answers() {
 			p.deliver(p.ctx, map[string]string{"t": "error", "code": "watch_only"})
@@ -252,7 +301,7 @@ func (p *peer) handle(r request) {
 			// The view serializes size acquisition with input. Merely sending
 			// a resize frame first is insufficient: resize runs on another
 			// goroutine and could otherwise arrive after the key's redraw.
-			if !validTerminalSize(r.Cols, r.Rows) || r.ID != p.views.termID || p.views.inputs == nil {
+			if !p.matchingTerm(r) || !validTerminalSize(r.Cols, r.Rows) || r.ID != p.views.termID || p.views.inputs == nil {
 				return
 			}
 			input := terminalInput{r, make(chan error, 1)}
@@ -267,7 +316,7 @@ func (p *peer) handle(r request) {
 				return
 			}
 		} else {
-			err = typeRequest(host, r)
+			err = p.typeRequest(p.ctx, host, r)
 		}
 		if err != nil {
 			p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "error": err.Error()})
@@ -280,7 +329,20 @@ func (p *peer) handle(r request) {
 	}
 }
 
-func typeRequest(host Host, r request) error {
+func (p *peer) typeRequest(ctx context.Context, host Host, r request) error {
+	allowed := func() bool { return ctx.Err() == nil && p.answers() }
+	if !allowed() {
+		return ErrAccessDenied
+	}
+	if p.supports(CapabilityTerminalStream) {
+		if h, ok := host.(RunTerminalHost); ok && p.terminalEpoch(r) && r.RunID != "" {
+			return h.InputRun(ctx, r.ID, r.RunID, r.Data, r.T == "paste", allowed)
+		}
+		return errors.New("stale_session_run")
+	}
+	if h, ok := host.(InputHost); ok {
+		return h.Input(r.ID, r.Data, r.T == "paste", allowed)
+	}
 	if r.T == "paste" {
 		return host.Paste(r.ID, r.Data)
 	}
@@ -289,15 +351,31 @@ func typeRequest(host Host, r request) error {
 
 // followChat sends the end of the agent's conversation, then what is
 // added to it, reading the transcript again as it grows.
-func (p *peer) followChat(ctx context.Context, host Host, id string) {
+func (p *peer) followChat(ctx context.Context, host Host, id, token string) {
+	deliver := func(msg map[string]any) bool {
+		if token != "" {
+			msg["token"] = token
+		}
+		return p.deliver(ctx, msg)
+	}
 	var reader agents.ConversationReader
 	var diagnostic string
+	var readError string
+	snapshot := false
 	first := true
 	tick := time.NewTicker(chatPoll)
 	defer tick.Stop()
 	for n := 0; ; n++ {
 		if n%3 == 0 {
 			agent, path := host.Transcript(id)
+			if h, ok := host.(ConversationHost); ok && p.supports(CapabilityHistory) {
+				source, err := h.Conversation(ctx, id)
+				if err != nil {
+					deliver(map[string]any{"t": "chat", "id": id, "none": true, "reset": true, "error": err.Error(), "entries": []agents.Entry{}})
+					return
+				}
+				agent, path, snapshot = source.Agent, source.Path, !source.Running
+			}
 			if !agents.HasConversation(agent) {
 				path = ""
 			}
@@ -306,7 +384,7 @@ func (p *peer) followChat(ctx context.Context, host Host, id string) {
 				reader = agents.ConversationReader{Agent: agent, Path: path}
 			}
 			if (first || changed) && (path == "" || !first) {
-				if !p.deliver(ctx, map[string]any{"t": "chat", "id": id, "none": path == "", "reset": true, "entries": []agents.Entry{}}) {
+				if !deliver(map[string]any{"t": "chat", "id": id, "none": path == "", "reset": true, "entries": []agents.Entry{}}) {
 					return
 				}
 			}
@@ -318,16 +396,31 @@ func (p *peer) followChat(ctx context.Context, host Host, id string) {
 				if reset && len(entries) > chatEntries {
 					entries = entries[len(entries)-chatEntries:]
 				}
-				if (reset || len(entries) > 0) && !p.deliver(ctx, map[string]any{"t": "chat", "id": id, "reset": reset, "agent": reader.Agent, "entries": nonNil(entries)}) {
+				if reset || len(entries) > 0 {
+					msg := map[string]any{"t": "chat", "id": id, "reset": reset, "agent": reader.Agent, "entries": nonNil(entries)}
+					if p.supports(CapabilityHistory) {
+						msg["snapshot"] = snapshot
+					}
+					if !deliver(msg) {
+						return
+					}
+				}
+				readError = ""
+			} else if p.supports(CapabilityHistory) && readError != err.Error() {
+				readError = err.Error()
+				if !deliver(map[string]any{"t": "chat", "id": id, "none": true, "reset": true, "error": "transcript_unavailable", "entries": []agents.Entry{}}) {
 					return
 				}
 			}
+		}
+		if snapshot {
+			return
 		}
 		if h, ok := host.(DiagnosticHost); ok && p.visible.Load() {
 			text := h.Diagnostic(id)
 			if text != diagnostic || n == 0 {
 				diagnostic = text
-				if !p.deliver(ctx, map[string]string{"t": "diagnostic", "id": id, "text": text}) {
+				if !deliver(map[string]any{"t": "diagnostic", "id": id, "text": text}) {
 					return
 				}
 			}
@@ -349,18 +442,18 @@ func nonNil(e []agents.Entry) []agents.Entry {
 
 // followTerm sends a herdr-core terminal's output as it comes, in batches,
 // or the text at the end of a local terminal while it changes.
-func (p *peer) followTerm(ctx context.Context, host Host, id string, sizes <-chan terminalSize, inputs <-chan terminalInput) {
+func (p *peer) followTerm(ctx context.Context, host Host, id string, sizes <-chan terminalSize, inputs <-chan terminalInput, subscription ...request) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	w, err := host.Watch(id)
 	if err != nil {
-		p.deliver(ctx, map[string]string{"t": "term", "id": id, "error": err.Error()})
+		p.deliverTerminal(ctx, map[string]any{"t": "term", "id": id, "error": err.Error()}, subscription)
 		return
 	}
 	if w == nil {
 		// A local terminal exposes text only. Reject a stale/malformed
 		// sized input without leaving the peer waiting on an unhandled channel.
-		go func() { defer cancel(); p.followScreen(ctx, host, id) }()
+		go func() { defer cancel(); p.followScreen(ctx, host, id, subscription...) }()
 		for {
 			select {
 			case <-ctx.Done():
@@ -404,7 +497,7 @@ func (p *peer) followTerm(ctx context.Context, host Host, id string, sizes <-cha
 		_ = w.Close()
 	}()
 	cols, rows := w.Size()
-	if !p.deliver(ctx, map[string]any{"t": "term", "id": id, "cols": cols, "rows": rows, "resizable": resizable}) {
+	if !p.deliverTerminal(ctx, map[string]any{"t": "term", "id": id, "cols": cols, "rows": rows, "resizable": resizable}, subscription) {
 		return
 	}
 	type piece struct {
@@ -432,7 +525,7 @@ func (p *peer) followTerm(ctx context.Context, host Host, id string, sizes <-cha
 		if len(buf) == 0 {
 			return true
 		}
-		ok := p.deliver(ctx, map[string]any{"t": "out", "id": id, "data": buf}) // []byte goes as base64
+		ok := p.deliverTerminal(ctx, map[string]any{"t": "out", "id": id, "data": buf}, subscription) // []byte goes as base64
 		buf = nil
 		return ok
 	}
@@ -459,7 +552,7 @@ func (p *peer) followTerm(ctx context.Context, host Host, id string, sizes <-cha
 			r := input.request
 			err := resize(r.Cols, r.Rows)
 			if err == nil && p.answers() && ctx.Err() == nil {
-				err = typeRequest(host, r)
+				err = p.typeRequest(ctx, host, r)
 			}
 			input.done <- err
 		case size := <-sizes:
@@ -467,7 +560,7 @@ func (p *peer) followTerm(ctx context.Context, host Host, id string, sizes <-cha
 				continue
 			}
 			if err := resize(size.cols, size.rows); err != nil {
-				p.deliver(ctx, map[string]string{"t": "error", "id": id, "error": err.Error()})
+				p.deliverTerminal(ctx, map[string]any{"t": "error", "id": id, "error": err.Error()}, subscription)
 			}
 		case <-timer.C:
 			if !flush() {
@@ -479,12 +572,12 @@ func (p *peer) followTerm(ctx context.Context, host Host, id string, sizes <-cha
 			}
 			if pc.err != nil {
 				flush()
-				p.deliver(ctx, map[string]string{"t": "term", "id": id, "ended": "1"})
+				p.deliverTerminal(ctx, map[string]any{"t": "term", "id": id, "ended": "1"}, subscription)
 				return
 			}
 			if pc.cols > 0 {
 				// Output written at the old size goes first.
-				if !flush() || !p.deliver(ctx, map[string]any{"t": "size", "id": id, "cols": pc.cols, "rows": pc.rows}) {
+				if !flush() || !p.deliverTerminal(ctx, map[string]any{"t": "size", "id": id, "cols": pc.cols, "rows": pc.rows}, subscription) {
 					return
 				}
 				continue
@@ -506,14 +599,14 @@ func (p *peer) followTerm(ctx context.Context, host Host, id string, sizes <-cha
 // followScreen sends the last lines of a local terminal's text, again when
 // they change: every few seconds, and often for a moment after the phone
 // types, so that what it typed shows as it would in a terminal.
-func (p *peer) followScreen(ctx context.Context, host Host, id string) {
+func (p *peer) followScreen(ctx context.Context, host Host, id string, subscription ...request) {
 	last := ""
 	var fast time.Time
 	for first := true; ; first = false {
 		text, err := host.Screen(id)
 		if err == nil && (first || text != last) {
 			last = text
-			if !p.deliver(ctx, map[string]any{"t": "screen", "id": id, "text": tailLines(text, screenLines)}) {
+			if !p.deliverTerminal(ctx, map[string]any{"t": "screen", "id": id, "text": tailLines(text, screenLines)}, subscription) {
 				return
 			}
 		}
@@ -559,7 +652,15 @@ func tailLines(text string, n int) string {
 // launch starts what the phone asked for and tells it the terminal, which
 // it opens; an error says why not.
 func (p *peer) launch(host Host, r request) {
-	id, err := host.Launch(r.Project, r.Agent)
+	var id string
+	var err error
+	if !p.answers() {
+		err = ErrAccessDenied
+	} else if h, ok := host.(LaunchHost); ok {
+		id, err = h.LaunchAllowed(r.Project, r.Agent, p.answers)
+	} else {
+		id, err = host.Launch(r.Project, r.Agent)
+	}
 	if err != nil {
 		p.deliver(p.ctx, map[string]string{"t": "error", "error": err.Error()})
 		return
@@ -568,8 +669,23 @@ func (p *peer) launch(host Host, r request) {
 }
 
 // sendPrompt tells the phone the menu the agent shows now, if any.
-func (p *peer) sendPrompt(host Host, id string) {
-	text, err := host.Screen(id)
+func (p *peer) sendPrompt(host Host, id string, requests ...request) {
+	wireID := id
+	if p.supports(CapabilityTerminalStream) {
+		if len(requests) == 0 || !p.terminalEpoch(requests[0]) {
+			return
+		}
+		h, ok := host.(RunTerminalHost)
+		if !ok {
+			return
+		}
+		var err error
+		wireID, err = h.TerminalTarget(p.ctx, id, requests[0].RunID)
+		if err != nil {
+			return
+		}
+	}
+	text, err := host.Screen(wireID)
 	var pr *Prompt
 	if err == nil {
 		pr = ParsePrompt(text)
@@ -581,7 +697,32 @@ func (p *peer) sendPrompt(host Host, id string) {
 // still shows that menu: an answer to an earlier question, or one another
 // device gave meanwhile, is not typed into whatever came after.
 func (p *peer) answer(host Host, r request) {
-	text, err := host.Screen(r.ID)
+	wireID := r.ID
+	if p.supports(CapabilityTerminalStream) {
+		if !p.terminalEpoch(r) {
+			return
+		}
+		if h, ok := host.(PromptAnswerHost); ok {
+			err := h.AnswerPromptRun(p.ctx, r.ID, r.RunID, r.Key, r.FP, p.answers)
+			if err != nil {
+				p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "code": "changed", "error": err.Error()})
+				p.sendPrompt(host, r.ID, r)
+			} else {
+				p.deliver(p.ctx, map[string]string{"t": "answered", "id": r.ID, "key": r.Key})
+			}
+			return
+		}
+		h, ok := host.(RunTerminalHost)
+		if !ok {
+			return
+		}
+		var err error
+		wireID, err = h.TerminalTarget(p.ctx, r.ID, r.RunID)
+		if err != nil {
+			return
+		}
+	}
+	text, err := host.Screen(wireID)
 	var pr *Prompt
 	if err == nil {
 		pr = ParsePrompt(text)
@@ -591,7 +732,8 @@ func (p *peer) answer(host Host, r request) {
 		p.deliver(p.ctx, map[string]any{"t": "prompt", "id": r.ID, "prompt": pr})
 		return
 	}
-	if err := host.Type(r.ID, []byte(r.Key)); err != nil {
+	r.T, r.Data = "input", r.Key
+	if err := p.typeRequest(p.ctx, host, r); err != nil {
 		p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "error": err.Error()})
 		return
 	}

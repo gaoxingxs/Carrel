@@ -27,21 +27,22 @@ type Status struct {
 }
 
 type Terminal struct {
-	Address    string            `json:"address"`
-	Parent     string            `json:"parent"`
-	Name       string            `json:"name"`
-	Argv       []string          `json:"argv"`
-	State      string            `json:"state"`
-	Cwd        string            `json:"cwd"`
-	CreatedMs  int64             `json:"created_ms"`
-	Cols       int               `json:"cols"`
-	Rows       int               `json:"rows"`
-	PID        *int              `json:"pid"`
-	ExitCode   *int              `json:"exit_code"`
-	Reason     *string           `json:"reason"`
-	Labels     map[string]string `json:"labels"`
-	Foreground *Foreground       `json:"foreground"`
-	Status     *Status           `json:"status"`
+	Address       string            `json:"address"`
+	Parent        string            `json:"parent"`
+	DieWithParent bool              `json:"die_with_parent"`
+	Name          string            `json:"name"`
+	Argv          []string          `json:"argv"`
+	State         string            `json:"state"`
+	Cwd           string            `json:"cwd"`
+	CreatedMs     int64             `json:"created_ms"`
+	Cols          int               `json:"cols"`
+	Rows          int               `json:"rows"`
+	PID           *int              `json:"pid"`
+	ExitCode      *int              `json:"exit_code"`
+	Reason        *string           `json:"reason"`
+	Labels        map[string]string `json:"labels"`
+	Foreground    *Foreground       `json:"foreground"`
+	Status        *Status           `json:"status"`
 }
 
 type RunOptions struct {
@@ -108,6 +109,14 @@ func (c *Client) List(ctx context.Context, labels map[string]string, all bool) (
 
 func (c *Client) Kill(ctx context.Context, address string) error {
 	return c.Call(ctx, "terminal.kill", map[string]any{"terminal": address}, nil)
+}
+
+// KillObserved retains core's actual result; accepting a kill alone is not
+// evidence of exit. Callers must inspect State and keep waiting when needed.
+func (c *Client) KillObserved(ctx context.Context, address string) (Terminal, error) {
+	var t Terminal
+	err := c.Call(ctx, "terminal.kill", map[string]any{"terminal": address}, &t)
+	return t, err
 }
 
 // Label sets labels; an empty value removes one.

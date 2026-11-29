@@ -36,7 +36,8 @@ func TestCoreInstallFailureThenSuccess(t *testing.T) {
 	tt := ui.NewTester(a.view, 1300, 820)
 	a.installerArgv = fakeInstaller("INSTALL_BOOM", 1)
 	click(t, tt, "安装 herdr-core")
-	if !a.install.Running {
+	// The fixture can finish before the click's final frame is painted.
+	if !a.install.Running && a.install.Output == "" {
 		t.Fatal("install did not start")
 	}
 	waitUI(t, tt, func() bool { return !a.install.Running })

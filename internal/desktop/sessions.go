@@ -196,7 +196,7 @@ func (a *App) spawnAgentChild(p workspace.Project, agent, name, program, args, p
 
 // spawnShell starts a shell in a new terminal of project p, as spawnAgent.
 func (a *App) spawnShell(p workspace.Project) (workspace.Session, error) {
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: T("Terminal"), Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: T("Terminal"), Command: slices.Clone(a.state.Shell), Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
 	if err := a.launch(s, p); err != nil {
 		return workspace.Session{}, err
 	}
@@ -205,7 +205,7 @@ func (a *App) spawnShell(p workspace.Project) (workspace.Session, error) {
 	return s, nil
 }
 
-func (a *App) launch(s workspace.Session, p workspace.Project) error {
+func (a *App) launch(s workspace.Session, p workspace.Project, prepared ...bool) error {
 	if s.ParentID != "" && (a.core == nil || a.state.LocalTerminals) {
 		return errors.New(T("Subagents require herdr-core"))
 	}
@@ -216,9 +216,10 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 		return errors.New(T("Wait for the worktree operation to finish"))
 	}
 	p = a.checkoutProject(p, s.Cwd)
-	if s.Cwd != "" {
-		if info, err := os.Stat(s.Cwd); err != nil || !info.IsDir() {
-			return errors.New(T("This session's folder is missing"))
+	checked := len(prepared) > 0 && prepared[0]
+	if !checked {
+		if err := validateLaunchPaths(s, p); err != nil {
+			return err
 		}
 	}
 	if len(a.live) >= 16 {
@@ -233,10 +234,7 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 			return errors.New(T("16 sessions are running. Stop one first."))
 		}
 	}
-	if info, err := os.Stat(p.Root); err != nil || !info.IsDir() {
-		return errors.New(T("The project's main folder is gone. Edit its folders."))
-	}
-	if len(s.Command) == 0 {
+	if len(s.Command) == 0 && !checked {
 		s.Command = slices.Clone(a.state.Shell)
 	}
 	id := s.ID
@@ -252,13 +250,25 @@ func (a *App) launch(s workspace.Session, p workspace.Project) error {
 		return a.runCore(id, live, s, p, dir)
 	}
 	live.shellNames = shellNames(s.Command)
-	t, err := a.newTerminal(id, live, terminal.Options{Command: s.Command, Dir: dir, Env: []string{"COLORFGBG=" + colorFgBg(), "CARREL_PROJECT_ROOT=" + p.Root, "CARREL_EXTRA_DIRS=" + strings.Join(p.Extra, string(os.PathListSeparator))}})
+	t, err := a.newTerminal(id, live, terminal.Options{Command: s.Command, Dir: dir, Env: []string{"COLORFGBG=" + colorFgBg(), "CARREL_TERMINAL_ID=" + id, "CARREL_PROJECT_ROOT=" + p.Root, "CARREL_EXTRA_DIRS=" + strings.Join(p.Extra, string(os.PathListSeparator))}})
 	if err != nil {
 		return err
 	}
 	live.Term = t
 	a.live[id] = live
 	a.syncProcessTargets()
+	return nil
+}
+
+func validateLaunchPaths(s workspace.Session, p workspace.Project) error {
+	if s.Cwd != "" {
+		if info, err := os.Stat(s.Cwd); err != nil || !info.IsDir() {
+			return errors.New(T("This session's folder is missing"))
+		}
+	}
+	if info, err := os.Stat(p.Root); err != nil || !info.IsDir() {
+		return errors.New(T("The project's main folder is gone. Edit its folders."))
+	}
 	return nil
 }
 
@@ -411,6 +421,10 @@ func (a *App) resumeCommand(s workspace.Session, p workspace.Project) ([]string,
 }
 
 func (a *App) restartSession(id string) {
+	if a.lifecycle[id] {
+		a.notify(T("Another operation is in progress"))
+		return
+	}
 	s := a.state.Session(id)
 	if s == nil {
 		return
@@ -424,36 +438,61 @@ func (a *App) restartSession(id string) {
 		a.state.ActiveSession = tid
 		return
 	}
+	copy, err := a.resumeSessionProcess(id)
+	if err != nil {
+		a.notify(err.Error())
+		return
+	}
+	a.followWorktree(copy.ProjectID, copy.Cwd)
+	a.state.ActiveSession = copy.ID
+	a.overview = false
+	a.save()
+}
+
+// resumeSessionProcess keeps navigation with the caller. Both the local menu
+// and a remote operation use the same command and stable-session binding.
+func (a *App) resumeSessionProcess(id string, prepared ...workspace.Session) (workspace.Session, error) {
+	s := a.state.Session(id)
+	if s == nil {
+		return workspace.Session{}, errors.New("session_gone")
+	}
+	p := a.state.Project(s.ProjectID)
+	if p == nil {
+		return workspace.Session{}, errors.New("project_gone")
+	}
+	for tid, l := range a.live {
+		if (tid == id || l.SessionID == id) && (l.Running || l.operation) {
+			return workspace.Session{}, errors.New("session_busy")
+		}
+	}
 	copy := *s
-	if s.ExternalID != "" || len(s.Command) == 0 && s.Agent != "Shell" {
+	if len(prepared) > 0 {
+		copy.Command = slices.Clone(prepared[0].Command)
+	} else if s.ExternalID != "" || len(s.Command) == 0 && s.Agent != "Shell" {
 		command, err := a.resumeCommand(*s, *p)
 		if err != nil {
-			a.notify(err.Error())
-			return
+			return workspace.Session{}, err
 		}
 		copy.Command = command
 	}
 	if l := a.live[id]; l != nil {
 		if l.Running {
-			a.notify(T("Stop the running process first"))
-			return
+			return workspace.Session{}, errors.New("session_busy")
 		}
 		_ = l.Term.Close()
 		delete(a.live, id)
 	}
 	copy.ID = workspace.ID()
-	if err := a.launch(copy, *p); err != nil {
-		a.notify(err.Error())
-		return
+	if err := a.launch(copy, *p, len(prepared) > 0); err != nil {
+		return workspace.Session{}, err
 	}
 	// The terminal goes on as this session, rather than one more found
 	// running under the same name.
 	a.live[copy.ID].SessionID = id
 	a.terminals = append(a.terminals, copy)
-	a.followWorktree(copy.ProjectID, copy.Cwd)
-	a.state.ActiveSession = copy.ID
-	a.overview = false
+	a.syncProcessTargets()
 	a.save()
+	return copy, nil
 }
 
 func resumeLabel(s workspace.Session) string {
@@ -464,9 +503,7 @@ func resumeLabel(s workspace.Session) string {
 }
 func (a *App) closeSession(id string) {
 	if tid, l := a.sessionTerminal(id); l != nil && l.Running {
-		a.closeTerminal(tid)
-		a.state.ActiveSession = id
-		a.restoreHistory(id)
+		a.stopLocalTerminal(tid, true)
 		return
 	}
 	if l := a.live[id]; l != nil {

@@ -3,11 +3,81 @@
 package agentproc
 
 import (
+	"encoding/binary"
 	"golang.org/x/sys/windows"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
 )
+
+// EnvironmentValue reads one bounded environment value from our child's PEB.
+// Callers first restrict candidates to this process's direct children. Nothing
+// else from the environment is returned or logged. An unreadable process never
+// falls back to a guessed terminal identity.
+func EnvironmentValue(pid int, name string) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ, false, uint32(pid))
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	var basic windows.PROCESS_BASIC_INFORMATION
+	if windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&basic), uint32(unsafe.Sizeof(basic)), nil) != nil {
+		return ""
+	}
+	width := int(unsafe.Sizeof(uintptr(0)))
+	peb := uintptr(unsafe.Pointer(basic.PebBaseAddress))
+	paramsOffset, envOffset := uintptr(unsafe.Offsetof(windows.PEB{}.ProcessParameters)), uintptr(unsafe.Offsetof(windows.RTL_USER_PROCESS_PARAMETERS{}.Environment))
+	var wow uintptr
+	if width == 8 && windows.NtQueryInformationProcess(h, windows.ProcessWow64Information, unsafe.Pointer(&wow), uint32(unsafe.Sizeof(wow)), nil) == nil && wow != 0 {
+		peb, width, paramsOffset, envOffset = wow, 4, 0x10, 0x48
+	}
+	readPointer := func(address uintptr) uintptr {
+		var bytes [8]byte
+		if windows.ReadProcessMemory(h, address, &bytes[0], uintptr(width), nil) != nil {
+			return 0
+		}
+		if width == 4 {
+			return uintptr(binary.LittleEndian.Uint32(bytes[:4]))
+		}
+		return uintptr(binary.LittleEndian.Uint64(bytes[:]))
+	}
+	params := readPointer(peb + paramsOffset)
+	if params == 0 {
+		return ""
+	}
+	env := readPointer(params + envOffset)
+	if env == 0 {
+		return ""
+	}
+	var line []uint16
+	// Read up to the next page boundary so the terminating page never needs
+	// an inaccessible neighbour; Windows environment blocks are UTF-16.
+	for read := uintptr(0); read < 1<<20; {
+		n := min(uintptr(4096)-(env+read)%4096, (1<<20)-read)
+		bytes := make([]byte, n)
+		if windows.ReadProcessMemory(h, env+read, &bytes[0], n, nil) != nil {
+			return ""
+		}
+		for at := 0; at+1 < len(bytes); at += 2 {
+			ch := binary.LittleEndian.Uint16(bytes[at:])
+			if ch != 0 {
+				line = append(line, ch)
+				continue
+			}
+			if len(line) == 0 {
+				return ""
+			}
+			key, value, _ := strings.Cut(windows.UTF16ToString(line), "=")
+			if strings.EqualFold(key, name) {
+				return value
+			}
+			line = line[:0]
+		}
+		read += n
+	}
+	return ""
+}
 
 // Creation time prevents a stale runtime marker from following a reused PID.
 func StartTime(pid int) time.Time {
