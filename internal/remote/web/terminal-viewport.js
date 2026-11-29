@@ -42,8 +42,8 @@ export class TerminalViewport {
     this.keyboard = new KeyboardViewport();
     this.follow = true;
     this.disposables = [term.onRender(() => this.schedule()), term.onCursorMove(() => this.schedule())];
-    this.scroll = () => this.sync();
-    this.composition = () => { this.follow = true; this.sync(); };
+    this.scroll = () => this.schedule();
+    this.composition = () => { this.follow = true; this.schedule(); };
     this.pan = () => { this.follow = false; };
     this.tap = () => this.typed();
     this.touchScroll = new TerminalTouchScroll(term, host, () => { this.follow = false; });
@@ -59,10 +59,12 @@ export class TerminalViewport {
   measure() {
     const style = getComputedStyle(this.host);
     const height = Math.max(1, this.host.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
+    const width = this.host.clientWidth;
+    const contentWidth = width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const v = window.visualViewport;
     const held = this.keyboard.held;
     const full = this.keyboard.measure({
-      width: this.host.clientWidth,
+      width,
       height,
       viewportHeight: v?.height || window.innerHeight,
       layoutHeight: document.documentElement.clientHeight,
@@ -71,9 +73,10 @@ export class TerminalViewport {
       scale: v?.scale || 1,
     });
     if (this.keyboard.held && !held) this.follow = true;
-    this.box.style.height = full + "px";
-    if (!this.keyboard.held) this.host.scrollTop = 0;
+    if (this.box.style.height !== full + "px") this.box.style.height = full + "px";
+    if (!this.keyboard.held && this.host.scrollTop) this.host.scrollTop = 0;
     this.schedule();
+    return { width: contentWidth, height: full };
   }
 
   typed() {
@@ -94,26 +97,42 @@ export class TerminalViewport {
     const cell = screen.offsetWidth / term.cols;
     const buffer = term.buffer.active;
     const y = (buffer.cursorY + buffer.baseY - buffer.viewportY) * row;
+    // Read geometry together, before scrolling or moving the input helpers.
+    // Reading it again after those writes forces another terminal-wide layout.
+    const h = host.getBoundingClientRect(), s = screen.getBoundingClientRect();
+    const preedit = term.element.querySelector(".composition-view");
+    const preeditWidth = preedit?.scrollWidth || cell;
+    let scrollTop = host.scrollTop;
     if (this.keyboard.held && this.follow && !term.hasSelection()) {
       const bottom = this.box.offsetTop + y + row;
-      host.scrollTop = Math.max(0, bottom - host.clientHeight + parseFloat(getComputedStyle(host).paddingBottom));
+      scrollTop = Math.max(0, Math.min(host.scrollHeight - host.clientHeight,
+        bottom - host.clientHeight + parseFloat(getComputedStyle(host).paddingBottom)));
     }
     // overflow:hidden is still scrollable when the browser reveals an IME
     // caret. Clear old offsets, then keep both input anchors inside the host.
-    host.scrollLeft = this.box.scrollLeft = term.element.scrollLeft = 0;
-    const h = host.getBoundingClientRect(), s = screen.getBoundingClientRect();
-    const left = Math.max(0, h.left + host.clientLeft - s.left);
-    const top = Math.max(0, h.top + host.clientTop - s.top);
-    const right = Math.max(left + 1, Math.min(s.width, h.left + host.clientWidth - s.left));
-    const bottom = Math.max(top + 1, Math.min(s.height, h.top + host.clientHeight - s.top));
+    const screenLeft = s.left + host.scrollLeft + this.box.scrollLeft + term.element.scrollLeft;
+    const screenTop = s.top - (scrollTop - host.scrollTop);
+    const left = Math.max(0, h.left + host.clientLeft - screenLeft);
+    const top = Math.max(0, h.top + host.clientTop - screenTop);
+    const right = Math.max(left + 1, Math.min(s.width, h.left + host.clientWidth - screenLeft));
+    const bottom = Math.max(top + 1, Math.min(s.height, h.top + host.clientHeight - screenTop));
     const x = Math.max(left, Math.min(buffer.cursorX * cell, right - 1));
     const inputY = Math.max(top, Math.min(y, bottom - Math.min(row, bottom - top)));
-    const preedit = term.element.querySelector(".composition-view");
-    const preeditWidth = Math.min(preedit?.scrollWidth || cell, right - left);
-    const preeditX = Math.max(left, Math.min(x, right - preeditWidth));
-    const values = { "input-x": x, "input-y": inputY, "input-height": Math.max(1, Math.min(row, bottom - top)), "preedit-x": preeditX, "preedit-width": right - preeditX };
-    for (const [name, value] of Object.entries(values)) term.element.style.setProperty("--carrel-" + name, value + "px");
-    term.element.classList.add("bounded-input");
+    const preeditX = Math.max(left, Math.min(x, right - Math.min(preeditWidth, right - left)));
+    if (host.scrollTop !== scrollTop) host.scrollTop = scrollTop;
+    for (const node of [host, this.box, term.element]) if (node.scrollLeft) node.scrollLeft = 0;
+    // Custom properties on the terminal root inherit into every rendered cell.
+    // Keep changing caret coordinates on just the two input elements instead.
+    this.position(term.textarea, { "input-x": x, "input-y": inputY, "input-height": Math.max(1, Math.min(row, bottom - top)) });
+    this.position(preedit, { "preedit-x": preeditX, "input-y": inputY, "preedit-width": right - preeditX });
+  }
+
+  position(node, values) {
+    if (!node) return;
+    for (const [name, value] of Object.entries(values)) {
+      const key = "--carrel-" + name, px = value + "px";
+      if (node.style.getPropertyValue(key) !== px) node.style.setProperty(key, px);
+    }
   }
 
   dispose() {

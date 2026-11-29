@@ -328,15 +328,7 @@ function sendDetail(msg) {
     }
     legacyStreams.add(capability);
   }
-  const e = sessionEntry(msg.id);
-  if (e) {
-    if (["input", "paste", "term", "resize", "unterm", "answer", "prompt"].includes(msg.t)) {
-      if (sessions.supports("terminal-stream/1")) Object.assign(msg, { hostId: sessions.hostId, serverEpoch: sessions.epoch, runId: msg.runId ?? e.runId });
-      else if (e.terminalId) msg.id = e.terminalId;
-    }
-    if (msg.t === "submit" && sessions.supports("chat-stream/1")) msg.runId ??= e.runId;
-  }
-  return send(msg);
+  return sessions ? sessions.sendDetail(msg) : send(msg);
 }
 // prompts are the menus the agents that need the person show, by agent;
 // asked, the state each was asked for in, so a menu is asked for once.

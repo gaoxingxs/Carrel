@@ -1,8 +1,8 @@
 package remote
 
 import (
+	"bytes"
 	"embed"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 )
 
 //go:embed web
@@ -87,7 +88,7 @@ var contentTypes = map[string]string{
 }
 
 func (s *Server) handler() http.Handler {
-	files, _ := fs.Sub(webFiles, "web")
+	files := phoneAssets()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", s.serveWS)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -95,8 +96,8 @@ func (s *Server) handler() http.Handler {
 		if name == "" {
 			name = "index.html"
 		}
-		data, err := fs.ReadFile(files, name)
-		if err != nil {
+		asset, ok := files[name]
+		if !ok {
 			http.NotFound(w, r)
 			return
 		}
@@ -111,7 +112,16 @@ func (s *Server) handler() http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-cache")
-		_, _ = w.Write(data)
+		data, etag := asset.data, asset.etag
+		if len(asset.gzip) != 0 {
+			h.Set("Vary", "Accept-Encoding")
+			if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+				data, etag = asset.gzip, etag+"-gzip"
+				h.Set("Content-Encoding", "gzip")
+			}
+		}
+		h.Set("ETag", `"`+etag+`"`)
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !allowedPeer(r.RemoteAddr) || !s.allowedHost(r.Host) {

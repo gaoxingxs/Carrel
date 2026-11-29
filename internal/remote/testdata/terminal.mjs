@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { Detail } from '../web/detail.js';
-import { KeyboardViewport, TerminalTouchScroll } from '../web/terminal-viewport.js';
+import { KeyboardViewport, TerminalTouchScroll, TerminalViewport } from '../web/terminal-viewport.js';
 import { Terminal, onUserData } from '../web/xterm.js';
+import { WORDS } from '../web/words.js';
 
 // A delayed xterm write must finish before the next server grid is applied.
 // This also covers the initial output waiting for xterm's lazy import.
@@ -44,6 +45,7 @@ console.log('terminal output/resize ordering passed');
 const callbacks=[];
 const lifecycle=Object.assign(Object.create(Detail.prototype),{
   term:{write(_data,done){callbacks.push(done)}},termQueue:[],termWriting:false,
+  words:WORDS.en,
   fit(){}, saveDraft(){return true},setCtrl(){},send(){return true},
 });
 lifecycle.queueTerm(new Uint8Array([1]));
@@ -73,6 +75,35 @@ assert.equal(keyboard.measure(frame), 670);
 assert.equal(keyboard.held, false);
 assert.equal(keyboard.measure({ ...frame, width: 844, height: 230, viewportHeight: 390, layoutHeight: 390 }), 230);
 assert.equal(keyboard.measure({ ...frame, width: 844, height: 180, viewportHeight: 340, layoutHeight: 340 }), 180);
+
+// A held keyboard viewport must not ask xterm to read computed styles on
+// each frame. Rotation, zoom, a server resize and a new renderer must refit.
+globalThis.window={devicePixelRatio:1};
+let fits=0, width=374;
+const fitDetail=Object.assign(Object.create(Detail.prototype),{
+  resizable:true,canAnswer:true,termEl:{classList:{toggle(){}}},
+  term:{cols:50,rows:44,options:{fontSize:13},element:{classList:{toggle(){}},parentElement:{style:{zoom:''}}}},
+  termViewport:{measure:()=>({width,height:704})},
+  termFit:{proposeDimensions:()=>{fits++;return {cols:Math.floor(width/7),rows:44}}},
+});
+const originalSize=fitDetail.measureTerm();
+for(let i=0;i<108;i++)assert.deepEqual(fitDetail.measureTerm(),originalSize);
+assert.equal(fits,1);
+width=828;assert.notDeepEqual(fitDetail.measureTerm(),originalSize);assert.equal(fits,2);
+fitDetail.fontSize=14;fitDetail.measureTerm();assert.equal(fits,3);
+fitDetail.term.cols=100;fitDetail.measureTerm();assert.equal(fits,4);
+fitDetail.termMeasure=null;fitDetail.measureTerm();assert.equal(fits,5);
+delete globalThis.window;
+
+// Repeated caret placement changes only the input helper, and makes no style
+// writes if the caret did not move. Styles on xterm's root invalidate cells.
+const caretStyles=new Map();let caretWrites=0;
+const caret={style:{getPropertyValue:k=>caretStyles.get(k),setProperty:(k,v)=>{caretWrites++;caretStyles.set(k,v)}}};
+const placement=Object.create(TerminalViewport.prototype);
+placement.position(caret,{'input-x':4,'input-y':8});
+placement.position(caret,{'input-x':4,'input-y':8});
+assert.equal(caretWrites,2);
+placement.position(caret,{'input-x':5,'input-y':8});assert.equal(caretWrites,3);
 
 // Real xterm parser replies must not be forwarded as a person's typing.
 // This also locks down the one internal hook in the pinned xterm adapter.
@@ -142,3 +173,35 @@ touch('touchstart',100);
 touch('touchmove',200);
 assert.equal(pans,stopped, 'disposed view retained touch listeners');
 console.log('terminal touch history, keyboard clipping, selection and disposal passed');
+
+// Resource failures and queue exhaustion have different remedies. A failed
+// lazy load releases its stylesheet and can retry, while a closed view must
+// never receive a late failure from its old load attempt.
+const failures=[], styles=[];
+let loadStyle;
+globalThis.document={
+  hidden:false,
+  createElement(tag) { assert.equal(tag,'link');return {remove(){this.removed=true}}; },
+  head:{append(style){styles.push(style);loadStyle=style;queueMicrotask(()=>style.onerror())}},
+};
+const loading=Object.assign(Object.create(Detail.prototype),{
+  tab:'term',words:WORDS.zh,failTerm(message){failures.push(message)},
+});
+await loading.startTerm(80,24);
+assert.deepEqual(failures,[WORDS.zh.termStyleFailed]);
+assert(styles[0].removed,'failed stylesheet must be removed');
+document.head.append=style=>{styles.push(style);loadStyle=style};
+const previous=loading.startTerm(80,24);
+loading.suspendTerm();
+loadStyle.onerror();
+await previous;
+assert.equal(failures.length,1,'superseded load must not change the view');
+assert(styles[1].removed,'retry must release its own stylesheet');
+// Complete a successful retry after the user closes the view: keep the
+// loaded resources, but do not construct a renderer for the closed view.
+document.head.append=style=>{styles.push(style);queueMicrotask(()=>{loading.closed=true;style.onload()})};
+await loading.startTerm(80,24);
+assert(!styles[2].removed);
+assert.equal(failures.length,1);
+delete globalThis.document;
+console.log('terminal stylesheet failure, stale load cancellation and retry passed');

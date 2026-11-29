@@ -32,6 +32,39 @@ changes (including rotation) refit. This also handles browsers whose layout
 viewport shrinks with the keyboard. Browser viewport heuristics still need
 physical iOS/Android validation, including floating keyboards and split view.
 
+Keyboard and loading performance (2026-11-29): caret and IME coordinates are
+written only on their input elements, rather than inherited custom properties
+on every terminal cell. Scroll/composition updates share one animation-frame
+callback; geometry is read before scroll/style writes, and unchanged styles are
+not written again. Held keyboard heights reuse the measured terminal grid.
+Rotation, font changes, server grid changes and a new renderer invalidate it.
+The keyboard still clips the full-height grid locally without resizing the CLI.
+
+Terminal resources now load alongside the encrypted subscription. Public static
+assets are gzip-compressed once per process at BestSpeed, with a shared immutable
+cache; requests perform no compression. Content-based ETags and `no-cache`
+revalidation reuse unchanged bytes while detecting application updates. Raw and
+gzip responses have separate strong ETags and `Vary: Accept-Encoding`. This does
+not cache or compress encrypted session traffic.
+
+Before/after ego measurements at 390×844 with 4× CPU throttling:
+
+- At 200,000 bytes/s and 80 ms latency, opening the history terminal fell from
+  3.37 s to 1.37 s. The terminal module fell from 345,937 to 108,358 payload bytes;
+  reload transferred only revalidation headers rather than the module body.
+- Three simulated keyboard open/close cycles (108 frames, 300 colored history
+  lines) made 108 → 0 fit-addon measurements and 211 → 109 caret sync calls.
+  Browser script time was 344 → 255 ms. The measured frame p95 remained about
+  53 ms in this throttled desktop environment; this is not a physical-phone FPS
+  claim. Both runs sent zero keyboard-driven PTY resizes and held a 50×44 grid.
+- Chinese IME preedit stayed inside the visible terminal; commit delivered once.
+  Rotation refit to 114×16; font enlargement and watch-only mode also passed.
+  Actual iOS/Android keyboard animation performance still needs device validation.
+
+The remote regression suite covers compression equivalence, negotiation,
+revalidation/changed assets, HEAD, stale-run message protection, terminal order,
+touch behavior, held-grid measurement reuse and unchanged caret writes.
+
 The input helper and IME preedit are constrained to the visible terminal
 area, including while another viewer owns a wider grid. This is a DOM/CSS
 adapter over standard xterm, without modifying its composition parser or
@@ -156,6 +189,22 @@ Terminal loading now catches CSS/module failures, times out after 15 seconds,
 releases its stream and exposes a retry button. A retry bypasses the browser's
 cached failed module import. Output accumulated during loading is capped at
 4 MiB of base64 data and released on failure. Generated xterm assets are unchanged.
+
+Phone request repair (2026-11-29): the conversation composer now uses the same
+target binding as terminal requests. A modern `submit` carries `hostId`,
+`serverEpoch` and the view's `runId`; previously it omitted the first two and
+was rejected as `stale_or_unsupported_target`. The sender preserves an old or
+explicitly empty run instead of redirecting the message to a replacement
+process. Chat and terminal capabilities remain independently negotiated.
+
+Terminal errors now distinguish stylesheet failure, script failure (including
+the browser's error), loading timeout and display-buffer exhaustion. Validation
+covered the remote Go suite, Windows build, and ego at 390×844: Chinese messages
+delivered once with no replay after refresh, real core Shell input/output,
+stopped history, and recovery after deliberately blocking CSS and module loads.
+The reported persistent failure on the physical phone was not reproduced in
+Chromium or by loading the installed app's terminal over LAN HTTP; the phone's
+browser/version and specific failure remain needed to identify that cause.
 
 Terminal colors (2026-11-28): the encrypted board includes the desktop terminal's
 default foreground/background, cursor, selection, 16 ANSI colors and minimum

@@ -63,6 +63,19 @@ export class SessionClient {
   supports(c) { return this.capabilities.includes(c); }
   canOperate() { return this.online && this.role === "" && this.supports("operations/1") && this.waterReady && !this.pending; }
   request(r) { return this.online && this.send({ ...r, hostId: this.hostId, serverEpoch: this.epoch }); }
+  sendDetail(r) {
+    if (!this.online) return false;
+    const entry = this.entries.find(e => e.kind === "session" && e.id === r.id);
+    const terminal = ["input", "paste", "term", "resize", "unterm", "answer", "prompt"].includes(r.t);
+    const capability = terminal ? "terminal-stream/1" : r.t === "submit" ? "chat-stream/1" : null;
+    if (capability && this.supports(capability)) {
+      // Preserve the view's run, including an explicitly missing run. A
+      // delayed request must never be redirected into a replacement process.
+      return this.request({ ...r, runId: r.runId ?? entry?.runId });
+    }
+    if (terminal && entry?.terminalId) return this.send({ ...r, id: entry.terminalId });
+    return this.send(r);
+  }
   tick() {
     if (!this.online) return;
     const now = Date.now();

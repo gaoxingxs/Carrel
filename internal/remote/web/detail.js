@@ -77,13 +77,15 @@ function loadXterm() {
     let timeout;
     const styled = new Promise((resolve, reject) => {
       css.onload = resolve;
-      css.onerror = () => reject(new Error("terminal stylesheet"));
+      css.onerror = () => reject(new Error("termStyleFailed"));
     });
     document.head.append(css);
     const attempt = xtermAttempt++;
     // A failed dynamic import is cached by the browser as well.
-    const loaded = Promise.all([import(attempt ? `./xterm.js?retry=${attempt}` : "./xterm.js"), styled]);
-    const deadline = new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("terminal load timeout")), 15000); });
+    const script = import(attempt ? `./xterm.js?retry=${attempt}` : "./xterm.js")
+      .catch(error => { throw new Error("termScriptFailed", { cause: error }); });
+    const loaded = Promise.all([script, styled]);
+    const deadline = new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("termLoadTimeout")), 15000); });
     xtermLoaded = Promise.race([loaded, deadline])
       .then(([module]) => module).catch(error => {
         css.remove();
@@ -162,8 +164,9 @@ export class Detail {
     this.viewportChanged = () => {
       const v = window.visualViewport;
       if (v && v.scale === 1) {
-        this.element.style.top = v.offsetTop + "px";
-        this.element.style.height = v.height + "px";
+        const top = v.offsetTop + "px", height = v.height + "px";
+        if (this.element.style.top !== top) this.element.style.top = top;
+        if (this.element.style.height !== height) this.element.style.height = height;
       }
       this.fit();
     };
@@ -510,6 +513,9 @@ export class Detail {
       this.termNote(this.words.termEnded);
       return;
     }
+    // Fetch and parse the renderer while the encrypted subscription is opening.
+    // startTerm reports load failures; this speculative path must not reject.
+    loadXterm().catch(() => {});
     this.lastSize = null;
     this.resizable = false;
     this.termToken = streamToken();
@@ -650,14 +656,14 @@ export class Detail {
       case "out":
         if (this.pending) {
           this.pendingBytes += m.data.length;
-          if (this.pendingBytes > (4 << 20)) this.failTerm();
+          if (this.pendingBytes > (4 << 20)) this.failTerm(this.words.termOverflow);
           else this.pending.push(fromBase64(m.data));
         }
         else if (this.term) this.queueTerm(fromBase64(m.data));
         return;
       case "size":
         if (this.pending) {
-          if (this.pending.length >= 256) { this.failTerm(); return; }
+          if (this.pending.length >= 256) { this.failTerm(this.words.termOverflow); return; }
           this.pending.push({ cols: m.cols, rows: m.rows });
           return;
         }
@@ -724,9 +730,9 @@ export class Detail {
     this.termSize = { cols, rows };
     const gen = (this.termGen = (this.termGen || 0) + 1);
     let module;
-    try { module = await loadXterm(); } catch {
+    try { module = await loadXterm(); } catch (error) {
       if (gen !== this.termGen || this.closed || this.tab !== "term" || document.hidden) return;
-      this.failTerm();
+      this.failTerm(this.words[error.message] || this.words.termLoadFailed, error.cause);
       return;
     }
     const { Terminal, FitAddon, onUserData } = module;
@@ -760,6 +766,7 @@ export class Detail {
     this.term.loadAddon(this.termFit);
     this.term.open(box);
     this.termViewport = new TerminalViewport(this.term, this.termEl, box);
+    this.termMeasure = null;
     box.addEventListener("compositionstart", () => { this.composing = true; });
     box.addEventListener("compositionend", () => { this.composing = false; this.fit(); });
     this.termQueue = [];
@@ -783,10 +790,10 @@ export class Detail {
     box.addEventListener("click", () => this.canAnswer && this.term && this.term.focus());
     this.layout();
     this.fit();
-    document.fonts.ready.then(() => this.fit());
+    document.fonts.ready.then(() => { this.termMeasure = null; this.fit(); });
   }
 
-  failTerm() {
+  failTerm(message = this.words.termLoadFailed, error) {
     this.suspendTerm();
     this.send({ t: "unterm", id: this.id, token: this.termToken });
     this.termViewport?.dispose();
@@ -795,7 +802,7 @@ export class Detail {
     this.term = this.termViewport = this.termInput = null;
     this.layout();
     this.termEl.replaceChildren();
-    this.termNote(this.words.termLoadFailed);
+    this.termNote(message + (error?.message ? " " + String(error.message).slice(0, 240) : ""));
     const retry = el("button", "term-retry", this.words.retry);
     retry.onclick = () => {
       if (this.linkState !== "on") { this.termNote(this.words.offline); return; }
@@ -810,7 +817,7 @@ export class Detail {
   queueTerm(event) {
     const bytes = event.byteLength || 0;
     if (this.termQueue.length >= 256 || (this.termQueueBytes || 0) + bytes > (4 << 20)) {
-      this.failTerm();
+      this.failTerm(this.words.termOverflow);
       return false;
     }
     this.termQueue.push(event);
@@ -859,7 +866,7 @@ export class Detail {
     this.termEl.classList.toggle("interactive", interactive);
     this.term.element.classList.toggle("bounded-input", interactive);
     const box = this.term.element.parentElement;
-    box.style.zoom = "";
+    if (box.style.zoom) box.style.zoom = "";
     const size = this.fontSize || 13;
     if (this.term.options.fontSize !== size) this.term.options.fontSize = size;
     if (!interactive) {
@@ -868,10 +875,16 @@ export class Detail {
       if (screen && !this.fontSize) box.style.zoom = Math.min(1, box.clientWidth / (screen.offsetWidth + 16));
       return null;
     }
-    this.termViewport.measure();
+    const area = this.termViewport.measure();
+    const key = [area.width, area.height, size, window.devicePixelRatio, this.term.cols, this.term.rows].join(":");
+    // Keyboard animations clip a held grid; they do not change its dimensions.
+    // Avoid the fit addon's computed-style reads on every animation frame.
+    if (this.termMeasure?.key === key) return this.termMeasure.dims;
     const dims = this.termFit.proposeDimensions();
     if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return null;
-    return { cols: Math.max(2, Math.min(500, dims.cols)), rows: Math.max(1, Math.min(200, dims.rows)) };
+    const bounded = { cols: Math.max(2, Math.min(500, dims.cols)), rows: Math.max(1, Math.min(200, dims.rows)) };
+    this.termMeasure = { key, dims: bounded };
+    return bounded;
   }
 
   fit() {
@@ -883,6 +896,7 @@ export class Detail {
       const dims = this.measureTerm();
       if (!dims) return;
       const { cols, rows } = dims;
+      if (this.lastSize?.cols === cols && this.lastSize?.rows === rows) { clearTimeout(this.resizeTimer); return; }
       clearTimeout(this.resizeTimer);
       this.resizeTimer = setTimeout(() => {
         if (this.closed || this.tab !== "term" || document.hidden || !this.canAnswer || !this.resizable) return;
