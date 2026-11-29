@@ -29,7 +29,18 @@ type UsageEvent struct {
 	// Cost is a CLI-reported USD amount, not proof of an account charge.
 	Cost    float64
 	HasCost bool
+	// Sources is a bit set: a request copied between CLI and desktop counts once.
+	Sources         UsageSource
+	DisplayModel    string
+	TTFT, Streaming time.Duration
 }
+
+type UsageSource uint8
+
+const (
+	UsageSourceCLI UsageSource = 1 << iota
+	UsageSourceDesktop
+)
 
 type Counters struct {
 	Input     int64 `json:"input_tokens"`

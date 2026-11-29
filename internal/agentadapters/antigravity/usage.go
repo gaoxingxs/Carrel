@@ -46,5 +46,5 @@ func usageLine(p *agentapi.UsageState, data []byte, offset int64) (*agentapi.Usa
 	if o.Model == "" {
 		o.Model = "Unknown"
 	}
-	return &agentapi.UsageEvent{Key: format.Hash(p.Agent + ":" + p.Session + ":" + strconv.FormatInt(*o.Step, 10)), Agent: p.Agent, Session: p.Session, Cwd: p.Cwd, Model: o.Model, Time: o.At, Tokens: t}, nil
+	return &agentapi.UsageEvent{Key: format.Hash(p.Agent + ":" + p.Session + ":" + strconv.FormatInt(*o.Step, 10)), Agent: p.Agent, Session: p.Session, Cwd: p.Cwd, Model: o.Model, Time: o.At, Tokens: t, Sources: agentapi.UsageSourceCLI}, nil
 }

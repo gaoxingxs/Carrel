@@ -1,5 +1,6 @@
-// Package usage reads local provider transcripts. It stores counters and source
-// identities only; prompts, replies, credentials and tool output are discarded.
+// Package usage reads local provider transcripts and accounting metadata. It
+// stores counters and source identities only; prompts, replies, credentials and
+// tool output are discarded.
 package usage
 
 import (
@@ -14,6 +15,12 @@ import (
 // bucket. Providers with inclusive input counters are normalized by the parser.
 type Tokens = agentapi.Tokens
 type Event = agentapi.UsageEvent
+type Source = agentapi.UsageSource
+
+const (
+	SourceCLI     = agentapi.UsageSourceCLI
+	SourceDesktop = agentapi.UsageSourceDesktop
+)
 
 type Diagnostic struct{ Path, Message string }
 type ScanStats struct {
@@ -38,6 +45,7 @@ type Filter struct {
 	Since, Until time.Time // inclusive start, exclusive end
 	Agent, Model string
 	Location     *time.Location
+	Source       Source
 	// MatchProject is supplied by the caller from an immutable project snapshot.
 	MatchProject func(string) bool
 }
@@ -75,6 +83,7 @@ func (g *Group) add(e Event) {
 // match: the event counts under the filter.
 func (f Filter) match(e Event) bool {
 	return e.Tokens.Total() != 0 && (f.Since.IsZero() || !e.Time.Before(f.Since)) && (f.Until.IsZero() || e.Time.Before(f.Until)) &&
+		(f.Source == 0 || e.Sources&f.Source != 0) &&
 		(f.Agent == "" || e.Agent == f.Agent) && (f.Model == "" || e.Model == f.Model) && (f.MatchProject == nil || f.MatchProject(e.Cwd))
 }
 

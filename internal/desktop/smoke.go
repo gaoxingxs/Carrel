@@ -174,6 +174,9 @@ func (a *App) startSmoke(dir string) {
 			case <-time.After(time.Second):
 			}
 		}
+		if os.Getenv("CARREL_SMOKE_DAILY_USAGE") == "1" {
+			a.smokeDailyUsage(dir)
+		}
 		runtime.ReadMemStats(&mem)
 		report := map[string]any{"ptyRoundTrip": ok, "nativeWindow": true, "visible": a.win.IsVisible(), "minimized": a.win.IsMinimized(), "webview": a.win.Page() != nil, "goHeapBytes": mem.HeapAlloc, "goroutines": runtime.NumGoroutine(), "terminalText": t.Text()}
 		report["updatesWhileMinimized"] = minimized && attention == 1

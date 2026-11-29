@@ -185,6 +185,7 @@ func (a *App) titleBar(c *ui.Context) {
 				ui.Text(c, label).FontSize(textSmall).FontWeight(500).ContentTransition(ui.ContentTransition{Numeric: true})
 			}).OnClick(a.nextAttention)
 		}
+		a.dailyButton(c)
 		if list := a.chosenOpeners(); len(list) > 0 && a.state.Project(a.state.ActiveProject) != nil {
 			a.openButton(c, list)
 		}

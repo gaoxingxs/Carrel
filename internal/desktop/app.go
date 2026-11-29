@@ -113,6 +113,7 @@ type App struct {
 	sideSearch      contentSearch
 	searchList      ui.ListState
 	usage           usagePanel
+	daily           dailyPanel
 	chats           map[string]*chatView
 	boardActivity   activityBoard
 	// chatIndexes are what the composer completes from (chatIndexFor).

@@ -21,6 +21,12 @@ func merge(a, b Event) Event {
 	if a.Key == "" {
 		return b
 	}
+	a.Sources |= b.Sources
+	if a.DisplayModel == "" {
+		a.DisplayModel = b.DisplayModel
+	}
+	a.TTFT = max(a.TTFT, b.TTFT)
+	a.Streaming = max(a.Streaming, b.Streaming)
 	a.Tokens = Tokens{Input: max(a.Tokens.Input, b.Tokens.Input), Output: max(a.Tokens.Output, b.Tokens.Output), CacheRead: max(a.Tokens.CacheRead, b.Tokens.CacheRead), CacheWrite: max(a.Tokens.CacheWrite, b.Tokens.CacheWrite), Reasoning: max(a.Tokens.Reasoning, b.Tokens.Reasoning)}
 	if b.HasCost {
 		a.HasCost = true

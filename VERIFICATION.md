@@ -1,5 +1,41 @@
 # 验收记录
 
+## 每日用量合入 main 工作区（2026-11-29）
+
+将 `feat/agy-daily-usage-panel` 的未提交改动合入 `main`（基于 `b1f557a`）。保留 main 的统一 Agent 适配层，来源／显示模型／耗时字段放入 `agentapi.UsageEvent`，日志来源由 Antigravity 适配器提供，数据库账本复用适配器的工作目录元数据。源 worktree 未改动；合并改动及仓库提交规则按用户要求提交，未推送。
+
+- 用量、额度、中文文案、注册表测试与桌面 `TestDaily|TestUsage` 通过；新增回归覆盖日志缓存重载、数据库替代日志且不重复计数，以及缓存中的来源／项目归属／耗时保留。
+- 完整 `go test -tags=mygo_nowebview ./... -count=1 -timeout=10m` 中其余包通过；桌面包的 `TestCommitGenerationDoesNotOverwriteChanges/error` 等待超时，随后在末尾 `TestWorktreeWatchesSharedNestedRefs` 运行期间触及整包 10 分钟上限。独立重跑这两个测试全部通过（提交信息生成 6 个场景约 20 秒，工作树监听约 3 秒）。不将该完整运行记为通过。
+- `go vet -tags=mygo_nowebview ./...`、Windows 原生标签构建、OpenSpec 严格校验与 `git diff --check` 通过。
+- Windows 原生自检通过：可见窗口、`webview=false`、ConPTY 往返、Chat/Terminal 切换；面板读取 15 个本地文件约 615 ms，0 个数据源错误，期间账本显示 153 次调用。当日无调用，额度状态为 `not-running`。测试进程退出码 0，窗口和 Shell 已退出。
+- 可执行文件、原生截图及报告位于 `artifacts/daily-usage-merge/`；本轮未启动 Agent 任务。
+
+## Antigravity 面板对齐修正（2026-11-27）
+
+后续宽度反馈：弹窗由 920 收窄至 600 DIPs，收紧卡片字号与间距，窄窗口指标改为两列，导航允许换行。桌面 `TestDaily` 回归通过，中文／亮暗截图已更新；Windows 程序已重编译。表格纵横滚动、动画与右上角锚点测试继续通过。
+
+针对「仅有额度查看、入口图标重复、缺少展开动画」的反馈，默认页面改为每日账本，补齐费用／调用／Token／缓存命中四项指标、7／30／全部历史、按模型堆叠费用图、账本合计／日均、每日明细与模型／会话下钻、组合筛选、缓存未命中估算，以及小时／日速度图和中位数比较。额度移到独立页，账本保留按进程隔离的周额度观测列。价格使用 2026-11-22 离线快照，本地配置优先，未知价格保持未知。
+
+- 入口为独立仪表盘 SVG，与左下角柱状用量图标不同。动画由覆盖层外层持有，避免新建父节点跳过子节点入场；进入 180 ms、退出 130 ms。像素／位置断言验证进退动画，减少动态效果时无位移，退出副本不阻挡操作。
+- `ui.NewTester` 验证日期／来源／模型／会话／缓存未命中筛选、7／30／全部历史、逐级下钻、退出取消、额度不可用／已保存快照、单进程观测隔离、亮暗中文渲染，以及 800×600 窗口的纵向账本滚动和横向明细时长列。截图在 `artifacts/daily-*.png`。
+- `internal/usage`、`internal/quota`、`internal/i18n` 测试，桌面 `TestDaily|TestUsage`，`go vet -tags=mygo_nowebview ./...`、`git diff --check` 和 OpenSpec 严格校验通过。价格测试覆盖太平洋日期边界、版本隔离、别名与自定义覆盖；统计测试覆盖 400 天上限／周汇总守恒、跨午夜、筛选、未命中估算及样本不足／每日中位基准。
+- 当前 Windows amd64、macOS arm64、Linux amd64 均通过正式标签构建（MyGo 0.10.0）。macOS/Linux 未实机验收，其额度采样仍明确不支持。
+- 最终 Windows 原生自检：15 个本地文件、153 次期间调用，其中当日 152 次，0 个数据源错误；当天估算 $8.393863875、2 个测速模型。本轮 CLI 已退出，额度状态正确为 `not-running`。独立数据目录完整读取约 507 ms；可见原生窗口、ConPTY 往返通过，`webview=false`，退出码 0，测试窗口和 Shell 已退出。
+- 修正后面板帧基准约 **1.16 ms／帧、20.1 KB／534 次分配**；1 万条调用后台构建账本约 **44.5 ms、29.4 MB**。本机 i7-1165G7 单次基准，不能视为跨机器保证；计算不在 UI 线程执行，关闭后停止轮询。
+
+当前程序与真实窗口截图在 `artifacts/daily-usage/Carrel.exe`、`native-daily-usage.png`、`native-daily-calls.png`、`native-daily-speed.png`、`native-daily-quota.png`；自检数据在该目录的 `daily-usage-smoke.json` 与 `smoke.json`。未发送 Google／本地额度 RPC 请求、未启动 Agent 任务、未改系统权限、未提交代码。账号级总成本／额度预测仍不可验证，详细差异见 [统计口径](docs/antigravity-usage.md)。此前完整测试集未退出的限制保留如下，本轮未将其记为通过。
+
+## Antigravity 每日用量（2026-11-27）
+
+- 原生面板入口位于右上角文件管理器按钮左侧，按钮下方右对齐展开。`ui.NewTester` 验证外部点击／Esc 关闭、日期与来源筛选、明细、亮色／暗色／中文／紧凑布局、扫描取消和排队筛选。相关截图位于 `artifacts/daily-*.png`。
+- `go test -tags=mygo_nowebview ./internal/usage ./internal/quota ./internal/i18n`、桌面 `TestDaily|TestUsage` 专项、`go vet -tags=mygo_nowebview ./...`、`git diff --check` 与 OpenSpec 严格校验通过。
+- Windows amd64 正式标签构建、macOS arm64 与 Linux amd64 交叉编译通过。macOS／Linux 未实机运行，支持本地账本，额度读内存适配明确返回不支持；没有更改系统安全设置。
+- Windows 独立数据目录自检：原生窗口可见、`webview=false`、ConPTY 往返通过，面板读取 152 次当日调用，0 个数据源错误，额度采样可用。测试窗口及 Shell 已退出。截图／报告位于 `artifacts/daily-usage/`，Windows 可执行文件为其中的 `Carrel.exe`。
+- 只读实测：15 个源文件共 153 次调用；稳定文件复扫 36–37 ms、读取正文 0 字节。额度首次定位约 304–354 ms，复用位置约 12–16 ms（含进程发现）；面板帧基准约 0.58 ms、13.7 KB／269 次分配。均为本机 i7-1165G7 单次样本；面板关闭后停止轮询。
+- 完整 `go test -tags=mygo_nowebview -p 2 -json -timeout=15m ./...` 未正常结束：测试子进程退出后 Go 主进程仍未返回，已终止该测试进程，**不将该全套运行记为通过**。其中文文案测试使用了编辑前构建，报告两条新增翻译缺失；补全后该包及功能专项均复测通过。原始输出保留在 `artifacts/daily-usage/tests.jsonl`。
+
+额度数据来自已验证 Windows CLI 二进制的现有内存缓存；没有 Google 请求、本地额度 RPC、进程写入或 Agent 任务。日变化仅表示同一 CLI 进程观测区间内的百分点变化，不代表经核实的账号全天消耗。详细口径与限制见 [Antigravity 每日用量](docs/antigravity-usage.md)。
+
 ## 四象限待办合入 MyGo 0.9.2（2026-11-17）
 
 将 `feat/todo` 的 `f4540b3` 与 main 的 `6e69b67` 合并验证。中文翻译表冲突保留双方新增文案；保留 main 的 MyGo 0.9.2、原生构建标签、后台 Diff、系统退出恢复及工作区交互改进。

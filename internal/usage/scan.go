@@ -20,7 +20,7 @@ import (
 	"carrel/internal/agents"
 )
 
-const schemaVersion = 3
+const schemaVersion = 5
 const maxLine = 8 << 20
 const fingerprintBytes = 4096
 
@@ -80,6 +80,7 @@ func (i *Index) Scan(ctx context.Context) Snapshot {
 			prepared[a.Name] = a.Usage.Prepare(i.Roots.For(a.ID))
 		}
 	}
+	agyDB := i.scanAntigravity(ctx, &s, seen, prepared["Antigravity CLI"])
 	complete := true
 	for _, src := range i.sources() {
 		adapter := agentregistry.Get(src.Agent).Usage
@@ -111,7 +112,12 @@ func (i *Index) Scan(ctx context.Context) Snapshot {
 				return nil
 			}
 			path = filepath.Clean(path)
-
+			if src.Agent == "Antigravity CLI" {
+				rel, _ := filepath.Rel(src.Path, path)
+				if agyDB[strings.Split(rel, string(os.PathSeparator))[0]] {
+					return nil
+				}
+			}
 			if seen[path] {
 				return nil
 			}
@@ -169,6 +175,9 @@ func (i *Index) Scan(ctx context.Context) Snapshot {
 	slices.Sort(paths)
 	for _, path := range paths {
 		st := i.files[path]
+		if st.Parser.Agent == "Antigravity CLI" && strings.HasSuffix(path, ".jsonl") && agyDB[st.Parser.Session] {
+			continue
+		}
 		for k, e := range st.Events {
 			all[k] = merge(all[k], e)
 		}
