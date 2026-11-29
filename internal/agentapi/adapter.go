@@ -16,6 +16,7 @@ type Adapter struct {
 	Root         func(home string, env func(string) string) string
 	Launch       Launch
 	Conversation Decoder
+	Transcript   *Transcript
 	Input        *Input
 	Commands     *Commands
 	Diagnostic   func(string) Diagnostic

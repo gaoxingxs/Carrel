@@ -71,7 +71,7 @@ func TestFoundAgentsDoNotDuplicateConversations(t *testing.T) {
 	// Placeholders left by agents that ended go, once the catalog lists
 	// their agents' conversations; one of an agent it does not read stays.
 	stale := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "CodeBuddy Code", Name: "Check OSC 7501", Origin: "detected", Created: start}
-	other2 := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "OpenCode", Name: "opencode", Origin: "detected", Created: start}
+	other2 := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Custom CLI", Name: "custom", Origin: "detected", Created: start}
 	a.state.Sessions = append(a.state.Sessions, stale, other2)
 	a.mergeCatalog()
 	if got := sessionsNamed(a, "Check OSC 7501"); len(got) != 1 || a.state.Session(other2.ID) == nil {
@@ -92,7 +92,7 @@ func TestFoundAgentsDoNotDuplicateConversations(t *testing.T) {
 // with an earlier conversation (-c, resume --last) is bound to the one it
 // then writes to, rather than listed again beside it.
 func TestContinuedConversationIsNotListedAgain(t *testing.T) {
-	for _, agent := range []string{"Codex", "Antigravity CLI"} {
+	for _, agent := range []string{"Codex", "Antigravity CLI", "OpenCode"} {
 		t.Run(agent, func(t *testing.T) {
 			a := testApp(t)
 			t.Cleanup(func() { clear(a.live) })

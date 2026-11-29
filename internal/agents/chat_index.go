@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"carrel/internal/agentapi"
 	"carrel/internal/agentregistry"
 )
 
@@ -20,6 +21,7 @@ const chatRecordLimit = 16 << 20
 // asks for them, so opening a large conversation does not retain its JSONL.
 type ChatRef struct {
 	ID, Kind, Preview, Tool, CallID string
+	SourceKey                       string // opaque record key in a non-file transcript
 	// Target is what a tool call works on (ToolTarget), read while indexing.
 	Target       string
 	At, Offset   int64
@@ -29,21 +31,25 @@ type ChatRef struct {
 
 // ChatIndex is owned by one reader goroutine, never by the UI thread.
 type ChatIndex struct {
-	Agent, Path  string
-	Child        bool
-	Native       *SubagentIndex
-	Embedded     *Subagent
-	embeddedRead bool
-	childStart   int64
-	ordinal      int64
-	Status       ChatStatus
-	Offset       int64
-	info         os.FileInfo
-	boundary     [32]byte
-	head         [32]byte
-	headLen      int
-	seenSize     int64
-	seenMod      int64
+	Agent, Path   string
+	Child         bool
+	Native        *SubagentIndex
+	Embedded      *Subagent
+	embeddedRead  bool
+	childStart    int64
+	ordinal       int64
+	Status        ChatStatus
+	Offset        int64
+	info          os.FileInfo
+	boundary      [32]byte
+	head          [32]byte
+	headLen       int
+	seenSize      int64
+	seenMod       int64
+	storeStamp    string
+	storeRevision string
+	storeRecords  []agentapi.TranscriptRecord
+	storeCache    map[string]storedChat
 	// BytesRead counts transcript bytes, useful for testing incremental work.
 	BytesRead int64
 	// Visit receives the full message during the existing decode. It must not
@@ -57,10 +63,11 @@ type ChatCheckpoint struct {
 	Offset, Size, Modified int64
 	Head, Boundary         [32]byte
 	HeadLen                int
+	Source                 string
 }
 
 func (s *ChatIndex) Checkpoint() ChatCheckpoint {
-	cp := ChatCheckpoint{s.Offset, s.seenSize, s.seenMod, s.head, s.boundary, s.headLen}
+	cp := ChatCheckpoint{Offset: s.Offset, Size: s.seenSize, Modified: s.seenMod, Head: s.head, Boundary: s.boundary, HeadLen: s.headLen, Source: s.storeRevision}
 	if s.info != nil {
 		cp.Size, cp.Modified = s.info.Size(), s.info.ModTime().UnixNano()
 	}
@@ -68,6 +75,12 @@ func (s *ChatIndex) Checkpoint() ChatCheckpoint {
 }
 
 func (s *ChatIndex) Restore(cp ChatCheckpoint) {
+	if store := transcriptStore(s.Agent); store != nil {
+		if cp.Source != "" && cp.Offset >= 0 {
+			s.storeRevision, s.Offset = cp.Source, cp.Offset
+		}
+		return
+	}
 	f, err := os.Open(s.Path)
 	if err != nil {
 		return
@@ -93,6 +106,9 @@ func (s *ChatIndex) Restore(cp ChatCheckpoint) {
 // Scan reads bounded batches. An incomplete line remains unread until the
 // file grows. A replacement, truncation or rewritten boundary resets the view.
 func (s *ChatIndex) Scan(ctx context.Context) (refs []ChatRef, reset, more bool, err error) {
+	if store := transcriptStore(s.Agent); store != nil {
+		return s.scanStore(ctx, store)
+	}
 	if s.Embedded != nil {
 		return s.scanEmbedded(ctx)
 	}
@@ -230,6 +246,9 @@ func chatDigest(f *os.File, start, end int64) [32]byte {
 // Read resolves one immutable reference. A later file rewrite is detected by
 // Scan; callers discard reads whose index generation no longer matches.
 func (s *ChatIndex) Read(ref ChatRef) (ChatMessage, error) {
+	if store := transcriptStore(s.Agent); store != nil {
+		return s.readStore(store, ref)
+	}
 	if s.Embedded != nil {
 		return readEmbeddedMessage(s.Agent, *s.Embedded, ref)
 	}

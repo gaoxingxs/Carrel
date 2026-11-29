@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"carrel/internal/agentproc"
+	"carrel/internal/agentregistry"
 	"carrel/internal/agents"
 	"github.com/egoist/mygo/ui"
 )
@@ -109,7 +110,7 @@ func TestChatTerminalErrorSurvivesBatchedHistoryLoad(t *testing.T) {
 
 func TestChatTerminalErrorsVisibleAcrossProviders(t *testing.T) {
 	for _, d := range agentDefs {
-		if !agents.HasConversation(d.Name) {
+		if !agents.HasConversation(d.Name) || !agentregistry.Get(d.Name).Capabilities().Diagnostics {
 			continue
 		}
 		t.Run(d.Name, func(t *testing.T) {

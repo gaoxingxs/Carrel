@@ -22,6 +22,7 @@ func clone(a agentapi.Adapter) agentapi.Adapter {
 	a.Launch.Executables = slices.Clone(a.Launch.Executables)
 	a.Launch.Packages = slices.Clone(a.Launch.Packages)
 	a.Input = copyOf(a.Input)
+	a.Transcript = copyOf(a.Transcript)
 	a.Sessions = copyOf(a.Sessions)
 	a.Children = copyOf(a.Children)
 	a.Commands = copyOf(a.Commands)
@@ -42,6 +43,9 @@ func clone(a agentapi.Adapter) agentapi.Adapter {
 }
 
 func validate(a agentapi.Adapter) error {
+	if c := a.Transcript; c != nil && (a.Conversation == nil || c.Fingerprint == nil || c.Index == nil || c.Read == nil || c.Mark == nil || c.Receipt == nil) {
+		return errors.New("stored transcripts need a decoder, index, reader and receipt policies")
+	}
 	if c := a.Input; c != nil && (c.Payload == nil || c.Settle == nil) {
 		return errors.New("input needs payload and settle policies")
 	}

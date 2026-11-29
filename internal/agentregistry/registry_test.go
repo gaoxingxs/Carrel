@@ -65,6 +65,7 @@ func TestRegistryRejectsAmbiguousAndIncompleteDefinitions(t *testing.T) {
 		{{ID: "a", Name: "First", Aliases: []string{"old"}}, {ID: "old", Name: "Second"}},
 		{{ID: "a", Name: "First", Aliases: []string{""}}},
 		{{ID: "a", Name: "A", Input: &agentapi.Input{}}},
+		{{ID: "a", Name: "A", Transcript: &agentapi.Transcript{}}},
 		{{ID: "a", Name: "A", Sessions: &agentapi.Sessions{}}},
 		{{ID: "a", Name: "A", Usage: &agentapi.Usage{}}},
 		{{ID: "a", Name: "A", Generate: &agentapi.Generation{}}},
@@ -113,12 +114,12 @@ func TestBuiltinCapabilitiesRemainIndependent(t *testing.T) {
 		}
 	}
 	agy := agentregistry.Get("antigravity").Capabilities()
-	if !agy.Sessions || !agy.Usage || agy.Conversation || agy.Input {
-		t.Fatalf("index-only: %+v", agy)
+	if !agy.Sessions || !agy.Usage || !agy.Conversation || !agy.Input || !agy.Activity || agy.Children || agy.Generation || agy.Diagnostics || agy.Commands {
+		t.Fatalf("Antigravity capabilities: %+v", agy)
 	}
 	open := agentregistry.Get("opencode").Capabilities()
-	if !open.Usage || open.Conversation || open.Sessions {
-		t.Fatalf("database-only: %+v", open)
+	if !open.Usage || !open.Conversation || !open.Sessions || !open.Input || !open.Activity || open.Children || open.Generation || open.Diagnostics || open.Commands {
+		t.Fatalf("OpenCode capabilities: %+v", open)
 	}
 	if !agentregistry.Get("Gemini CLI").Retired || !agentregistry.Get("gemini").Capabilities().Resume {
 		t.Fatal("retired sessions lost resume")

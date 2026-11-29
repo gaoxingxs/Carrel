@@ -12,7 +12,7 @@ Agent 继续由原 CLI 执行。这里读取 provider 的持久化记录，不�
 | Codex | 普通或带命名空间的 `spawn_agent`、调用结果中的 `agent_id`、`collab_*` 事件和 wait 返回的状态；按子线程 ID 查找 rollout。记录提供 `subagent_history_start_ordinal` 时排除继承历史，支持显式 ordinal |
 | CodeBuddy Code | 直接的 Agent 调用和 `callId` / `call_id`；REPL 的 `replPresentation.calls[].subAgent.descriptor` 提供关联与状态；目录发现覆盖缺少上述字段的记录 |
 | Pi | `subagent` 扩展的 `details.results`，包括单任务、并行、链式及嵌套结果。子消息可直接从结果记录中的字节范围读取 |
-| OpenCode、Antigravity CLI | 保持现有 Terminal 界面；Carrel 尚未为这两种 Agent 提供 Chat 正文适配，因此本功能不为它们新增 Chat |
+| OpenCode、Antigravity CLI | 已支持主会话 Chat；原生委派记录尚未适配，不开放原生子会话入口。herdr-core 子终端仍可使用 |
 
 原有四种 Chat provider 的主消息、发送确认和全文搜索仍排除 sidechain。子会话只能在显式打开的读取器中解析，不会混入主会话。CodeBuddy 的驼峰 `callId` 同时用于正常工具结果配对。
 

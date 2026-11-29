@@ -54,6 +54,9 @@ func indexFile(root, path string) bool {
 	if p := filepath.Clean(path); p == antigravityIndexPath(root) || p == filepath.Join(root, "cache", "last_conversations.json") {
 		return true
 	}
+	if rel, err := filepath.Rel(filepath.Join(root, "brain"), path); err == nil && !strings.HasPrefix(rel, "..") && (filepath.Base(path) == "transcript.jsonl" || filepath.Base(path) == "transcript_full.jsonl") {
+		return true
+	}
 	dir := filepath.Join(root, "conversations")
 	return filepath.Dir(path) == dir && (strings.HasSuffix(path, ".db") || strings.HasSuffix(path, ".db-wal"))
 }
@@ -96,7 +99,11 @@ func readAntigravity(root string) ([]agentapi.Record, error) {
 		if title == "" && first != "" {
 			title, rank = first, format.TitleFirst
 		}
-		r := agentapi.Record{Agent: antigravityAgent, ID: id, Cwd: cwd, Path: db, Updated: updated, Created: started, Title: format.Compact(title), TitleRank: rank}
+		transcript := transcriptPath(root, id)
+		if st, err := os.Stat(transcript); err == nil && st.ModTime().After(updated) {
+			updated = st.ModTime()
+		}
+		r := agentapi.Record{Agent: antigravityAgent, ID: id, Cwd: cwd, Path: transcript, Updated: updated, Created: started, Title: format.Compact(title), TitleRank: rank}
 		if r.Created.IsZero() || r.Created.After(updated) {
 			r.Created = updated
 		}
@@ -179,7 +186,7 @@ func WorkspacePath(uris []string) string {
 // asked in it, as its transcript has them, read no further than the
 // metadata window; zero and "" without one.
 func antigravityTranscript(root, id string) (started time.Time, first string) {
-	f, err := os.Open(filepath.Join(root, "brain", id, ".system_generated", "logs", "transcript.jsonl"))
+	f, err := os.Open(transcriptPath(root, id))
 	if err != nil {
 		return time.Time{}, ""
 	}
@@ -216,8 +223,26 @@ func UserRequest(content string) string {
 
 const metadataWindow = 256 << 10
 
+func transcriptPath(root, id string) string {
+	for _, name := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
+		path := filepath.Join(root, "brain", id, ".system_generated", "logs", name)
+		if st, err := os.Stat(path); err == nil && !st.IsDir() {
+			return path
+		}
+	}
+	return "" // The database alone cannot supply Chat; keep Terminal available.
+}
+
 func sessions() *agentapi.Sessions {
 	return &agentapi.Sessions{Index: readAntigravity, IndexFile: indexFile, Watch: func(root string) []string {
-		return []string{root, filepath.Join(root, "cache"), filepath.Join(root, "conversations")}
+		dirs := []string{root, filepath.Join(root, "cache"), filepath.Join(root, "conversations"), filepath.Join(root, "brain")}
+		brain, _ := os.ReadDir(filepath.Join(root, "brain"))
+		for _, d := range brain {
+			if d.IsDir() {
+				base := filepath.Join(root, "brain", d.Name())
+				dirs = append(dirs, base, filepath.Join(base, ".system_generated"), filepath.Join(base, ".system_generated", "logs"))
+			}
+		}
+		return dirs
 	}}
 }

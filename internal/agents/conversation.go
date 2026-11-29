@@ -2,6 +2,7 @@ package agents
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -35,6 +36,32 @@ const (
 // A from below 0 reads the end of the transcript: its last -from bytes,
 // from the first whole line in them.
 func ReadConversation(agent, path string, from int64) ([]Entry, int64, error) {
+	if store := transcriptStore(agent); store != nil {
+		if from < 0 {
+			entries, _, err := readStoreTail(context.Background(), agent, path, -from, nil)
+			records, e := store.Index(context.Background(), path)
+			if err == nil {
+				err = e
+			}
+			return entries, int64(len(records)), err
+		}
+		records, err := store.Index(context.Background(), path)
+		if err != nil {
+			return nil, from, err
+		}
+		if from > int64(len(records)) {
+			from = 0
+		}
+		var entries []Entry
+		for ; from < int64(len(records)); from++ {
+			b, err := store.Read(context.Background(), path, records[from].Key)
+			if err != nil {
+				return entries, from, err
+			}
+			entries = append(entries, ConversationLine(agent, b)...)
+		}
+		return entries, from, nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, 0, err
@@ -88,9 +115,36 @@ type ConversationReader struct {
 	at             int64
 	headLen        int64
 	head, boundary [32]byte
+	storeStamp     string
+	storeRevision  string
 }
 
 func (r *ConversationReader) Scan(tail int64) (entries []Entry, reset bool, err error) {
+	if store := transcriptStore(r.Agent); store != nil {
+		stamp, err := store.Fingerprint(r.Path)
+		if err != nil {
+			return nil, false, err
+		}
+		if stamp == r.storeStamp {
+			return nil, false, nil
+		}
+		records, err := store.Index(context.Background(), r.Path)
+		if err != nil {
+			return nil, false, err
+		}
+		revision := storeRevision(records)
+		if revision == r.storeRevision {
+			r.storeStamp = stamp
+			return nil, false, nil
+		}
+		entries, _, err := readStoreRecords(context.Background(), r.Agent, r.Path, max(1, tail), records, nil)
+		if err != nil {
+			return nil, false, err
+		}
+		r.storeStamp = stamp
+		r.storeRevision = revision
+		return entries, true, nil
+	}
 	f, err := os.Open(r.Path)
 	if err != nil {
 		return nil, false, err
@@ -170,7 +224,7 @@ func toolDetail(input json.RawMessage) string {
 	if json.Unmarshal(input, &m) != nil {
 		return ""
 	}
-	for _, key := range []string{"command", "cmd", "file_path", "path", "filePath", "pattern", "url", "query", "description", "prompt", "code"} {
+	for _, key := range []string{"command", "cmd", "file_path", "path", "filePath", "pattern", "url", "query", "CommandLine", "Path", "TargetFile", "toolSummary", "description", "prompt", "code"} {
 		var v string
 		if json.Unmarshal(m[key], &v) == nil && v != "" {
 			return oneLine(v)

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"carrel/internal/agentadapters/opencode/testfixture"
 	"carrel/internal/agentproc"
 	"carrel/internal/agents"
 	"github.com/egoist/mygo/ui"
@@ -19,10 +20,18 @@ func keyboardFixture(t *testing.T, agent string, messages ...string) (*App, stri
 	a, id, conn := chatFixture(t, 0)
 	a.state.Sessions[0].Agent, a.live[id].Detected.Name = agent, agent
 	var lines strings.Builder
+	if agent == "OpenCode" {
+		_, path := testfixture.Users(t, messages...)
+		a.state.Sessions[0].SourcePath = path
+	}
 	for i, text := range messages {
 		content := []map[string]string{{"type": "input_text", "text": text}}
 		var record any
 		switch agent {
+		case "OpenCode":
+			continue
+		case "Antigravity CLI":
+			record = map[string]any{"step_index": i, "type": "USER_INPUT", "source": "USER_EXPLICIT", "content": text}
 		case "Claude Code":
 			record = map[string]any{"type": "user", "uuid": fmt.Sprint(i), "message": map[string]any{"content": text}}
 		case "Codex":
@@ -39,8 +48,10 @@ func keyboardFixture(t *testing.T, agent string, messages ...string) (*App, stri
 		lines.Write(b)
 		lines.WriteByte('\n')
 	}
-	if err := os.WriteFile(a.state.Sessions[0].SourcePath, []byte(lines.String()), 0600); err != nil {
-		t.Fatal(err)
+	if agent != "OpenCode" {
+		if err := os.WriteFile(a.state.Sessions[0].SourcePath, []byte(lines.String()), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	conn.onWrite = nil
 	tt := ui.NewTester(a.view, 1100, 800)

@@ -31,19 +31,50 @@ type activityCall struct {
 // ActivityReader reads only a recent tail on first use, then appended bytes.
 // It retains no message history and is owned by one background worker.
 type ActivityReader struct {
-	Agent, Path string
-	Value       Activity
-	BytesRead   int64
-	info        os.FileInfo
-	offset      int64
-	modified    int64
-	boundary    [32]byte
-	partial     []byte
-	skip        bool
-	pending     []activityCall
+	Agent, Path   string
+	Value         Activity
+	BytesRead     int64
+	info          os.FileInfo
+	offset        int64
+	modified      int64
+	boundary      [32]byte
+	partial       []byte
+	skip          bool
+	pending       []activityCall
+	storeStamp    string
+	storeRevision string
 }
 
 func (r *ActivityReader) Scan(ctx context.Context) error {
+	if store := transcriptStore(r.Agent); store != nil {
+		stamp, err := store.Fingerprint(r.Path)
+		if err != nil {
+			r.Value = Activity{}
+			return err
+		}
+		if stamp == r.storeStamp {
+			return nil
+		}
+		records, err := store.Index(ctx, r.Path)
+		if err != nil {
+			return err
+		}
+		revision := storeRevision(records)
+		if revision == r.storeRevision {
+			r.storeStamp = stamp
+			return nil
+		}
+		var next = ActivityReader{Agent: r.Agent, Path: r.Path}
+		_, size, err := readStoreRecords(ctx, r.Agent, r.Path, activityWindow, records, func(b []byte) { next.accept(b, 0) })
+		if err != nil {
+			return err
+		}
+		r.Value, r.pending = next.Value, next.pending
+		r.BytesRead += size
+		r.storeStamp = stamp
+		r.storeRevision = revision
+		return nil
+	}
 	f, err := os.Open(r.Path)
 	if err != nil {
 		r.Value, r.pending = Activity{}, nil

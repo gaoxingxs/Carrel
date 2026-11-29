@@ -86,7 +86,7 @@ func TestConversationOfEachAgent(t *testing.T) {
 	if cc[1].Text != "go test ./... …" || cc[2].Text != "/review" {
 		t.Fatalf("claude: %+v", cc)
 	}
-	if !HasConversation("Claude Code") || HasConversation("Antigravity CLI") {
+	if !HasConversation("Claude Code") || !HasConversation("Antigravity CLI") || !HasConversation("OpenCode") || HasConversation("Gemini CLI") {
 		t.Fatal("offered for the wrong agents")
 	}
 }

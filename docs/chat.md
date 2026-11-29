@@ -8,11 +8,11 @@ Carrel 的桌面 Chat 使用 MyGo v0.10.0 Native UI。Agent 仍由原有 CLI 命
 
 Agent 自带的子智能体可从 Chat 顶部入口和委派调用下的卡片查看，使用独立的只读原生消息列表。兼容范围、记录格式与资源策略见 [原生子智能体](native-subagents.md)。
 
-- Claude Code、Codex、Pi、CodeBuddy Code 的持久化记录支持 Chat / Terminal 切换；切换不会启动第二个 Agent。尚未绑定记录时显示原终端。
+- Claude Code、Codex、Pi、CodeBuddy Code、Antigravity CLI、OpenCode 的持久化记录支持 Chat / Terminal 切换；切换不会启动第二个 Agent。尚未绑定记录时显示原终端。
 - 右侧短横线导航可悬停查看提问并点击跳转。Chat 右上角搜索按钮、Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开内联全文搜索，无搜索弹窗。Enter / Shift+Enter 定位下一处 / 上一处，Esc 关闭；命中工具输出时自动展开。左侧搜索和快捷搜索支持跨会话全文查找，详见 [全文搜索与性能](search.md)。
-- 上翻阅读时，新消息不会抢滚动位置；“Jump to latest”恢复跟随。分屏分别保存阅读位置和草稿。
+- 上翻阅读时，追加消息不会抢滚动位置；“Jump to latest”恢复跟随。分屏分别保存阅读位置和草稿。
 - 模型请求失败以红色错误消息显示：读取 Codex 的 `event_msg/error`、Claude 的 API 错误回复、Pi 的 `stopReason:error/errorMessage` 和 CodeBuddy 的 `providerData.error`（含 `skipRun`）。Pi 的部分回复保留，错误另列；用户主动中止与元数据不会被当成 API 失败。
-- 仅显示在终端的错误（例如 Codex 的 `Selected model is at capacity`）通过现有可见终端探测显示在输入框上方，可直接打开 Terminal。解析限制为末尾 100 行／32 KiB，提示最多保留 4 KiB；不增加定时器和终端读取。新输入、屏幕恢复、后续回复、断连或进程变更后清理过期提示。普通正文及工具的编译错误不按关键词泛化为 CLI 失败；没有 Chat 适配的 OpenCode、Antigravity CLI 继续显示原终端。
+- 仅显示在终端的错误（例如 Codex 的 `Selected model is at capacity`）通过现有可见终端探测显示在输入框上方，可直接打开 Terminal。解析限制为末尾 100 行／32 KiB，提示最多保留 4 KiB；不增加定时器和终端读取。新输入、屏幕恢复、后续回复、断连或进程变更后清理过期提示。普通正文及工具的编译错误不按关键词泛化为 CLI 失败；OpenCode、Antigravity CLI 尚未适配终端错误识别，可在 Terminal 查看此类错误。
 - 支持 Markdown 与代码复制。参考 [Orca](https://github.com/stablyai/orca) 的 Chat UI：连续的工具调用合成一行（“读取了 2 个文件，运行了 1 条命令”），失败数单独标出，展开后每次调用一行（动作 + 文件/命令/模式），再展开看输入、diff 和输出；读写文件的调用可直接打开文件。目标在增量索引时从工具输入中取出，不额外读取正文。用户消息为右侧气泡，过长时折叠；时间与复制在悬停时出现，不占行高；Agent 工作中时末行显示已用时间。超过 12,000 字节的正文可在原生弹窗查看全文：Markdown 内容和读取 `.md` / `.markdown` / `.mdx` 文件的输出默认渲染，支持切换源码；普通文本、JSON、已知代码文件、错误和原始工具输入默认按原文显示。全文复制始终保留原始文本；Markdown 文件预览去除读取工具添加的连续行号前缀，相对链接与图片按文件所在目录解析。对话、工具输出和搜索结果共用这一行为。
 - Enter 发送，Shift+Enter 换行；中文输入法组词时不发送。普通消息最多 64 KiB。
 - Esc 通过同一个终端连接发送给 CLI，中止当前任务或退出 CLI 菜单；补全、搜索和应用弹窗优先处理 Esc。取消时停止尚未发出的 Enter 和排队消息，草稿保留。发送前在后台核对进程，退出、断连或切换终端后不向旧目标输入。
@@ -35,7 +35,7 @@ Agent 自带的子智能体可从 Chat 顶部入口和委派调用下的卡片�
 
 `TestChatNativePTYModelPicker` 在 Windows ConPTY 中运行本地模拟 CLI，验证输入 `/model`、选择模型、选择思考等级、实际结果写盘和进程退出后的输入保护。未调用真实模型。`ui.NewTester` 覆盖补全、草稿保留、菜单布局与会话仓库的分支切换；Git 测试覆盖冲突拒绝、过期分支和 worktree 占用。
 
-键盘回归按四种 Chat 智能体各自的记录格式验证 Esc 与输入历史，覆盖分屏隔离、中文组词、补全／搜索优先、长消息完整读取、附件及草稿恢复、取消延迟 Enter 和过期进程保护。`TestChatNativePTYModelPicker` 与 `TestChatHerdrCoreKeyboard` 还用本地模拟 CLI 验证任务中止后进程继续存活、Esc 退出菜单、↑ 重用命令及最终进程退出；后者需设置 `CARREL_TEST_HC=1` 和 `MYGO_GHOSTTY_VT`。OpenCode、Antigravity CLI 目前没有 Chat 记录适配，继续使用原生 Terminal 键盘行为。
+键盘回归按六种 Chat 智能体各自的记录格式验证 Esc 与输入历史，覆盖分屏隔离、中文组词、补全／搜索优先、长消息完整读取、附件及草稿恢复、取消延迟 Enter 和过期进程保护。`TestChatNativePTYModelPicker` 与 `TestChatHerdrCoreKeyboard` 还用本地模拟 CLI 验证任务中止后进程继续存活、Esc 退出菜单、↑ 重用命令及最终进程退出；后者需设置 `CARREL_TEST_HC=1` 和 `MYGO_GHOSTTY_VT`。OpenCode、Antigravity CLI 已加入历史、Esc 和模拟 CLI 发送回归；其专属菜单和问卷布局未完成逐版本验证。
 
 ## 在 Chat 回答
 
@@ -68,10 +68,10 @@ Agent 自带的子智能体可从 Chat 顶部入口和委派调用下的卡片�
 
 ## 性能与资源
 
-`CLI JSONL → 后台增量索引 → 可见正文按需读取 → 原生虚拟列表`。索引保存 ID、角色、时间、工具关联、文件偏移及最多约 320 字节的摘要，正文保留在原文件。
+`CLI JSONL / SQLite → 后台索引 → 可见正文按需读取 → 原生虚拟列表`。索引保存 ID、角色、时间、工具关联、文件偏移及最多约 320 字节的摘要，正文保留在原文件。
 
 - 可见 Chat 每 250 ms 检查文件；文件不变时不重读正文。隐藏视图停止轮询并释放正文缓存。
-- 每批最多 512 条记录、约 2 MiB；单条记录最多 16 MiB。每批等待 UI 消费后继续，避免后台积压。
+- JSONL 每批最多 512 条记录，SQLite 最多 128 条，约 2 MiB；单条记录最多 16 MiB。每批等待 UI 消费后继续，避免后台积压。
 - 正文缓存最多 80 项、约 8 MiB；单个大条目允许超过预算，但仍受记录大小限制。
 - 问题探测仅在可见 Chat 的相关活动之后或等待回答时进行，每秒最多两次，同时最多一个读取。解析限于末尾 100 行 / 32 KiB。
 - 分步输入期间暂时以 60 ms 间隔观察回显；完成或中断后恢复普通探测频率。终端读取、解析及进程检查都在后台，UI 状态只在主线程修改。
@@ -89,7 +89,7 @@ Windows / Intel Core i7-1165G7 / MyGo v0.9.2。`ui.NewTester` 覆盖消息锚点
 
 本轮基准（与全套检查同时运行）：万条消息约 1.06 ms/frame、4,880 B/frame；空闲索引约 0.28 ms/op、488 B/op；问题解析约 0.14 ms/op、5,948 B/op。此前空闲环境测得万条消息约 0.61 ms/frame。基准是 CPU 测试帧，不代表 GPU FPS 或端到端响应时间，也不包括 MyGo 复制终端文本的成本。本轮原生窗口自检峰值工作集约 146 MiB，报告时 Go 堆约 18 MiB；包含整个应用的文件树、Git、终端及窗口资源，不是 Chat 的净增量。
 
-Chat 的更新取决于 CLI 写盘，不能保证逐 token 显示；记录按持久化顺序展示，目前没有重建 Pi 分支、Claude rewind 等活动分支视图。全文搜索覆盖当前支持的四种 Agent 的完整文本记录，范围与显示边界见 [全文搜索](search.md)。
+Chat 的更新取决于 CLI 写盘，不能保证逐 token 显示；记录按持久化顺序展示，目前没有重建 Pi 分支、Claude rewind 等活动分支视图。全文搜索覆盖当前支持的六种 Agent 的可读取文本记录，范围与显示边界见 [全文搜索](search.md)。
 
 ## 参考
 

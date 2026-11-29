@@ -77,11 +77,19 @@ func TestCatalogReadsAntigravityIndex(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("conversations %+v", items)
 	}
-	if r := got["c-named"]; r.Agent != "Antigravity CLI" || r.Cwd != work || r.Title != "改一下讲稿" || r.Path != filepath.Join(agy, "conversations", "c-named.db") {
+	if r := got["c-named"]; r.Agent != "Antigravity CLI" || r.Cwd != work || r.Title != "改一下讲稿" || r.Path != "" {
 		t.Fatalf("indexed %+v", r)
 	}
 	if r := got["c-late"]; r.Cwd != work || r.Title != "看下这个 PPT" || !r.Created.Equal(time.Date(2026, 11, 11, 2, 12, 49, 0, time.UTC)) {
 		t.Fatalf("not yet indexed %+v", r)
+	}
+	full := filepath.Join(agy, "brain", "c-late", ".system_generated", "logs", "transcript_full.jsonl")
+	writeFixture(t, full, `{"step_index":0,"type":"USER_INPUT","content":"full request"}`+"\n")
+	items, _ = c.Scan(context.Background())
+	for _, r := range items {
+		if r.ID == "c-late" && r.Path != full {
+			t.Fatalf("full transcript not preferred: %+v", r)
+		}
 	}
 	if !(Roots{Antigravity: agy}).antigravityFile(filepath.Join(agy, "conversations", "c-named.db-wal")) || (Roots{Antigravity: agy}).antigravityFile(filepath.Join(agy, "brain", "x")) {
 		t.Fatal("antigravity changes misread")

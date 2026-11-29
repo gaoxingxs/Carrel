@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"os"
 	"regexp"
 	"runtime"
 	"slices"
@@ -291,8 +290,9 @@ func (a *App) deliverChat(id string, v *chatView, o *chatOutgoing) {
 		if !p.marked {
 			// File work stays off the UI thread. A missing transcript is
 			// created by the CLI on the first message.
-			if info, err := os.Stat(p.receipt.Path); err == nil {
-				p.receipt.Offset = info.Size()
+			if err := p.receipt.Mark(); err != nil {
+				errText = err.Error()
+				return
 			}
 			p.marked = true
 		}

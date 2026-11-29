@@ -53,7 +53,7 @@ type Index struct {
 }
 type sourceStamp struct {
 	agent, path string
-	size, mod   int64
+	fingerprint string
 }
 
 func New(path string) *Index {
@@ -251,12 +251,12 @@ func (s *Index) syncBatch(ctx context.Context, src Source) (more bool, retErr er
 	if old, ok := s.stamps[src.ID]; ok && old.agent == src.Agent && old.path == src.Path && src.Version != 0 && s.versions[src.ID] == src.Version && time.Since(s.checked[src.ID]) < 2*time.Second {
 		return false, nil
 	}
-	info, err := os.Stat(src.Path)
+	fingerprint, err := agents.ConversationFingerprint(src.Agent, src.Path)
 	if err != nil {
 		delete(s.stamps, src.ID)
 		return false, err
 	}
-	stamp := sourceStamp{src.Agent, src.Path, info.Size(), info.ModTime().UnixNano()}
+	stamp := sourceStamp{src.Agent, src.Path, fingerprint}
 	defer func() {
 		if retErr == nil && !more {
 			s.checked[src.ID], s.versions[src.ID] = time.Now(), src.Version

@@ -16,7 +16,7 @@
 
 在终端里直接运行 `claude`、`codex` 等 CLI 也会被识别，并加入项目的会话列表。
 
-Claude Code、Codex、Pi 和 CodeBuddy 的会话支持原生 **Chat / Terminal** 双视图。CLI 继续在原终端运行，Chat 增量读取其会话记录；切换视图不启动第二个 Agent，不使用 ACP。右侧提问导航可定位用户消息；Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开右上角内联全文搜索，支持提问、AI 回复和工具输入输出，高亮命中内容。左侧搜索与快捷搜索也可查找完整对话并直达命中位置，详见 [全文搜索](docs/search.md)。上翻阅读时新消息不会抢滚动位置，“回到最新”恢复跟随。工具输出默认折叠，长消息可打开全文。可识别的问卷在 Chat 中支持单选、多选、自定义回答、补充说明、连续问题、字段填写和最终确认；每一步核对 CLI 状态，返回问题时保留草稿。详情与验证边界见 [Chat 视图](docs/chat.md)。
+Claude Code、Codex、Pi、CodeBuddy Code、Antigravity CLI 和 OpenCode 的会话支持原生 **Chat / Terminal** 双视图。CLI 继续在原终端运行，Chat 读取其持久化记录；切换视图不启动第二个 Agent，不使用 ACP。右侧提问导航可定位用户消息；Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开右上角内联全文搜索，支持提问、AI 回复和工具输入输出，高亮命中内容。左侧搜索与快捷搜索也可查找完整对话并直达命中位置，详见 [全文搜索](docs/search.md)。上翻阅读时追加消息不会抢滚动位置，“回到最新”恢复跟随；源记录改写或删除时重新建立视图。工具输出默认折叠，长消息可打开全文。可识别的问卷在 Chat 中支持单选、多选、自定义回答、补充说明、连续问题、字段填写和最终确认；每一步核对 CLI 状态，返回问题时保留草稿。详情见 [Chat 视图](docs/chat.md)，各 Agent 的命令、模型菜单、子会话等差异见 [能力表](docs/agent-adapters.md)。
 
 项目列表上方的 **Tasks / 待办** 提供四象限任务面板：先记录，再选择项目和 Agent 开始执行；每个任务创建独立工作树，自动传入任务内容。支持拖动调整象限、搜索、完成和恢复。Windows/Linux 快捷键 Ctrl+Shift+D，macOS ⌘D。详见 [交互调研与性能验证](docs/tasks.md)。
 

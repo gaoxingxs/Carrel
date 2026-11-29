@@ -9,7 +9,7 @@ import (
 
 // toolTargetKeys are the fields of a tool's input that name what it works
 // on, the most telling first: a file, a command, a pattern, a page.
-var toolTargetKeys = []string{"file_path", "notebook_path", "filePath", "command", "cmd", "pattern", "query", "url", "path", "file", "description", "prompt"}
+var toolTargetKeys = []string{"file_path", "notebook_path", "filePath", "command", "cmd", "pattern", "query", "url", "path", "file", "CommandLine", "Path", "TargetFile", "toolSummary", "description", "prompt"}
 
 // toolTargetFields find the same fields in an input that does not decode,
 // as one cut short.

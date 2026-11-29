@@ -3,6 +3,7 @@ package agents
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -19,12 +20,40 @@ type ChatReceipt struct {
 	Offset      int64
 	partial     []byte
 	skip        bool
+	marked      bool
+}
+
+// Mark is called before writing to the PTY, on the sending worker.
+func (r *ChatReceipt) Mark() error {
+	if store := transcriptStore(r.Agent); store != nil {
+		mark, err := store.Mark(context.Background(), r.Path)
+		if err != nil {
+			return err
+		}
+		r.Offset = mark
+		r.marked = true
+		return nil
+	}
+	info, err := os.Stat(r.Path)
+	if err == nil {
+		r.Offset = info.Size()
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return err
 }
 
 // Find reports whether the CLI recorded text as a user message, or for
 // Claude Code as queued input that it will submit after the current turn.
 // A missing transcript is not an error: a new session creates it on send.
 func (r *ChatReceipt) Find(text string) (bool, error) {
+	if store := transcriptStore(r.Agent); store != nil {
+		if !r.marked {
+			return false, nil
+		}
+		return store.Receipt(context.Background(), r.Path, r.Offset, receiptText(text))
+	}
 	f, err := os.Open(r.Path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil

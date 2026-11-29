@@ -1,6 +1,6 @@
 # 完整对话搜索
 
-搜索 Claude Code、Codex、Pi、CodeBuddy Code 的提问、AI 回复、工具输入和工具输出。使用现有 CLI 会话文件，不启动 Agent、不发送请求、不上传内容。
+搜索 Claude Code、Codex、Pi、CodeBuddy Code、Antigravity CLI、OpenCode 的提问、AI 回复、工具输入和工具输出。使用现有 CLI 持久化记录，不启动 Agent、不发送请求、不上传内容。OpenCode 从只读 SQLite/WAL 懒读；Antigravity 受源 transcript 自身截断范围限制。格式与能力差异见 [Agent 适配](agent-adapters.md)。
 
 ## 交互
 
