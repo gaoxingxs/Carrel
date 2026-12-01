@@ -255,6 +255,7 @@ func (a *App) markSeen() {
 func (a *App) markSeenOne(id string) {
 	if a.watching(id) {
 		a.acknowledgeStatus(id)
+		a.dismissPhoneAlert(id, a.live[id])
 	}
 }
 
