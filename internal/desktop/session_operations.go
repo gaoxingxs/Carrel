@@ -572,7 +572,7 @@ func (h phoneHost) stopSessionObserved(ctx context.Context, op remote.Operation,
 		if live != r.live || live.RunID != op.RunID {
 			return errors.New("stale_session_run")
 		}
-		a.snapshotTerminal(r.id, live)
+		a.snapshotTerminal(r.id, live, true)
 		if !r.coreMode {
 			live.gen++ // its close callback must not erase the retained snapshot
 		}

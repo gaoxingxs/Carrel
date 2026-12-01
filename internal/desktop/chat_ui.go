@@ -32,8 +32,12 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		paneNotice(c, "file", T("Couldn't read the conversation"), red, func() { iconButton(c, "chat-read-error", "more", v.err).Size(24, 24) })
 	}
 	a.nativeChatEntry(c, v)
+	v.working = l.Running && !l.History && l.Status.State == "working" && len(v.rows) > 0 && v.refs[len(v.refs)-1].Kind != "error" && a.chatLiveError(id, v) == ""
+	v.workingSince = l.Status.Since
+	v.settleOutbox()
+	a.pumpChat(id, v)
 	ui.Box(c.Key("chat-body")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		if len(v.refs) == 0 {
+		if len(v.refs) == 0 || v.loading && !v.listShown {
 			ui.Column(c).Fill().Center().Gap(10).Children(func() {
 				agentIcon(c, v.agent, 34)
 				label := T("Start a conversation")
@@ -47,16 +51,13 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 					button(c, "chat-empty-terminal", T("Open terminal")).OnClick(func() { v.terminal = true })
 				}
 			})
+			return
 		}
 		if v.md.Theme == nil || v.md.Theme.FontSize != textTitle {
 			v.md.Theme = &markdown.Theme{FontSize: textTitle, LineHeight: 1.55}
 		}
 		v.md.Theme.CodeFont = a.monoFont()
 		// The top leaves room for the floating switch, the right for the rail.
-		v.working = l.Running && !l.History && l.Status.State == "working" && len(v.rows) > 0 && v.refs[len(v.refs)-1].Kind != "error" && a.chatLiveError(id, v) == ""
-		v.workingSince = l.Status.Since
-		v.settleOutbox()
-		a.pumpChat(id, v)
 		n := len(v.rows)
 		if v.working {
 			n++
@@ -65,6 +66,7 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		if v.outline {
 			top = 90
 		}
+		v.listShown = true
 		list := ui.List(c.Key("chat-messages"), &v.list, n, func(i int) { a.chatRow(c, v, i) }).Grow(1).FillWidth().MinHeight(0).Padding(top, 36, 24, 20)
 		// Messages scrolled up fade out under the switch rather than pass
 		// behind it.

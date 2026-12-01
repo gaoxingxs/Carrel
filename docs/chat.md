@@ -11,6 +11,7 @@ Agent 自带的子智能体可从 Chat 顶部入口和委派调用下的卡片�
 - Claude Code、Codex、Pi、CodeBuddy Code、Antigravity CLI、OpenCode 的持久化记录支持 Chat / Terminal 切换；切换不会启动第二个 Agent。尚未绑定记录时显示原终端。
 - 右侧短横线导航可悬停查看提问并点击跳转。Chat 右上角搜索按钮、Ctrl+F / Ctrl+Shift+F（macOS ⌘F）打开内联全文搜索，无搜索弹窗。Enter / Shift+Enter 定位下一处 / 上一处，Esc 关闭；命中工具输出时自动展开。左侧搜索和快捷搜索支持跨会话全文查找，详见 [全文搜索与性能](search.md)。
 - 上翻阅读时，追加消息不会抢滚动位置；“Jump to latest”恢复跟随。分屏分别保存阅读位置和草稿。
+- 打开长会话时先在后台完成历史索引，消息列表第一帧直接显示末尾；历史分批加载和首次正文补全不播放跟随动画。切回已打开的会话保留阅读位置，补齐离开期间的记录时不滚屏；正常新回复继续平滑跟随。
 - 模型请求失败以红色错误消息显示：读取 Codex 的 `event_msg/error`、Claude 的 API 错误回复、Pi 的 `stopReason:error/errorMessage` 和 CodeBuddy 的 `providerData.error`（含 `skipRun`）。Pi 的部分回复保留，错误另列；用户主动中止与元数据不会被当成 API 失败。
 - 仅显示在终端的错误（例如 Codex 的 `Selected model is at capacity`）通过现有可见终端探测显示在输入框上方，可直接打开 Terminal。解析限制为末尾 100 行／32 KiB，提示最多保留 4 KiB；不增加定时器和终端读取。新输入、屏幕恢复、后续回复、断连或进程变更后清理过期提示。普通正文及工具的编译错误不按关键词泛化为 CLI 失败；OpenCode、Antigravity CLI 尚未适配终端错误识别，可在 Terminal 查看此类错误。
 - 支持 Markdown 与代码复制。参考 [Orca](https://github.com/stablyai/orca) 的 Chat UI：连续的工具调用合成一行（“读取了 2 个文件，运行了 1 条命令”），失败数单独标出，展开后每次调用一行（动作 + 文件/命令/模式），再展开看输入、diff 和输出；读写文件的调用可直接打开文件。目标在增量索引时从工具输入中取出，不额外读取正文。用户消息为右侧气泡，过长时折叠；时间与复制在悬停时出现，不占行高；Agent 工作中时末行显示已用时间。超过 12,000 字节的正文可在原生弹窗查看全文：Markdown 内容和读取 `.md` / `.markdown` / `.mdx` 文件的输出默认渲染，支持切换源码；普通文本、JSON、已知代码文件、错误和原始工具输入默认按原文显示。全文复制始终保留原始文本；Markdown 文件预览去除读取工具添加的连续行号前缀，相对链接与图片按文件所在目录解析。对话、工具输出和搜索结果共用这一行为。
@@ -78,6 +79,8 @@ Agent 自带的子智能体可从 Chat 顶部入口和委派调用下的卡片�
 - MyGo `Text()` 会复制终端文本及滚动历史，因此终端历史上限仍影响读取开销；限制解析尾部并不能消除这部分复制。
 
 ## 验证
+
+`TestChatHistoryOpensAtEndWithoutScrolling` 用 2,048 条消息和末尾元数据验证分批索引：历史未读完时不构建消息行、不请求正文，列表首次显示和正文补全时均停在末尾；后续新回复恢复平滑跟随。`TestChatReactivationPreservesPositionWithoutAnimatingBacklog` 覆盖停在底部和上翻阅读两种状态下的隐藏、返回及后台新增消息。
 
 Windows / Intel Core i7-1165G7 / MyGo v0.9.2。`ui.NewTester` 覆盖消息锚点、万条消息虚拟列表、保留滚动位置、工具结果、日志追写和替换、分屏，以及问卷的过期拒绝、重复点击、草稿保留、超时和外部输入中断。
 

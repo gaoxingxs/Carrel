@@ -116,8 +116,8 @@ func (a *App) phoneDirectory() []remote.DirectoryEntry {
 
 // rememberTerminal keeps a stopped unbound terminal available after its tab
 // closes. Bound conversations already have a durable workspace record.
-func (a *App) rememberTerminal(id string, l *liveSession) {
-	if l.History || l.SessionID != "" || a.state.Session(id) != nil {
+func (a *App) rememberTerminal(id string, l *liveSession, closing bool) {
+	if l.History || l.Running && !closing || l.SessionID != "" || a.state.Session(id) != nil {
 		return
 	}
 	if t := a.terminalInfo(id); t != nil {

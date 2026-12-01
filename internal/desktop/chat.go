@@ -115,6 +115,9 @@ type chatView struct {
 	child        *agents.Subagent
 	rootPath     string
 	owner        string
+	// listShown stays false until the initial index reaches its end, so
+	// historical batches never appear as a stream of new messages.
+	listShown bool
 }
 
 func (a *App) chatSource(id string) *workspace.Session {
@@ -173,7 +176,7 @@ func (a *App) chatFor(id string) *chatView {
 	}
 	v.list.Key = v.rowKey
 	v.owner = id
-	v.list.FollowEnd, v.list.FollowAnimation = true, &ui.Smooth
+	v.list.FollowEnd = true
 	v.md.OnLink = func(url string) {
 		a.followLink(&document{Path: filepath.Join(v.cwd, "conversation.md"), md: &v.md}, url)
 	}
@@ -208,6 +211,9 @@ func (a *App) syncChatViews() {
 		active := shown && !v.terminal
 		if active != v.active {
 			v.active = active
+			// Returning to a pane restores its place without animating the
+			// backlog or the bodies reloaded after its cache was released.
+			v.list.FollowAnimation = nil
 			select {
 			case <-v.activity:
 			default:
@@ -262,6 +268,8 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 	first := true
 	var lastStatus agents.ChatStatus
 	var lastNative uint64
+	// The final batch may contain only metadata, but must end loading.
+	var lastMore bool
 	// One batch in flight bounds memory and main-thread work while opening
 	// large histories. A hidden window cannot accumulate unbounded closures.
 	deliver := func(fn func()) bool {
@@ -332,7 +340,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 			}
 		})
 	}
-	scan := func() bool {
+	scan := func(catchUp bool) bool {
 		if reader.Path == "" && v.child != nil {
 			if time.Now().Before(resolveAfter) {
 				return true
@@ -373,13 +381,19 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 				children = native.Snapshot()
 			}
 			status := reader.Status
-			if len(refs) > 0 || reset || msg != lastError || first || status != lastStatus || changedNative {
+			if len(refs) > 0 || reset || msg != lastError || first || status != lastStatus || changedNative || more != lastMore {
 				g := generation
 				if !deliver(func() {
 					v.err = msg
 					if reset {
 						v.reset(g)
 						v.loading = true
+					}
+					if len(refs) > 0 {
+						v.list.FollowAnimation = nil
+						if v.listShown && !v.loading && !catchUp && !more {
+							v.list.FollowAnimation = &ui.Smooth
+						}
 					}
 					v.append(refs)
 					if reset || len(refs) > 0 {
@@ -406,6 +420,7 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 			lastError = msg
 			lastStatus = status
 			lastNative = native.Revision
+			lastMore = more
 			first = false
 			if !more {
 				return true
@@ -439,14 +454,14 @@ func (a *App) readChat(ctx context.Context, id string, v *chatView, bases []stri
 		case active = <-v.activity:
 			if active {
 				tick.Reset(250 * time.Millisecond)
-				if !scan() {
+				if !scan(true) {
 					return
 				}
 			} else {
 				tick.Stop()
 			}
 		case <-tick.C:
-			if active && !scan() {
+			if active && !scan(false) {
 				return
 			}
 		case req := <-v.reads:
@@ -474,7 +489,8 @@ func (v *chatView) reset(g uint64) {
 	v.pending = map[string]bool{}
 	v.cacheBytes = 0
 	v.generation = g
-	v.list = ui.ListState{Key: v.rowKey, FollowEnd: true, FollowAnimation: &ui.Smooth}
+	v.list = ui.ListState{Key: v.rowKey, FollowEnd: true}
+	v.listShown = false
 }
 
 func (v *chatView) append(refs []agents.ChatRef) {

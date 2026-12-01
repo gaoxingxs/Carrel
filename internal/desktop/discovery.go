@@ -70,6 +70,14 @@ func (a *App) mergeCatalog() {
 			changed = true
 		}
 	}
+	// Earlier versions persisted a task's still-starting terminal before
+	// discovering its transcript. The task keeps the exact identity pair,
+	// including after that terminal has exited or the app has restarted.
+	for _, task := range a.state.Tasks {
+		if a.mergeTerminalRecord(task.TerminalID, task.SessionID) {
+			changed = true
+		}
+	}
 	if a.dropVanished() {
 		changed = true
 	}
@@ -230,7 +238,7 @@ func (a *App) associateConversation(terminalID string, l *liveSession) bool {
 	// Keep a binding until a process-owned rollout proves the CLI changed
 	// conversations. PID and directory timestamps alone cannot identify /new.
 	if s := a.state.Session(l.SessionID); s != nil && s.ExternalID != "" && (l.transcript == "" || workspace.SamePath(s.SourcePath, l.transcript)) {
-		return false
+		return a.mergeTerminalRecord(terminalID, s.ID)
 	}
 	if a.terminalInfo(terminalID) == nil {
 		return false
@@ -283,7 +291,44 @@ func (a *App) associateConversation(terminalID string, l *liveSession) bool {
 		a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(x workspace.Session) bool { return x.ID == old })
 		a.forget(old)
 	}
+	a.mergeTerminalRecord(terminalID, s.ID)
 	a.applyBaseline(l)
+	return true
+}
+
+// mergeTerminalRecord folds a launch snapshot into its confirmed agent
+// conversation. Never infer identity from a shared worktree or title, and
+// never consume an independent shell's history.
+func (a *App) mergeTerminalRecord(terminalID, sessionID string) bool {
+	if terminalID == "" || sessionID == "" || terminalID == sessionID {
+		return false
+	}
+	src, dst := a.state.Session(terminalID), a.state.Session(sessionID)
+	if src == nil || dst == nil || src.Origin != "terminal" || src.ExternalID != "" || src.SourcePath != "" || src.Agent == "Shell" || src.Agent != dst.Agent || dst.ExternalID == "" || src.ProjectID != dst.ProjectID || !workspace.SamePath(src.Cwd, dst.Cwd) {
+		return false
+	}
+	if src.CustomName && !dst.CustomName {
+		dst.Name, dst.CustomName = src.Name, true
+	}
+	a.rebindSessionTree(terminalID, sessionID)
+	if l := a.live[terminalID]; l == nil || l.History {
+		if l != nil {
+			_ = l.Term.Close()
+			delete(a.live, terminalID)
+		}
+		if a.state.ActiveSession == terminalID {
+			a.state.ActiveSession = sessionID
+			a.restoreHistory(sessionID)
+		}
+		for key, view := range a.checkoutViews {
+			if view.Session == terminalID {
+				view.Session = sessionID
+				a.checkoutViews[key] = view
+			}
+		}
+	}
+	a.state.Sessions = slices.DeleteFunc(a.state.Sessions, func(s workspace.Session) bool { return s.ID == terminalID })
+	a.forget(terminalID)
 	return true
 }
 
@@ -601,11 +646,11 @@ func (a *App) sessionSelected(id string) bool {
 	}
 	return false
 }
-func (a *App) snapshotTerminal(id string, l *liveSession) {
+func (a *App) snapshotTerminal(id string, l *liveSession, closing ...bool) {
 	if l == nil || l.Term == nil {
 		return
 	}
-	a.rememberTerminal(id, l)
+	a.rememberTerminal(id, l, a.closing.Load() || len(closing) > 0 && closing[0])
 	sid := l.SessionID
 	if sid == "" {
 		sid = id
@@ -644,7 +689,7 @@ func (a *App) createTerminalIn(p *workspace.Project) {
 
 func (a *App) closeTerminal(id string) {
 	if l := a.live[id]; l != nil {
-		a.snapshotTerminal(id, l)
+		a.snapshotTerminal(id, l, true)
 		_ = l.Term.Close()
 		delete(a.live, id)
 		// Closing the view only detaches a core terminal; closing its tab ends it.
