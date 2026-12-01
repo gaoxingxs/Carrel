@@ -12,14 +12,10 @@ import "github.com/egoist/mygo/ui"
 //	9  solid fill                10 hovered solid
 //	11 low-contrast text         12 high-contrast text
 //
-// Carrel's own scales follow Lody's palette. Light, the gray is neutral:
-// the canvas #f9f9f9 (2), the sidebar and window #f0f0f0 (3), the
-// separators #dadada (6), the text #1c1c1c (12) and #767676 (11); the
-// primary is Lody's blue, #5b8def. Dark, the gray is Lody's deep-sea
-// graphite, a faint cool cast: the canvas #131416 (1), the sidebar #191a1d
-// (2), cards and fields #1e2023 (3), hover and selection #25272b (4); the
-// primary is its jellyfish cyan, #7cc4e8, light enough that text on it is
-// dark. Red, amber and green are Radix's own.
+// Carrel's own scales echo its folded-C icon: softly indigo-tinted paper in
+// light mode (#f6f6fb canvas, #ededf5 window/sidebar, #4f54d9 indigo primary)
+// and deep cool-indigo graphite in dark mode (#12131a canvas, #181922 sidebar,
+// #6369e8 fill / #9aa0ff ink). Red, amber and green are Radix's own.
 type scale [12]ui.Color
 
 // step is the color of step n, from 1 to 12.
@@ -35,16 +31,16 @@ func hexScale(steps ...string) (s scale) {
 type scales struct{ gray, primary, red, amber, green scale }
 
 var lightScales = scales{
-	gray:    hexScale("#ffffff", "#f9f9f9", "#f0f0f0", "#e8e8e8", "#e0e0e0", "#dadada", "#d0d0d0", "#bcbcbc", "#9e9e9e", "#8e8e8e", "#767676", "#1c1c1c"),
-	primary: hexScale("#fbfcff", "#f5f8fe", "#ebf1fd", "#dfe8fc", "#d0defb", "#bdd0f8", "#a4bdf4", "#84a6f1", "#5b8def", "#4f81e3", "#3f6fd0", "#1c2f5a"),
+	gray:    hexScale("#fbfbfe", "#f6f6fb", "#ededf5", "#e4e5f0", "#dadce9", "#d4d6e3", "#c6c8d8", "#b0b3c6", "#8d90a3", "#7e8194", "#5d6073", "#181a26"),
+	primary: hexScale("#fbfbff", "#f4f5ff", "#eaecfe", "#dde0fd", "#cdd2fb", "#b8bff8", "#9ea8f4", "#7d89ee", "#4f54d9", "#4347c7", "#3e42bc", "#1e2060"),
 	red:     hexScale("#fffcfc", "#fff7f7", "#feebec", "#ffdbdc", "#ffcdce", "#fdbdbe", "#f4a9aa", "#eb8e90", "#e5484d", "#dc3e42", "#ce2c31", "#641723"),
 	amber:   hexScale("#fefdfb", "#fefbe9", "#fff7c2", "#ffee9c", "#fbe577", "#f3d673", "#e9c162", "#e2a336", "#ffc53d", "#ffba18", "#ab6400", "#4f3422"),
 	green:   hexScale("#fbfefc", "#f4fbf6", "#e6f6eb", "#d6f1df", "#c4e8d1", "#adddc0", "#8eceaa", "#5bb98b", "#30a46c", "#2b9a66", "#218358", "#193b2d"),
 }
 
 var darkScales = scales{
-	gray:    hexScale("#131416", "#191a1d", "#1e2023", "#25272b", "#2b2d31", "#303236", "#3a3c41", "#4c4f55", "#74777d", "#83868c", "#a2a5aa", "#f3f4f5"),
-	primary: hexScale("#0f1619", "#121d22", "#132a34", "#153444", "#193f52", "#1f4b61", "#275b75", "#317191", "#7cc4e8", "#9ad3ef", "#8ccfee", "#d3eefa"),
+	gray:    hexScale("#12131a", "#181922", "#1f212c", "#262836", "#2d3040", "#323546", "#3d4154", "#50556b", "#777c94", "#878ca4", "#a4a8be", "#f1f2f7"),
+	primary: hexScale("#11121f", "#15172a", "#1c2042", "#232957", "#2b336b", "#353f82", "#43509e", "#5766bf", "#6369e8", "#7379f0", "#9aa0ff", "#dce0ff"),
 	red:     hexScale("#191111", "#201314", "#3b1219", "#500f1c", "#611623", "#72232d", "#8c333a", "#b54548", "#e5484d", "#ec5d5e", "#ff9592", "#ffd1d9"),
 	amber:   hexScale("#16120c", "#1d180f", "#302008", "#3f2700", "#4d3000", "#5c3d05", "#714f19", "#8f6424", "#ffc53d", "#ffd60a", "#ffca16", "#ffe7b3"),
 	green:   hexScale("#0e1512", "#121b17", "#132d21", "#113b29", "#174933", "#20573e", "#28684a", "#2f7c57", "#30a46c", "#33b074", "#3dd68c", "#b1f1cb"),

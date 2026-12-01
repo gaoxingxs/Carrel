@@ -1,33 +1,33 @@
-/* Carrel's palette, as internal/desktop/style.go has it. */
+/* Carrel's palette, aligned with internal/desktop/colors.go and the app icon. */
 :root {
   color-scheme: dark;
-  --bg: #0b0e16;
-  --raised: #1c202b;
-  --card: #141721;
-  --border: #222632;
-  --fg: #e6e8ec;
-  --muted: #979ca7;
-  --faint: #636975;
-  --accent: #1ba6e0;
-  --green: #4ade80;
-  --red: #f4644a;
-  --yellow: #f5b04a;
+  --bg: #12131a;
+  --raised: #262836;
+  --card: #181922;
+  --border: #2c2f3f;
+  --fg: #f1f2f7;
+  --muted: #a4a8be;
+  --faint: #777c94;
+  --accent: #6369e8;
+  --green: #3dd68c;
+  --red: #ec5d5e;
+  --yellow: #ffc53d;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei UI", sans-serif;
 }
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --bg: #e9ebef;
-    --raised: #e6e9ee;
-    --card: #f9fafb;
-    --border: #dcdfe5;
-    --fg: #161a22;
-    --muted: #5b6170;
-    --faint: #979daa;
-    --accent: #0a85c2;
-    --green: #16884f;
-    --red: #d2452f;
-    --yellow: #b7791f;
+    --bg: #ededf5;
+    --raised: #e4e5f0;
+    --card: #f8f8fc;
+    --border: #d4d6e3;
+    --fg: #181a26;
+    --muted: #5d6073;
+    --faint: #8d90a3;
+    --accent: #4f54d9;
+    --green: #218358;
+    --red: #ce2c31;
+    --yellow: #ab6400;
   }
 }
 
