@@ -853,19 +853,26 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth, depth int) {
 const guideX = 11.5
 
 func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
-	e := ui.ButtonBase(c.Key(s.ID)).Label(Tf("Session %s", s.Name)).Height(heightRow).Grow(1).MinWidth(0).Padding(0, 4, 0, 6).Radius(radiusControl).Gap(8).Background(fillHover.Alpha(0))
+	e := ui.ButtonBase(c.Key(s.ID)).Label(Tf("Session %s", s.Name)).Height(heightRow).Grow(1).MinWidth(0).Padding(0, 4, 0, 8).Radius(radiusControl).Gap(8).Background(fillHover.Alpha(0))
 	_, l := a.sessionTerminal(s.ID)
 	running := l != nil && l.Running
 	waits := running && l.Status.waits()
+	selected := a.sessionSelected(s.ID)
 	switch {
-	case a.sessionSelected(s.ID):
+	case selected:
 		e.Background(fillSelected)
 	case e.Hovered():
 		e.Background(fillHover)
 	}
 	e.Transition(fade).Children(func() {
+		if selected {
+			ui.Box(c.Key("active-bar")).Absolute().Left(1).Top((heightRow - 14) / 2).Size(2.5, 14).Radius(2).Background(accent)
+		}
 		agentIcon(c, s.Agent, 20)
-		ui.Text(c, s.Name).SingleLine().FontSize(textBody).Grow(1).MinWidth(0)
+		name := ui.Text(c, s.Name).SingleLine().FontSize(textBody).Grow(1).MinWidth(0)
+		if selected {
+			name.FontWeight(500)
+		}
 		// The agent's state when it works or needs the person, else when
 		// it last worked.
 		if running {

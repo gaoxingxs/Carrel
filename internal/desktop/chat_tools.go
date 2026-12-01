@@ -258,6 +258,8 @@ func (a *App) chatRun(c *ui.Context, v *chatView, row int, span chatSpan) {
 		head := ui.ButtonBase(c.Key("run-toggle")).Label(runSentence(refs, live)).FillWidth().MinHeight(28).Padding(4, 8).Gap(8).Radius(radiusControl)
 		if head.Hovered() {
 			head.Background(fillHover)
+		} else if open {
+			head.Background(fg.Alpha(.03))
 		}
 		head.Transition(fade).Children(func() {
 			if live {
@@ -288,7 +290,11 @@ func (a *App) chatRun(c *ui.Context, v *chatView, row int, span chatSpan) {
 			icon(c, ic).Size(12, 12).TextColor(faint)
 		}).OnClick(func() { v.list.HoldPlace(); v.open[key] = !open })
 		if open {
-			ui.Column(c.Key("run-calls")).FillWidth().Padding(2, 0, 2, 14).BorderWidth(0, 0, 0, 1).BorderColor(border).Margin(0, 0, 0, 14).Children(func() {
+			rail := edge
+			if live {
+				rail = accent.Alpha(.45)
+			}
+			ui.Column(c.Key("run-calls")).FillWidth().Padding(4, 0, 4, 14).BorderWidth(0, 0, 0, 1.5).BorderColor(rail).Margin(2, 0, 2, 14).Children(func() {
 				for i, r := range refs {
 					a.chatToolLine(c, v, r, live && i == len(refs)-1)
 				}

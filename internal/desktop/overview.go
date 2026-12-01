@@ -261,10 +261,20 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 	// shrinking a text box does not reduce the number of lines it paints.
 	e := ui.ButtonBase(c.Key(card.ID)).Label(Tf("Agent %s", card.Name)).MinHeight(86).MinWidth(0).Padding(12, 14).
 		Radius(radiusSurface).Background(cardGround()).Border(1, edge).AlignItems(ui.Stretch)
+	if !dark {
+		e.Shadow(0, 1, 3, 0, ui.RGBA(24, 26, 38, .04))
+	}
+	if card.group == 2 && !e.Hovered() && !e.Pressed() {
+		e.Opacity(.84)
+	}
 	if e.Pressed() {
 		e.Background(cardGround().Mix(fg, .06))
 	} else if e.Hovered() {
-		e.Border(1, controlBorder).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.5))
+		hoverShadow := ui.RGBA(24, 26, 38, shadowAlpha()*.7)
+		if dark {
+			hoverShadow = ui.RGBA(0, 0, 0, shadowAlpha()*.5)
+		}
+		e.Border(1, controlBorder).Shadow(0, 4, 14, 0, hoverShadow)
 	}
 	e.Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond, Animation: &slide, Position: true, Match: agentMatch(card.ID),
 		Enter: &ui.Motion{Scale: .96}, Exit: &ui.Motion{Scale: .96}})
