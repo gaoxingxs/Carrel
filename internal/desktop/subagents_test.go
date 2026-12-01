@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -151,6 +152,81 @@ func TestSessionTreeNavigationSearchAndCycles(t *testing.T) {
 	}
 	if len(ids) != 3 {
 		t.Fatalf("cycle hid sessions: %v", ids)
+	}
+}
+
+func TestSessionTreeIconHoverAndAlignment(t *testing.T) {
+	a, p, _ := navigationFixture(t)
+	a.state.Theme = "light"
+	now := time.Now()
+	a.state.Sessions = []workspace.Session{
+		{ID: "parent", ProjectID: p.ID, Cwd: p.Root, Name: "Parent", Agent: "CodeBuddy Code", Updated: now},
+		{ID: "child", ParentID: "parent", ProjectID: p.ID, Cwd: p.Root, Name: "Child", Agent: "Codex", Updated: now},
+		{ID: "leaf", ProjectID: p.ID, Cwd: p.Root, Name: "Leaf", Agent: "CodeBuddy Code", Updated: now.Add(-time.Minute)},
+	}
+	a.state.ActiveSession = "parent"
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Advance(time.Second)
+	bounds := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q", label)
+		}
+		return r
+	}
+	parent, leaf := bounds("Parent"), bounds("Leaf")
+	if parent.X != leaf.X {
+		t.Fatalf("branch and leaf names are misaligned: %v / %v", parent, leaf)
+	}
+	fold := bounds(Tf("Collapse subagents of %s", "Parent"))
+	row := bounds(Tf("Session %s", "Parent"))
+	if fold.X < row.X || fold.X+fold.W > parent.X {
+		t.Fatalf("fold control is outside the row's icon slot: %v / %v", fold, row)
+	}
+	pixels := func() []byte {
+		img := tt.Image()
+		var out []byte
+		for y := int(fold.Y); y < int(fold.Y+fold.H); y++ {
+			for x := int(fold.X); x < int(fold.X+fold.W); x++ {
+				p := img.RGBAAt(x, y)
+				out = append(out, p.R, p.G, p.B, p.A)
+			}
+		}
+		return out
+	}
+	idle := pixels()
+	saveShot(t, tt, "session-icon-idle.png")
+	// Hovering the title also reveals the fold control without moving text.
+	tt.Move(parent.X+parent.W/2, parent.Y+parent.H/2)
+	tt.Advance(time.Second)
+	if bounds("Parent") != parent || bytes.Equal(idle, pixels()) {
+		t.Fatal("row hover must replace the icon without shifting the title")
+	}
+	saveShot(t, tt, "session-icon-hover.png")
+	tt.Move(1100, 750)
+	tt.Advance(time.Second)
+	if !bytes.Equal(idle, pixels()) {
+		t.Fatal("leaving the row did not restore the agent icon")
+	}
+	click(t, tt, Tf("Session %s", "Leaf"))
+	click(t, tt, Tf("Collapse subagents of %s", "Parent"))
+	tt.Advance(time.Second)
+	if !a.sessionCollapsed["parent"] || a.state.ActiveSession != "leaf" {
+		t.Fatal("clicking the icon must fold without selecting the parent")
+	}
+	if _, ok := tt.Find(Tf("Session %s", "Child")); ok {
+		t.Fatal("collapsed child still visible")
+	}
+	saveShot(t, tt, "session-icon-collapsed.png")
+	click(t, tt, Tf("Expand subagents of %s", "Parent"))
+	tt.Advance(time.Second)
+	if _, ok := tt.Find(Tf("Session %s", "Child")); !ok || a.state.ActiveSession != "leaf" {
+		t.Fatal("expanding should restore the child and preserve selection")
+	}
+	click(t, tt, Tf("Session %s", "Parent"))
+	if a.state.ActiveSession != "parent" || a.sessionCollapsed["parent"] {
+		t.Fatal("clicking the title must select without folding")
 	}
 }
 

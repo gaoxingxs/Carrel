@@ -829,21 +829,6 @@ func (a *App) sessionRow(c *ui.Context, s workspace.Session, nth, depth int) {
 			ui.Box(c.Key("in-front")).Absolute().Left(guideX + indent - .5).Top(8).Bottom(8).Width(2).Radius(1).Background(accent).IgnoreInput(true).
 				Transition(ui.ElementTransition{Animation: &slide, Match: sessionMark{}})
 		}
-		if a.sessionBranches[s.ID] {
-			turn, label := float32(90), Tf("Collapse subagents of %s", s.Name)
-			if a.sessionCollapsed[s.ID] && a.search == "" {
-				turn, label = 0, Tf("Expand subagents of %s", s.Name)
-			}
-			ui.ButtonBase(c.Key("fold-children")).Label(label).Size(16, heightRow).Center().TextColor(faint).Children(func() {
-				chevron := icon(c, "chevron").Size(10, 10)
-				chevron.Rotate(chevron.AnimateTo("turn", turn, ui.Snappy))
-			}).OnClick(func() {
-				if a.sessionCollapsed == nil {
-					a.sessionCollapsed = map[string]bool{}
-				}
-				a.sessionCollapsed[s.ID] = !a.sessionCollapsed[s.ID]
-			})
-		}
 		a.sessionButton(c, s)
 	})
 }
@@ -868,7 +853,33 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 		if selected {
 			ui.Box(c.Key("active-bar")).Absolute().Left(1).Top((heightRow-14)/2).Size(2.5, 14).Radius(2).Background(accent)
 		}
-		agentIcon(c, s.Agent, 20)
+		if a.sessionBranches[s.ID] {
+			turn, label := float32(90), Tf("Collapse subagents of %s", s.Name)
+			if a.sessionCollapsed[s.ID] && a.search == "" {
+				turn, label = 0, Tf("Expand subagents of %s", s.Name)
+			}
+			// Share the agent's slot so branches and leaves stay aligned.
+			// Keep the button stable while its mark changes on row hover.
+			fold := ui.ButtonBase(c.Key("fold-children")).Label(label).Size(20, 20).Shrink(0).Center().Radius(radiusSmall).TextColor(muted)
+			if fold.Hovered() {
+				fold.TextColor(fg)
+			}
+			fold.Children(func() {
+				if e.Hovered() {
+					chevron := icon(c, "chevron").Size(12, 12)
+					chevron.Rotate(chevron.AnimateTo("turn", turn, ui.Snappy))
+				} else {
+					agentIcon(c, s.Agent, 20)
+				}
+			}).OnClick(func() {
+				if a.sessionCollapsed == nil {
+					a.sessionCollapsed = map[string]bool{}
+				}
+				a.sessionCollapsed[s.ID] = !a.sessionCollapsed[s.ID]
+			})
+		} else {
+			agentIcon(c, s.Agent, 20)
+		}
 		name := ui.Text(c, s.Name).SingleLine().FontSize(textBody).Grow(1).MinWidth(0)
 		if selected {
 			name.FontWeight(500)
