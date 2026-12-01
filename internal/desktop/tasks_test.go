@@ -360,15 +360,15 @@ func TestTaskStartNativeAgentOnce(t *testing.T) {
 	if a.taskStart.Error != "" {
 		t.Fatal(a.taskStart.Error)
 	}
-	waitUI(t, tt, func() bool { _, err := os.Stat(out); return err == nil })
 	var invocation struct {
 		Cwd  string
 		Args []string
 	}
-	b, err := os.ReadFile(out)
-	if err != nil || json.Unmarshal(b, &invocation) != nil {
-		t.Fatalf("invocation: %s %v", b, err)
-	}
+	// Creation precedes the helper's write; wait for its complete JSON.
+	waitUI(t, tt, func() bool {
+		b, err := os.ReadFile(out)
+		return err == nil && json.Unmarshal(b, &invocation) == nil
+	})
 	task := *a.state.Task(id)
 	if len(invocation.Args) != 1 || invocation.Args[0] != task.Title+"\n\n"+task.Notes || !workspace.SamePath(invocation.Cwd, task.Worktree) {
 		t.Fatalf("wrong prompt or cwd: %+v", invocation)

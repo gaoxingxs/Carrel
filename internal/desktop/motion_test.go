@@ -115,11 +115,28 @@ func TestGraphMergeCurvePaint(t *testing.T) {
 	}, 400, 360)
 	tt.Advance(time.Second)
 	img := tt.Image()
+	row, ok := tt.AccessByRole(ui.RoleButton, Tf("Commit %s", "Merge feature/remote"))
+	if !ok {
+		t.Fatal("merge row missing")
+	}
+	var curve ui.Color
+	for _, edge := range a.graph[0].Edges {
+		if edge.From != edge.To {
+			curve = graphColor(edge.Color)
+			break
+		}
+	}
+	if curve.A == 0 {
+		t.Fatal("merge fixture has no branch curve")
+	}
 	colored := 0
-	for y := 34; y < 68; y++ {
-		for x := 16; x < 31; x++ {
+	// Locate the curve relative to its row, below the toolbar, and use
+	// the active lane color so theme changes do not invalidate the check.
+	for y := int(row.Bounds.Y) + 34; y < int(row.Bounds.Y+row.Bounds.H)-4; y++ {
+		for x := int(row.Bounds.X) + 16; x < int(row.Bounds.X)+31; x++ {
 			p := img.RGBAAt(x, y)
-			if int(p.G) > int(p.R)+35 {
+			dr, dg, db := int(p.R)-int(curve.R), int(p.G)-int(curve.G), int(p.B)-int(curve.B)
+			if max(dr, -dr, dg, -dg, db, -db) < 24 {
 				colored++
 			}
 		}

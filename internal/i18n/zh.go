@@ -2,6 +2,7 @@ package i18n
 
 // zh is Simplified Chinese.
 var zh = map[string]string{
+	"Shell": "命令行环境",
 	"This device does not support a bound terminal stream": "此设备不支持绑定运行实例的终端流",
 	"Text preview":                           "文本预览",
 	"Terminal unavailable":                   "终端不可用",
