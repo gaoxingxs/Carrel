@@ -102,7 +102,7 @@ go test ./internal/desktop -run '^$' -bench BenchmarkNativeWorkspace1000Sessions
 
 `scripts/verify.ps1` 执行构建、测试、静态检查和真实窗口自检。自检临时显示应用窗口，执行一条 Shell 回显命令，输出截图与性能采样后自动关闭。不会启动 Agent 任务。
 
-推送版本标签可通过 GitHub Actions 构建 Windows、Linux、macOS 的发布包，统一生成 SHA-256 校验文件并发布到 Releases；也支持手动构建发布草稿。版本准备、触发方式和验收要求见 [发布流程](docs/releases.md)。
+推送版本标签可通过 GitHub Actions 构建 Windows、Linux、macOS 的发布包，统一生成 SHA-256 校验文件并发布到 Releases；也支持手动构建发布草稿。发布正文包含上次已发布版本到本次的变更，中文在前、英文在后。版本准备、双语条目写法和验收要求见 [发布流程](docs/releases.md)。
 
 ## 数据与资源开销
 

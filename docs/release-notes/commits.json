@@ -1,0 +1,66 @@
+{
+  "07cd52d17ebef96fc6155fa06546dd4423f6ffb1": {
+    "zh": "修复 CI 进程管理，以及不同平台的输入和路径处理。",
+    "en": "Fix CI process management and platform-specific input and path handling."
+  },
+  "a77dadea554966b16a18173bf0e564a033522648": {
+    "zh": "保留图片缓存路径，并合并重复的待处理错误。",
+    "en": "Preserve image cache paths and deduplicate pending errors."
+  },
+  "45db1bb255efa4cefb4270e0d9969e1460196af5": {
+    "zh": "按平台校验原生渲染参考图，完善跨平台测试。",
+    "en": "Validate native rendering against platform-specific references."
+  },
+  "05b33ef0448a0dc336923ac39538ecd454d3f0d8": {
+    "zh": "恢复手机终端滚动和对话状态显示。",
+    "en": "Restore phone terminal scrolling and conversation status."
+  },
+  "53130adc8c6235e0f789e9cbccdeed0a1e15e7d7": {
+    "zh": "引入按能力组织的 Agent 适配层，统一不同智能体的接入方式。",
+    "en": "Introduce capability-based agent adapters to unify agent integration."
+  },
+  "19f48d6f7382ddc940c44d7714a07c0d168f273e": {
+    "zh": "增强手机消息发送可靠性和视图恢复能力。",
+    "en": "Improve mobile message delivery reliability and view recovery."
+  },
+  "55c424b62a1cfff77034e1940fc004be3c5c773a": {
+    "zh": "统一搜索框、放大 Windows 图标，并同步手机终端配色。",
+    "en": "Unify search fields, enlarge Windows icons, and synchronize phone terminal colors."
+  },
+  "c2245f17aaf82b6ea3f92cc48a5ef4ec52512af3": {
+    "zh": "桌面和手机支持跨设备访问会话。",
+    "en": "Add cross-device session access on desktop and mobile."
+  },
+  "5757d18554035cfdd8c73e60f9ea47310e90a3bf": {
+    "zh": "新增 OpenCode 和 Antigravity 的 Chat 适配。",
+    "en": "Add Chat adapters for OpenCode and Antigravity."
+  },
+  "b1f557afb80e2e139048fe4bb3487c832cd0799f": {
+    "zh": "修复手机消息显示，并改善终端性能。",
+    "en": "Fix mobile messages and improve terminal performance."
+  },
+  "47c0e26e5f33c5ff8ffde38f842c0ba656683ad1": {
+    "zh": "新增 Antigravity 每日用量仪表盘。",
+    "en": "Add an Antigravity daily usage dashboard."
+  },
+  "b272dc32a6ed08b04595cd8c5cd64d44979f71a3": {
+    "zh": "修复 Antigravity CLI 启动后重新显示已移除会话的问题。",
+    "en": "Keep removed Antigravity sessions hidden when the CLI starts."
+  },
+  "39a2723e505fee9a8d63f2413cc6fe33538aec65": {
+    "zh": "修复长对话打开时的滚动定位，并将任务启动记录与实际 Agent 对话合并，避免重复会话。",
+    "en": "Fix scroll positioning when opening long conversations and reconcile task launches with agent conversations to prevent duplicate sessions."
+  },
+  "503f04f56f4f8c250a6135043223f1c8e4703643": {
+    "zh": "完善 iPhone Web Push 通知，支持通知管理、测试发送、按设备免打扰和可靠推送队列。",
+    "en": "Improve iPhone Web Push with notification controls, test messages, per-device suppression, and a reliable delivery queue."
+  },
+  "a024ebfc2711774b646e8152f4cbbf205c910155": {
+    "zh": "新增 Windows Release 工作流，自动生成安装包、便携 ZIP 和 SHA-256 校验文件。",
+    "en": "Add a Windows release workflow that builds the installer, portable ZIP, and SHA-256 checksums."
+  },
+  "416f9e54134acd452e38d7ee44401f3d6e81669f": {
+    "zh": "Release 增加 Linux 和 macOS 的 amd64、arm64 发布包，并统一校验五个构建目标。",
+    "en": "Add amd64 and arm64 Linux and macOS release packages, with combined verification of all five build targets."
+  }
+}

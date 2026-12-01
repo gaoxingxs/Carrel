@@ -40,13 +40,39 @@ Linux 校验 DEB / RPM 版本、架构、清单和依赖，确保没有 WebKitGT
 
 发布作业只有在五个构建全部成功后才运行。每个平台的 artifact 和校验文件先保存在独立目录，由 `scripts/release-assets.py collect` 核对完整的十个包及各自 SHA-256，然后生成统一校验文件。缺少任一平台、附件损坏或多出意外文件都会停止发布；不会因同名 `SHA256SUMS.txt` 被覆盖而漏校验。
 
-发布前后还会核对远程标签对应的提交，先建立草稿、上传全部附件，再发布。失败后可重跑以补齐草稿；已发布 Release 会拒绝覆盖。发布说明由 GitHub 根据提交与 PR 自动生成，维护者可在手动草稿中补充说明。
+发布前后还会核对远程标签对应的提交，先建立草稿、上传全部附件，再发布。失败后可重跑以补齐草稿；已发布 Release 会拒绝覆盖。
+
+## 中英文变更说明
+
+准备作业在构建前生成说明，固定为 `## 中文` 在上、`## English` 在下，两段具有相同的变更条目、提交链接与完整比较链接。基线来自 GitHub 实际已发布的 Release：按发布时间选取当前提交祖先中的最近版本，排除草稿和本次标签，包含已发布的预发布版本；重生成已发布版本时排除比本次发布时间更晚的记录。未发布的 Git 标签不作为基线。首次发布包含所有主线提交。
+
+`scripts/release-notes.py` 读取 `上一版本..本次固定SHA` 的 first-parent 提交。普通提交和 squash 提交各有一条说明；合并提交由其双语条目概括分支变化，不重复列出分支内部提交。后续每个提交用以下尾注提供正文，英文必须是真实译文：
+
+```text
+feat: describe the change
+
+Release-Note-zh: 这里说明本次提交带来的变化。
+Release-Note-en: Describe the change introduced by this commit.
+```
+
+已有历史或无法改写的提交，在 `docs/release-notes/commits.json` 中以完整 SHA 补充 `zh`、`en`。缺少任一语言或英文正文仍为中文时，准备作业失败，避免产生内容不完整的发布说明。现有 `v0.2.0` 之后的历史已补齐双语条目。
+
+说明作为独立 artifact 在准备和发布作业间传递；五个平台构建期间不重新计算范围。草稿新建、失败后重试及最终发布都使用同一份文件，通过 `gh release create/edit --notes-file` 写入。重跑会更新草稿正文，手工编辑草稿应在工作流完成之后进行。
+
+本地预览（只生成文件，不创建标签或 Release）：
+
+```powershell
+git fetch origin --tags
+python -B scripts/release-notes.py --repo gaoxingxs/Carrel --tag v0.3.0 --commit HEAD --output artifacts/release-notes-preview.md
+```
 
 构建作业只有仓库读取权限；发布作业使用内置 `GITHUB_TOKEN` 的 `contents: write`，无需额外 PAT。仓库或组织的策略仍需允许该工作流写入 Releases。相同标签串行运行，发布中途不会因另一次运行自动取消。
 
 ## 资源开销与验收
 
-工作流只在推送版本标签或手动运行时启动，各目标主程序和安装包只构建一次，最多同时运行三个构建作业。五个原生目标会增加 CI 总计算时间，Go 缓存按系统和架构复用依赖与编译结果；已压缩附件上传时使用 `compression-level: 0`，Actions 产物保留 7 天。每个构建作业上限 45 分钟，发布作业上限 10 分钟。本变更不增加 Carrel 的扫描或常驻进程；Linux 运行依赖是 GTK 3 和随包终端库，不引入 WebKitGTK。
+工作流只在推送版本标签或手动运行时启动，各目标主程序和安装包只构建一次，最多同时运行三个构建作业。双语说明在准备作业中只生成一次，增加一次完整 Git 历史获取、分页查询已发布版本和本地 Git 日志读取；不调用模型或翻译服务，不新增 API 密钥。验收要求范围正确、中英文条目一一对应，缺失译文在昂贵的矩阵构建之前失败。
+
+五个原生目标会增加 CI 总计算时间，Go 缓存按系统和架构复用依赖与编译结果；已压缩附件上传时使用 `compression-level: 0`，Actions 产物保留 7 天。每个构建作业上限 45 分钟，发布作业上限 10 分钟。本变更不增加 Carrel 的扫描或常驻进程；Linux 运行依赖是 GTK 3 和随包终端库，不引入 WebKitGTK。
 
 每个目标记录发布包大小，并运行现有的 1000 会话 UI 重绘和稳定状态变更列表基准，各采样三次，报告耗时及分配量。结果放在 Actions Summary 和各目标独立的 diagnostics artifact。验收要求这些检查完成、十个发布包完整且可校验；云端 runner 的耗时只作记录，不用不同系统、架构或机器的绝对耗时判定回退。功能涉及性能时，应在同机做前后对比，并将结果写入对应版本的验收文档。
 
@@ -73,3 +99,7 @@ MyGo 0.10.0 正式构建、图标版本资源测试、打包脚本、安装器�
 在 Windows 使用 MyGo 0.10.0 执行 `go tool mygo build -platform linux/amd64,linux/arm64,darwin/amd64,darwin/arm64 -skip-dmg`，四个目标交叉构建成功。检查了两个 Linux DEB 的版本、架构、GTK 依赖及程序／终端库内容摘要；WSL 中的 `rpm` 确认两个 RPM 摘要、版本、架构及依赖正确。两个 macOS bundle 的版本、最低系统版本及主程序／终端库 Mach-O 架构正确。
 
 Windows 交叉生成的 Linux tar.gz 和 DEB 不保留程序执行权限，这些本地产物不能用于正式发布；工作流使用原生 Linux runner，并检查 tar.gz 和 DEB 中的执行权限。macOS DMG、签名验证、Linux / macOS 原生测试及五目标完整云端流水线仍待首次 Actions 执行；交叉编译与模拟检查不能替代它们。证据保存在忽略目录 `artifacts/multiplatform-release-validation/`。
+
+## 双语说明验证（2026-12-01）
+
+九项发布工具测试及 actionlint 检查通过。说明测试覆盖发布时间与提交祖先筛选、草稿排除、预发布基线、当前与未来发布排除、首次发布、空范围、合并提交去重、中英文顺序和缺失译文拒绝。读取真实 GitHub Release 列表，以唯一已发布的 `v0.2.0` 为基线生成了本地主线预览；未创建版本标签或 Release。使用 mock `gh` 复核新草稿、草稿重试、发布和失败路径，确认发布正文来自双语文件。证据保存在忽略目录 `artifacts/bilingual-release-validation/`。

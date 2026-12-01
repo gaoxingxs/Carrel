@@ -44,6 +44,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Check release version
         id: version
@@ -56,10 +57,26 @@ jobs:
           "tag=$env:RELEASE_TAG" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
           "commit=$commit" >> $env:GITHUB_OUTPUT
-      - name: Test release asset verification
+      - name: Test release tooling
         run: |
-          python3 -B -m unittest discover -s scripts -p 'test_release_assets.py' -v
-          if ($LASTEXITCODE -ne 0) { throw 'Release asset tests failed.' }
+          python3 -B -m unittest discover -s scripts -p 'test_release_*.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Release tooling tests failed.' }
+      - name: Generate Chinese-first bilingual release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ steps.version.outputs.commit }}
+        run: |
+          python3 -B scripts/release-notes.py --repo "$env:GH_REPO" --tag "$env:RELEASE_TAG" --commit "$env:RELEASE_COMMIT" --output generated/release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'Bilingual release notes could not be generated.' }
+          Get-Content -LiteralPath generated/release-notes.md -Encoding utf8 >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: generated/release-notes.md
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   build:
     needs: prepare
@@ -234,12 +251,18 @@ jobs:
           merge-multiple: false
       - name: Verify all five builds and combine checksums
         run: python3 scripts/release-assets.py collect --version "$RELEASE_VERSION"
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: generated
       - name: Verify and publish assets
         shell: bash
         working-directory: release
         run: |
           set -euo pipefail
           sha256sum --check --strict SHA256SUMS.txt
+          notes_file="$GITHUB_WORKSPACE/generated/release-notes.md"
+          test -s "$notes_file"
           # Resolve both lightweight and annotated tags to the commit we built.
           current_commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
           if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
@@ -254,9 +277,11 @@ jobs:
               exit 1
             fi
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --generate-notes \
+            gh release create "$RELEASE_TAG" --verify-tag --draft --notes-file "$notes_file" \
               --title "Carrel $RELEASE_VERSION" --prerelease="$prerelease"
           fi
+          # The same verified notes are used when retrying an incomplete draft.
+          gh release edit "$RELEASE_TAG" --notes-file "$notes_file"
           # Retry incomplete drafts, then publish only after all uploads succeed.
           gh release upload "$RELEASE_TAG" ./* --clobber
           current_commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)

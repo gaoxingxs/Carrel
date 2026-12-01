@@ -9,4 +9,5 @@
 - UI 用 `ui.NewTester` 验证交互和渲染；Windows 实机验证原生窗口、伪终端和进程退出。
 - 网络搜索使用 web-search MCP；远程服务器使用 navop MCP；数据库使用 dbx MCP。浏览器操作使用 ego(lite)/browser-skill。操作完成关闭打开的窗口。
 - 功能实现并完成必要验证后，由 Agent 自行判断是否需要提交相关改动；提交仅包含当前任务涉及的内容。
+- 新提交附带 `Release-Note-zh` 和 `Release-Note-en` 尾注，各用一行说明真实变更；合并提交汇总该分支的变化。Release 按上次已发布版本生成中文在前、英文在后的说明，缺失译文会停止发布；历史提交的补译放在 `docs/release-notes/commits.json`。
 - 不自动推送、删除用户项目文件或运行 Agent 任务。
