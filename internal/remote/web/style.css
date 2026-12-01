@@ -12,6 +12,8 @@
   --green: #3dd68c;
   --red: #ec5d5e;
   --yellow: #ffc53d;
+  --card-shadow: none;
+  --dialog-shadow: 0 20px 48px -12px rgb(0 0 0 / .6);
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei UI", sans-serif;
 }
 @media (prefers-color-scheme: light) {
@@ -28,6 +30,8 @@
     --green: #218358;
     --red: #ce2c31;
     --yellow: #ab6400;
+    --card-shadow: 0 1px 3px rgb(24 26 38 / .05);
+    --dialog-shadow: 0 16px 40px -10px rgb(24 26 38 / .16);
   }
 }
 
@@ -60,7 +64,7 @@ body {
 .bar select.host { appearance: auto; background: transparent; color: var(--fg); border: 0; padding: 8px 0; }
 .bar select.host option { background: var(--card); color: var(--fg); }
 .add-device { flex: none; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 10px; font-size: 22px; }
-.device-dialog { width: min(440px, calc(100vw - 28px)); padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--fg); }
+.device-dialog { width: min(440px, calc(100vw - 28px)); padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--fg); box-shadow: var(--dialog-shadow); }
 .device-dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .device-dialog h2 { font-size: 18px; margin: 0 0 20px; }
 .device-dialog label { display: block; margin-bottom: 6px; }
@@ -134,9 +138,10 @@ button { font: inherit; color: inherit; }
   border-radius: 12px;
   background: var(--card);
   border: 1px solid var(--border);
+  box-shadow: var(--card-shadow);
 }
 .group[data-group="0"] .card { border-color: color-mix(in srgb, var(--yellow) 35%, var(--border)); }
-.card { transition: opacity .3s; }
+.card { transition: opacity .3s, transform .14s ease, background-color .14s ease; }
 body:not([data-link="on"]) .card { opacity: .55; }
 .card .state { position: relative; width: 18px; height: 20px; }
 .card .state::before {
@@ -224,15 +229,31 @@ body:not([data-link="on"]) .card { opacity: .55; }
   animation: turn .9s linear infinite;
 }
 
-.card:active { background: var(--raised); }
+.card:active { background: var(--raised); transform: scale(.985); }
 
 /* One agent: a header, the conversation or the terminal, then the keys
    and a message box, filling the screen. */
 body.in-detail { padding: 0; overflow: hidden; overscroll-behavior: none; }
 body.in-detail .bar { display: none; }
-.operation-status { position: relative; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--border); font-size: 13px; }
+.operation-status {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  box-shadow: var(--card-shadow);
+  font-size: 13px;
+}
 .operation-status[hidden] { display: none; }
-body.in-detail .operation-status { position: fixed; bottom: env(safe-area-inset-bottom, 0px); left: 0; right: 0; }
+body.in-detail .operation-status { position: fixed; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); left: 10px; right: 10px; margin: 0; }
 body.in-detail:has(.operation-status:not([hidden])) .agent-view { padding-bottom: 76px; }
 .lifecycle-action { flex-shrink: 0; padding: 7px 10px; border-radius: 8px; }
 .device-actions select { min-width: 0; flex: 1; padding: 8px; color: var(--fg); background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
@@ -561,8 +582,10 @@ body:has(.tabbar:not([hidden])) main { padding-bottom: calc(env(safe-area-inset-
   font-size: 11px;
   font-weight: 600;
   -webkit-tap-highlight-color: transparent;
+  transition: color .14s ease, background-color .14s ease, transform .14s ease;
 }
-.tabbar button.on { color: var(--accent); }
+.tabbar button:active { transform: scale(.96); }
+.tabbar button.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tabbar .badge {
   position: absolute;
   top: 2px;
@@ -599,10 +622,12 @@ body:has(.tabbar:not([hidden])) main { padding-bottom: calc(env(safe-area-inset-
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
+  box-shadow: var(--card-shadow);
   text-align: left;
   -webkit-tap-highlight-color: transparent;
+  transition: transform .14s ease, background-color .14s ease;
 }
-.project:active { background: var(--raised); }
+.project:active { background: var(--raised); transform: scale(.985); }
 .project .text { flex: 1; min-width: 0; }
 .project .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project .where, .phead .where {
@@ -652,12 +677,14 @@ body:has(.phead) .bar { display: none; }
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
+  box-shadow: var(--card-shadow);
   text-align: left;
   font-weight: 600;
   font-size: 14px;
   -webkit-tap-highlight-color: transparent;
+  transition: transform .14s ease, background-color .14s ease;
 }
-.launcher:active { background: var(--raised); }
+.launcher:active { background: var(--raised); transform: scale(.975); }
 .launcher:disabled:not(.busy) { opacity: .5; }
 .launcher .glyph {
   display: grid;
