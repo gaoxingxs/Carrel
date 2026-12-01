@@ -266,6 +266,7 @@ const (
 	settingsTerminal
 	settingsAgents
 	settingsPhone
+	settingsAbout
 )
 
 var settingsSections = [...]struct{ name, icon string }{
@@ -275,6 +276,7 @@ var settingsSections = [...]struct{ name, icon string }{
 	settingsTerminal:   {"Terminal", "terminal"},
 	settingsAgents:     {"Agents", "spark"},
 	settingsPhone:      {"Device access", "phone"},
+	settingsAbout:      {"About", "info"},
 }
 
 // openSettingsAt opens Settings on a section.
@@ -476,6 +478,8 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm, section settingsSectio
 		a.agentCommandSettings(c, f)
 	case settingsPhone:
 		a.phoneSettings(c)
+	case settingsAbout:
+		a.aboutSettings(c)
 	}
 }
 

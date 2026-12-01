@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"carrel/internal/agents"
+	"carrel/internal/appupdate"
 	"carrel/internal/i18n"
 	"carrel/internal/usage"
 	"carrel/internal/workspace"
@@ -179,6 +180,9 @@ func (a *App) startSmoke(dir string) {
 		if os.Getenv("CARREL_SMOKE_DAILY_USAGE") == "1" {
 			a.smokeDailyUsage(dir)
 		}
+		if os.Getenv("CARREL_SMOKE_ABOUT") == "1" {
+			a.smokeAbout(dir)
+		}
 		runtime.ReadMemStats(&mem)
 		report := map[string]any{"ptyRoundTrip": ok, "nativeWindow": true, "visible": a.win.IsVisible(), "minimized": a.win.IsMinimized(), "webview": a.win.Page() != nil, "goHeapBytes": mem.HeapAlloc, "goroutines": runtime.NumGoroutine(), "terminalText": t.Text()}
 		report["updatesWhileMinimized"] = minimized && attention == 1
@@ -210,6 +214,49 @@ func (a *App) startSmoke(dir string) {
 		}
 		a.win.Close()
 	}()
+}
+
+// smokeAbout checks the packaged version and real GitHub request in a native
+// window. It is opt-in because the normal self-test works without the network.
+func (a *App) smokeAbout(dir string) {
+	a.post(func() {
+		a.win.Restore()
+		a.openSettingsAt(settingsAbout)
+		a.checkForUpdates()
+	})
+	report := map[string]any{"error": "update check timed out"}
+	for deadline := time.Now().Add(appupdate.Timeout + 3*time.Second); time.Now().Before(deadline); {
+		result := make(chan map[string]any, 1)
+		a.post(func() {
+			if !a.about.checked {
+				result <- nil
+				return
+			}
+			r := map[string]any{"version": mygo.App.Version(), "latest": a.about.release.Version, "newer": a.about.release.Newer, "comparable": a.about.release.Comparable}
+			if a.about.err != nil {
+				r["error"] = a.about.err.Error()
+			}
+			result <- r
+		})
+		select {
+		case r := <-result:
+			if r != nil {
+				report = r
+				goto done
+			}
+		case <-time.After(time.Second):
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+done:
+	time.Sleep(300 * time.Millisecond)
+	if shot, err := a.win.CapturePage(); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, "native-about.png"), shot, 0600)
+	} else {
+		report["captureError"] = err.Error()
+	}
+	b, _ := json.MarshalIndent(report, "", "  ")
+	_ = os.WriteFile(filepath.Join(dir, "about-smoke.json"), b, 0600)
 }
 
 // Verify the board against the same synthetic log as smokeChat. The only

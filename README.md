@@ -8,6 +8,8 @@
 
 从 [GitHub Releases](https://github.com/gaoxingxs/Carrel/releases/latest) 选择对应系统与架构的附件，已有版本以附件实际内容为准。发布工作流提供 Windows amd64 安装包及便携 ZIP、Linux amd64 / arm64 的 tar.gz / DEB / RPM，以及 macOS Intel / Apple Silicon 的 DMG。
 
+设置 → 关于可查看当前版本、手动检查最新正式版，并访问 GitHub、发行记录和问题反馈。发现新版后，“下载新版”打开对应发行页；检查在后台执行，使用系统或环境变量配置的代理，空闲时不轮询。
+
 Windows 安装包按用户安装，便携包完整解压后打开 `Carrel.exe`；Linux tar.gz 完整解压后运行 `carrel`，系统需安装 GTK 3；两者都需保留同目录终端库和资源。macOS 13.0+ 从 DMG 将 `Carrel.app` 拖入 Applications，当前构建使用 ad-hoc 签名，尚未配置 Apple 公证。包格式与验证说明见 [发布流程](docs/releases.md)，版本变更见 [更新记录](CHANGELOG.md)。
 
 1. 首次打开按引导添加项目（主目录，可加多个附加目录），并可一键安装 herdr-core。

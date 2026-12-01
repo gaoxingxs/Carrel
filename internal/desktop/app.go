@@ -311,6 +311,7 @@ type App struct {
 	renameID, renameText string
 	settingsOpen         bool
 	settingsSection      settingsSection
+	about                aboutState
 	keysOpen             bool
 	confirmOpen          bool
 	confirmText          string

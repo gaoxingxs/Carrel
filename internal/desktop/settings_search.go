@@ -22,6 +22,11 @@ func (a *App) settingIndex() []settingEntry {
 	f := &a.settings
 	e := []settingEntry{
 		{settingsGeneral, "Language", []string{"English", "Chinese", "中文", "locale"}},
+		{settingsAbout, "Version", []string{"Carrel", "build", "版本"}},
+		{settingsAbout, "Check for updates", []string{"update", "download", "升级", "下载"}},
+		{settingsAbout, "GitHub", []string{"repository", "source", "仓库", "源码"}},
+		{settingsAbout, "Release notes", []string{"changelog", "history", "更新日志"}},
+		{settingsAbout, "Report an issue", []string{"feedback", "bug", "反馈", "问题"}},
 		{settingsGeneral, "Notifications", []string{"notify", "alert", "Notify me when an agent needs me"}},
 		{settingsGeneral, "Data directory", []string{"folder", "storage", "path", "worktree"}},
 		{settingsAppearance, "Theme", []string{"System", "Dark", "Light", "mode", "color"}},
