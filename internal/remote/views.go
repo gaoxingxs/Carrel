@@ -165,6 +165,9 @@ type request struct {
 	Cols          int             `json:"cols"`
 	Rows          int             `json:"rows"`
 	StatusID      string          `json:"statusId"`
+	RequestID     string          `json:"requestId,omitempty"`
+	PushRevision  *uint64         `json:"pushRevision,string,omitempty"`
+	TestID        string          `json:"testId,omitempty"`
 	Token         string          `json:"token"`
 	Since         uint64          `json:"since"`
 	Revision      uint64          `json:"revision"`
@@ -194,6 +197,11 @@ type request struct {
 
 // handle answers a phone's request beyond a ping.
 func (p *peer) handle(r request) {
+	p.updatePushView(r)
+	if r.T == "push" || r.T == "push-status" || r.T == "push-test" {
+		p.handlePush(r)
+		return
+	}
 	host := p.s.theHost()
 	if host == nil {
 		return
@@ -267,10 +275,6 @@ func (p *peer) handle(r request) {
 		p.visible.Store(r.On)
 		if !r.On {
 			p.stopTerm()
-		}
-	case "push":
-		if err := p.subscribe(r.Sub, r.Hello); err != nil {
-			p.deliver(p.ctx, map[string]string{"t": "error", "error": err.Error()})
 		}
 	case "prompt":
 		go p.sendPrompt(host, r.ID, r)

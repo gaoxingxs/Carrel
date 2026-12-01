@@ -8,8 +8,6 @@ import (
 	"unicode/utf8"
 
 	"carrel/internal/hc"
-	"carrel/internal/remote"
-	"carrel/internal/workspace"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -155,6 +153,7 @@ func shortStatus(s agentStatus) string {
 // setStatus records a terminal's new status and, when it newly needs the
 // person while they are not looking at it, tells them.
 func (a *App) setStatus(id string, l *liveSession, next agentStatus) {
+	a.phoneStatusChanged(id, l, next)
 	prev := l.Status
 	if prev.State == next.State && prev.Kind == next.Kind && prev.Msg == next.Msg {
 		return
@@ -321,6 +320,13 @@ func (a *App) alertSoon(id string) {
 
 // alert tells the person about a terminal they are not looking at.
 func (a *App) alert(id string, l *liveSession) {
+	title := a.alertTitle(id, l)
+	if a.alertFn != nil && !a.state.Quiet {
+		a.alertFn(id, title, l.Status.describe())
+	}
+}
+
+func (a *App) alertTitle(id string, l *liveSession) string {
 	title := l.Detected.Name
 	if t := a.terminalInfo(id); t != nil && t.Name != "" && t.Agent != "Shell" {
 		title = t.Name
@@ -331,34 +337,7 @@ func (a *App) alert(id string, l *liveSession) {
 	if title == "" {
 		title = T("Terminal")
 	}
-	if a.alertFn != nil && !a.state.Quiet {
-		a.alertFn(id, title, l.Status.describe())
-	}
-	a.alertPhones(id, l, title)
-}
-
-// alertPhones sends a push alert to the phones that asked for them, while
-// the person is away from the window: with the menu the agent shows, read
-// off the window's thread, for the alert to answer.
-func (a *App) alertPhones(id string, l *liveSession, title string) {
-	if !a.phoneRunning() || a.focused {
-		return
-	}
-	srv, term, body := a.phone.srv, l.Term, l.Status.describe()
-	if l.RunID == "" {
-		l.RunID = workspace.ID()
-	}
-	sid, run := l.SessionID, l.RunID
-	if sid == "" {
-		sid = id
-	}
-	go func() {
-		var pr *remote.Prompt
-		if term != nil {
-			pr = remote.ParsePrompt(term.Text())
-		}
-		srv.Alert(remote.Alert{ID: id, SessionID: sid, RunID: run, Title: title, Body: body, Prompt: pr})
-	}()
+	return title
 }
 
 // showAlert is alertFn in the running app: a desktop notification, which

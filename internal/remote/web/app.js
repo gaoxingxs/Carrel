@@ -11,6 +11,7 @@ import { DeviceScanner } from "./device-scan.js";
 import { ViewState } from "./view-state.js";
 import { SessionClient, sessionTree } from "./session-client.js";
 import { notificationTarget } from "./notification.js";
+import { PhonePush } from "./push.js";
 
 const store = {
   get(k) {
@@ -690,6 +691,7 @@ function screen(text, { spinner = false, retry = false } = {}) {
 }
 
 function setLink(state) {
+	if (state !== "on") notifications.disconnect();
   linkEl.dataset.state = state;
   // A board kept while the connection is down dims: it may be out of date.
   document.body.dataset.link = state;
@@ -705,6 +707,7 @@ let connectionGeneration = 0;
 let leaving = false;
 
 function onMessage(m) {
+  if (notifications.receive(m)) return;
   if (sessions?.receive(m)) return;
   if (sessions?.ready && !sessions.supports("terminal-stream/1") && m.id) {
     const e = sessions.entries.find(e => e.kind === "session" && e.terminalId === m.id);
@@ -799,7 +802,7 @@ async function open() {
   setLink("connecting");
   if (!board) screen(code ? words.pairing : words.connecting, { spinner: true });
   const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
-  const hello = { v: 1, label: label(), capabilities: ["identity/1", "directory/1", "history/1", "operations/1", "chat-stream/1", "messages/1", "terminal-stream/1", "terminal-size/1"] };
+  const hello = { v: 1, label: label(), capabilities: ["identity/1", "directory/1", "history/1", "operations/1", "chat-stream/1", "messages/1", "terminal-stream/1", "terminal-size/1", "push-status-v1"] };
   if (code) hello.code = code;
   const generation = ++connectionGeneration;
   try {
@@ -848,8 +851,7 @@ async function open() {
   role = w.role || "";
   legacyStreams.clear();
   sessions?.connect(w);
-  vapid = w.vapid || "";
-  setBell(!!w.push);
+  notifications.connect(w);
   setLink("on");
   link.send({ t: "visible", on: !document.hidden });
   // Menus are asked for again on this connection.
@@ -865,55 +867,40 @@ async function open() {
   pinger = setInterval(() => link && link.send({ t: "ping" }), 20000);
 }
 
-// Push alerts need HTTPS, a service worker and a push manager: a tunnel's
-// address, and on an iPhone the page added to the Home Screen.
-let vapid = "";
-const ios = /iPhone|iPad/.test(navigator.userAgent);
-const pushable = isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-
-function setBell(on) {
-  bellEl.hidden = !(pushable || (isSecureContext && ios));
-  bellEl.setAttribute("aria-pressed", on ? "true" : "false");
-  bellEl.setAttribute("aria-label", words.alerts);
-}
-
-function keyBytes(text) {
-  return unb64url(text);
-}
-
-bellEl.addEventListener("click", async () => {
-  if (!pushable) {
-    toast(words.homeScreen);
-    return;
-  }
-  const on = bellEl.getAttribute("aria-pressed") === "true";
-  try {
-    const reg = await navigator.serviceWorker.register("sw.js");
-    const current = await reg.pushManager.getSubscription();
-    if (on) {
-      if (current) await current.unsubscribe();
-      send({ t: "push", sub: null });
-      setBell(false);
-      toast(words.alertsOff);
-      return;
-    }
-    if ((await Notification.requestPermission()) !== "granted") {
-      toast(words.alertsDenied);
-      return;
-    }
-    if (current) await current.unsubscribe();
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(vapid) });
-    const json = sub.toJSON();
-    send({
-      t: "push",
-      sub: { endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth, subject: location.origin },
-      hello: { title: currentHostName, body: words.alertsOn },
-    });
-    setBell(true);
-  } catch (err) {
-    toast(String(err.message || err));
-  }
+// One notification panel, with browser and server state kept separate.
+const pushDialog = document.getElementById("push-dialog");
+const notifications = new PhonePush({
+  env: { secure: isSecureContext && location.protocol === "https:", navigator,
+    Notification: window.Notification, PushManager: window.PushManager,
+    matchMedia: q => matchMedia(q), origin: location.origin },
+  send, changed: renderPush, storage: { getItem: k => store.get(k), setItem: (k,v) => store.set(k,v), removeItem: k => { try { localStorage.removeItem(k); } catch {} } }, storageKey: "carrel.push." + serverKey,
 });
+function renderPush(state) {
+  bellEl.hidden = false;
+  bellEl.setAttribute("aria-pressed", state.enabled ? "true" : "false");
+  bellEl.setAttribute("aria-label", words.alerts);
+  document.getElementById("push-title").textContent = words.alerts;
+  document.getElementById("push-state").textContent = words[state.status] || words.pushFailed;
+  const result = document.getElementById("push-result");
+  result.hidden = !state.result;
+  if (state.result) result.textContent = words["pushResult_" + state.result.state] || words.pushUnknown;
+  if (state.result?.code) result.textContent += " " + (words["pushError_" + state.result.code] || words.pushFailed);
+  const configure = (id, text, hidden, disabled) => {
+    const b = document.getElementById(id); b.textContent = text; b.hidden = hidden; b.disabled = disabled;
+  };
+  configure("push-enable", words.pushEnable, state.enabled, !state.canEnable);
+  configure("push-disable", words.pushDisable, !state.canDisable && !state.enabled, state.busy);
+  configure("push-test", words.pushTest, !state.enabled, !state.canTest);
+  configure("push-refresh", words.retry, ["alertsOn", "alertsOff"].includes(state.status), state.busy);
+  configure("push-close", words.closeDevice, false, false);
+}
+bellEl.addEventListener("click", () => { renderPush(notifications.state()); pushDialog.showModal(); notifications.refresh(); });
+document.getElementById("push-enable").onclick = () => notifications.enable();
+document.getElementById("push-disable").onclick = () => notifications.disable();
+document.getElementById("push-test").onclick = () => notifications.test();
+document.getElementById("push-refresh").onclick = () => notifications.refresh();
+document.getElementById("push-close").onclick = () => pushDialog.close();
+notifications.prepare();
 
 // Coming back to the page reconnects at once; the phone may have slept.
 document.addEventListener("visibilitychange", () => {
@@ -925,6 +912,7 @@ document.addEventListener("visibilitychange", () => {
       detail.reopen();
     }
   }
+  if (!document.hidden) notifications.refresh();
   if (!document.hidden && !link) {
     attempt = 0;
     open();
@@ -950,7 +938,7 @@ addEventListener("pageshow", (ev) => {
 setInterval(() => !detail && board && render(), 30000);
 setInterval(() => { if (!document.hidden && !leaving) sessions?.tick(); }, 500);
 
-if (pushable) navigator.serviceWorker.register("sw.js").catch(() => {});
+
 renderDevices();
 open();
 

@@ -84,6 +84,7 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 		text := term.Text()
 		cliError := parseChatTerminalError(detected.Name, text)
 		q := parseChatQuestion(text)
+		prompt := remote.ParsePrompt(text)
 		unshown := q == nil && cliScreen(text) || q != nil && q.Blind
 		if unshown {
 			q = nil
@@ -96,6 +97,7 @@ func (a *App) syncChatQuestion(id string, v *chatView) {
 			if l.lastInput == input {
 				v.cliError.observe(cliError, input, detected, gen)
 				v.question = q
+				a.phoneObservedQuestion(id, l, q, prompt)
 				if q == nil || q.FP != v.questionSent || v.questionNavigationState != "" && q.State != v.questionNavigationState {
 					v.questionSent = ""
 					v.questionNavigationState = ""

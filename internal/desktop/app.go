@@ -18,6 +18,7 @@ import (
 	"carrel/internal/hc"
 	"carrel/internal/i18n"
 	"carrel/internal/procjob"
+	"carrel/internal/remote"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
@@ -86,6 +87,13 @@ type liveSession struct {
 	screenQuestion    bool
 	screenResting     agentStatus
 	screenMisses      int
+	phoneStatus       agentStatus
+	phoneFingerprint  string
+	phonePrompt       *remote.Prompt
+	phonePending      *remote.Alert
+	phoneAlertTimer   bool
+	phoneEvent        uint64
+	phoneRun          string
 }
 type projectForm struct {
 	TaskID                       string // return to this task after adding its first project
@@ -184,6 +192,7 @@ type App struct {
 	focused         bool
 	badge           int
 	alertFn         func(id, title, body string) // nil in tests
+	phoneAlertFn    func(remote.Alert)           // test observer; production uses the remote server
 	alertDelay      time.Duration
 	alerting        map[string]bool
 	splitID         string // the terminal beside the one in front

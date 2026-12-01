@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -30,6 +31,17 @@ func TestPairingLinkAndEndpointValidation(t *testing.T) {
 	for _, input := range []string{"javascript:alert(1)", "file:///tmp", "http://user@host", "https://host/path", "https://host?token=invalid", "https://host?", "https://host#code", "https://host:", "https://host:65536", "http://host:0", "http://", "http://a\\b"} {
 		if _, err := NormalizeEndpoint(input); err == nil {
 			t.Errorf("accepted %q", input)
+		}
+	}
+	for _, origin := range []string{"http://192.168.1.2:7391", "https://pc.tailnet-abc.ts.net", "https://pc.tailnet-abc.ts.net:8443"} {
+		link := s.Link(origin)
+		u, err := url.Parse(link)
+		if err != nil || u.RawQuery != "" || u.Fragment == "" {
+			t.Fatalf("pairing credentials outside fragment: %s", origin)
+		}
+		pair, err := ParsePairingLink(link)
+		if err != nil || pair.Endpoint != origin || !bytes.Equal(pair.PublicKey, s.PublicKey()) {
+			t.Fatalf("custom origin: %+v %v", pair, err)
 		}
 	}
 	key := base64.RawURLEncoding.EncodeToString(s.PublicKey())

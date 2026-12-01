@@ -15,6 +15,7 @@ const (
 	CapabilityViews        = "views/1"
 	CapabilityMessages     = "messages/1"
 	CapabilityTerminalSize = "terminal-size/1"
+	CapabilityPushStatus   = "push-status-v1"
 )
 
 // HostIdentity is the full fingerprint used to namespace remote records. The
@@ -36,7 +37,7 @@ func newEpoch() (string, error) {
 }
 
 func protocolCapabilities(host Host) []string {
-	caps := []string{CapabilityIdentity}
+	caps := []string{CapabilityIdentity, CapabilityPushStatus}
 	if host != nil {
 		caps = append(caps, CapabilityViews, CapabilityChatStream)
 	}

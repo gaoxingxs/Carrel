@@ -366,10 +366,11 @@ func (a *App) monitorProcesses() {
 	counts := map[string]int{}
 	shells := map[string]shellProcess{}
 	type questionObservation struct {
-		agent   agentproc.Agent
-		gen     int
-		present bool
-		misses  int
+		fingerprint string
+		agent       agentproc.Agent
+		gen         int
+		present     bool
+		misses      int
 	}
 	questions := map[string]questionObservation{}
 	transcripts := map[string]*transcriptProbe{}
@@ -471,10 +472,15 @@ func (a *App) monitorProcesses() {
 				// Use the existing monitor, including hidden panes. No transcript
 				// reader or additional process poll is needed for an input alert.
 				if counts[target.ID] >= 2 && current.PID > 0 && target.Term != nil {
-					question := remote.ParseQuestion(target.Term.Text())
+					text := target.Term.Text()
+					question := remote.ParseQuestion(text)
+					prompt := remote.ParsePrompt(text)
 					observation := questionObservation{agent: current, gen: target.Gen, present: question != nil}
+					if question != nil {
+						observation.fingerprint = question.FP
+					}
 					last, exists := questions[target.ID]
-					if observation.present && exists && last.agent == current && last.gen == target.Gen && last.present {
+					if observation.present && exists && last.agent == current && last.gen == target.Gen && last.present && last.fingerprint == observation.fingerprint {
 						continue
 					}
 					if !observation.present {
@@ -488,6 +494,7 @@ func (a *App) monitorProcesses() {
 						l := a.live[target.ID]
 						if l != nil && l.Running && !l.Lost && l.Term == target.Term && l.gen == target.Gen && l.Detected == current {
 							a.observeQuestion(target.ID, l, question != nil)
+							a.phoneObservedQuestion(target.ID, l, question, prompt)
 						}
 					})
 				}

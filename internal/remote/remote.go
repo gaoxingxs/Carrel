@@ -86,6 +86,14 @@ type Server struct {
 	vapid           *ecdsa.PrivateKey
 	pushClient      *http.Client
 	pushErrs        map[string]string // the last push that failed, by device
+	pushResults     map[string]PushResult
+	pushGone        map[string]uint64 // expired revisions whose removal could not be saved
+	pushTests       map[string]pushTestRecord
+	pushLastTest    map[string]time.Time
+	pushSequence    uint64
+	pushQueue       *pushDispatcher
+	vapidMu         sync.Mutex
+	vapidTokens     map[string]vapidToken
 	srv             *http.Server
 	addr            string
 	epoch           string // changes on each successful Start, even on the same Server
@@ -118,7 +126,7 @@ func Open(dir string, changed func()) (*Server, error) {
 	if changed == nil {
 		changed = func() {}
 	}
-	return &Server{dir: dir, key: key, devices: devices, vapid: vapid, pushClient: &http.Client{Timeout: 15 * time.Second}, pushErrs: map[string]string{}, peers: map[*peer]struct{}{}, changed: changed, now: time.Now}, nil
+	return &Server{dir: dir, key: key, devices: devices, vapid: vapid, pushClient: &http.Client{Timeout: 15 * time.Second}, pushErrs: map[string]string{}, pushGone: map[string]uint64{}, peers: map[*peer]struct{}{}, changed: changed, now: time.Now}, nil
 }
 
 // PublicKey is the key the phone checks Carrel by.
@@ -156,6 +164,7 @@ func (s *Server) Start(listen string, hosts []string) error {
 	s.operationCtx, s.operationCancel = context.WithCancel(context.Background())
 	s.operations = make(map[operationKey]*operationRecord)
 	s.operationWater = make(map[string]uint64)
+	s.startPushLocked()
 	go func() { _ = srv.Serve(ln) }()
 	return nil
 }
@@ -174,6 +183,8 @@ func (s *Server) Running() bool {
 	return s.srv != nil
 }
 
+func (s *Server) Epoch() string { s.mu.Lock(); defer s.mu.Unlock(); return s.epoch }
+
 // Addr is the address the server listens on, "" when stopped.
 func (s *Server) Addr() string {
 	s.mu.Lock()
@@ -185,6 +196,11 @@ func (s *Server) Addr() string {
 func (s *Server) Stop() {
 	s.mu.Lock()
 	srv := s.srv
+	pushQueue := s.pushQueue
+	s.pushQueue = nil
+	if pushQueue != nil {
+		pushQueue.cancel()
+	}
 	s.srv, s.addr, s.epoch = nil, "", ""
 	if s.operationCancel != nil {
 		s.operationCancel()
@@ -197,6 +213,9 @@ func (s *Server) Stop() {
 		}
 	})
 	s.mu.Unlock()
+	if pushQueue != nil {
+		<-pushQueue.done
+	}
 	for _, p := range peers {
 		p.close("stopped")
 	}
@@ -259,6 +278,16 @@ func (s *Server) Remove(id string) error {
 		return nil
 	}
 	s.devices = slices.Delete(slices.Clone(s.devices), i, i+1)
+	s.cancelDevicePushLocked(id)
+	delete(s.pushResults, id)
+	delete(s.pushGone, id)
+	delete(s.pushErrs, id)
+	delete(s.pushLastTest, id)
+	for key, test := range s.pushTests {
+		if test.Device == id {
+			delete(s.pushTests, key)
+		}
+	}
 	err := saveDevices(s.dir, s.devices)
 	var gone []*peer
 	for p := range s.peers {

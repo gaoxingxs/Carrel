@@ -55,7 +55,8 @@ type peer struct {
 	roleChanged  chan struct{}
 	// views are what the phone looks at besides the board; the reader
 	// goroutine alone changes them.
-	views views
+	views    views
+	pushView pushView // guarded by Server.mu
 }
 
 func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
@@ -244,6 +245,7 @@ func (p *peer) read() {
 			return
 		}
 		if m.T == "ping" {
+			p.updatePushView(m)
 			p.push([]byte(`{"t":"pong"}`))
 			continue
 		}

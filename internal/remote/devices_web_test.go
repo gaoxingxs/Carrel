@@ -65,6 +65,16 @@ func TestPhoneNotificationRouting(t *testing.T) {
 	}
 }
 
+func TestPhonePushState(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node unavailable")
+	}
+	if out, err := exec.Command(node, "testdata/push.mjs").CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+}
+
 func TestPhoneViewState(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

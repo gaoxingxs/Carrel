@@ -9,6 +9,27 @@ Carrel 在后台调用本机的官方 CLI，获取 HTTPS 地址后生成配对�
 
 ## 客户端与登录
 
+### Tailscale 固定 HTTPS 地址
+
+Tailscale 使用现有手动“隧道”地址入口。先让电脑和 iPhone 登录自己的 tailnet，并确认允许互访、MagicDNS 和 HTTPS 证书可用。使用完整 `https://节点名.网络名.ts.net`，裸主机名或 Tailscale IP 不等于受信 HTTPS 域名。
+
+在电脑核对已有配置和本地 Carrel 端口后执行；默认端口示例：
+
+```powershell
+tailscale serve status
+tailscale serve --bg http://127.0.0.1:7391
+```
+
+以设置里实际显示的端口为准。首次启用 HTTPS 时按官方 CLI 提示完成授权；Windows 按安装环境在具备所需权限的终端执行。若入口已用于其他服务，先核对映射，不覆盖整个 Serve 配置。Carrel 不自动安装、登录或管理 Tailscale。
+
+把 Serve 提供的完整 HTTPS 根地址填入“设置 → 手机 → 地址 → 隧道”，用该地址生成二维码完成配对。iPhone 随后通过“分享 → 添加到主屏幕”，从图标打开，再点铃铛开启和发送测试通知。新协议、域名或端口属于新浏览器来源，可能需要独立配对和通知授权；原来源私钥不会迁移。
+
+Serve 访问限定在 tailnet 内，无需开启 Funnel 或把页面公开到互联网；节点证书域名会进入公开证书透明度日志。Serve 自动处理证书，不需要给 Carrel 搬运私钥。`--bg` 配置由用户管理，关闭 Carrel 后可能仍保留，但后端已不可访问、Carrel 不再发送新通知。
+
+手机打开页面和点击通知回到会话需要 Tailscale 可达；发送通知需要电脑能够访问浏览器推送服务，iPhone 对应 Apple 的 `https://*.push.apple.com`。Tailscale HTTPS 不能替代这条互联网出口。完整通知状态和验收边界见 [手机通知](phone-notifications.md)。
+
+官方依据：[Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)、[HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates)、[Serve examples](https://tailscale.com/docs/reference/examples/serve)。
+
 Windows 安装命令：
 
 ```powershell

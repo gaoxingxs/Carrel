@@ -28,9 +28,10 @@ type Device struct {
 	// only watches them.
 	Role string `json:"role,omitempty"`
 	// Push is where its push alerts go, when it asked for them.
-	Push  *PushSub  `json:"push,omitempty"`
-	Added time.Time `json:"added"`
-	Seen  time.Time `json:"seen"`
+	Push         *PushSub  `json:"push,omitempty"`
+	PushRevision uint64    `json:"pushRevision,omitempty"`
+	Added        time.Time `json:"added"`
+	Seen         time.Time `json:"seen"`
 }
 
 // deviceID names a key for the list: short, and the same for the same key.

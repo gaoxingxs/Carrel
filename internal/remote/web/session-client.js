@@ -66,6 +66,7 @@ export class SessionClient {
   sendDetail(r) {
     if (!this.online) return false;
     const entry = this.entries.find(e => e.kind === "session" && e.id === r.id);
+    if (r.t === "open" && this.supports("push-status-v1")) return this.request({ ...r, runId: r.runId ?? entry?.runId });
     const terminal = ["input", "paste", "term", "resize", "unterm", "answer", "prompt"].includes(r.t);
     const capability = terminal ? "terminal-stream/1" : r.t === "submit" ? "chat-stream/1" : null;
     if (capability && this.supports(capability)) {

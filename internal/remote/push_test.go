@@ -160,14 +160,14 @@ func TestPushAlerts(t *testing.T) {
 		t.Fatalf("notification lost device/run identity: %+v", a)
 	}
 
-	// The page in front: no alert, the person sees it there.
+	// A visible list alone does not suppress a session notification.
 	p.say(t, map[string]any{"t": "visible", "on": true})
 	time.Sleep(200 * time.Millisecond)
 	s.Alert(Alert{ID: "a1", Title: "x", Body: "y"})
 	time.Sleep(300 * time.Millisecond)
 	ps.mu.Lock()
-	if len(ps.got) != 2 {
-		t.Fatalf("alerted while in front: %d", len(ps.got))
+	if len(ps.got) != 3 {
+		t.Fatalf("visible list suppressed session: %d", len(ps.got))
 	}
 	ps.mu.Unlock()
 	p.say(t, map[string]any{"t": "visible", "on": false})
@@ -176,9 +176,9 @@ func TestPushAlerts(t *testing.T) {
 	// A watch-only device gets the alert without its menu.
 	_ = s.SetRole(p.welcome.Device, RoleWatch)
 	s.Alert(Alert{ID: "a1", Title: "x", Body: "y", Prompt: prompt})
-	ps.wait(t, 3)
+	ps.wait(t, 4)
 	a = Alert{}
-	_ = json.Unmarshal(b.decrypt(t, ps.got[2]), &a)
+	_ = json.Unmarshal(b.decrypt(t, ps.got[3]), &a)
 	if a.Prompt != nil {
 		t.Fatalf("watch-only alert has buttons %+v", a)
 	}
