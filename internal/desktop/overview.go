@@ -322,10 +322,11 @@ func (a *App) agentCardBody(c *ui.Context, card agentCard, waits bool) {
 	if line == "" {
 		line, tone = T("No activity yet"), faint
 	}
-	// Keep two lines of room even before activity arrives, so the footer
-	// stays at the bottom and does not jump as the preview changes.
-	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).FixedLineHeight(1.5 * textBody).
-		MaxLines(2).MinHeight(3 * textBody).Grow(1).Shrink(0).Tooltip(line)
+	// Noto CJK's ascent + descent on Linux can exceed 1.5 em. Reserve two
+	// 1.6 em lines, including when the placeholder only occupies one line,
+	// so fallback fonts cannot expand the preview and move the footer.
+	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).LineHeight(1.6).
+		MaxLines(2).MinHeight(3.2 * textBody).Grow(1).Shrink(0).Tooltip(line)
 	ui.Row(c.Key("foot")).Gap(6).Children(func() {
 		if _, visible := card.Status.color(); visible {
 			ui.Box(c).Size(14, 14).Center().Shrink(0).Children(func() { statusDot(c, card.Status, 8) })
