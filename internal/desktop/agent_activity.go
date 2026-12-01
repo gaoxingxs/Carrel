@@ -20,9 +20,10 @@ type activityView struct {
 }
 
 type activityBoard struct {
-	targets chan []activitySource
-	sources []activitySource
-	views   map[string]*activityView
+	targets  chan []activitySource
+	sources  []activitySource
+	views    map[string]*activityView
+	revision uint64 // invalidates cached phone boards when summaries or sources change
 }
 
 // The board has one worker, independent of Chat readers (which pause while
@@ -63,6 +64,7 @@ func (a *App) syncAgentActivities() {
 		next[source.ID] = v
 	}
 	b.views, b.sources = next, sources
+	b.revision++
 	select {
 	case <-b.targets:
 	default:
@@ -127,6 +129,7 @@ func (a *App) readAgentActivities(targets <-chan []activitySource) {
 				v := a.boardActivity.views[update.source.ID]
 				if v != nil && v.source == update.source {
 					v.value = update.value
+					a.boardActivity.revision++
 				}
 			}
 			a.syncTaskTracking()

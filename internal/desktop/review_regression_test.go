@@ -175,16 +175,37 @@ func TestPhoneNewActivityStartsWithoutPaint(t *testing.T) {
 		a.live[id].SessionID = "new"
 		a.live[id].Detected = agentproc.Agent{Name: "Codex", PID: 123}
 	})
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		board := awaitPhoneWithoutPaint(t, a, msgs, "board")
-		for _, item := range board["agents"].([]any) {
-			if title, _ := item.(map[string]any)["title"].(string); strings.Contains(title, "Finished while minimized") {
-				return
+	waitTitle := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			board := awaitPhoneWithoutPaint(t, a, msgs, "board")
+			for _, item := range board["agents"].([]any) {
+				title, _ := item.(map[string]any)["title"].(string)
+				if want == "" && title == "" || want != "" && strings.Contains(title, want) {
+					return
+				}
 			}
 		}
+		t.Fatalf("activity %q never reached phone without painting", want)
 	}
-	t.Fatal("new activity never reached phone without painting")
+	waitTitle("Finished while minimized")
+	// The terminal status stays unchanged as the same source gains a new
+	// summary. The cached phone board must still publish that summary.
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextTurn := `{"type":"event_msg","payload":{"type":"task_started"}}` + "\n"
+	_, err = f.WriteString(nextTurn + strings.ReplaceAll(line, "Finished while minimized", "Second reply while minimized"))
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("append activity: %v, close: %v", err, closeErr)
+	}
+	waitTitle("Second reply while minimized")
+	// Losing the source clears the last summary even without a status change.
+	a.post(func() { a.state.Session("new").SourcePath = "" })
+	waitTitle("")
 }
 
 func TestRemoveManagedWorktreePreservesSwitchedUserBranch(t *testing.T) {

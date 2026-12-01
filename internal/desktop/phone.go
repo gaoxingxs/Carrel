@@ -138,6 +138,7 @@ func (a *App) phoneBoardSignature() uint64 {
 	h = mixColor(h, accent)
 	h = mixColor(h, fillSelected)
 	h = mixBool(h, a.agentsFound == nil)
+	h = mixU64(h, a.boardActivity.revision)
 	for _, name := range defaultAgents {
 		found, known := a.agentsFound[name]
 		h = mixBool(h, found)
