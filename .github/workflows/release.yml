@@ -139,7 +139,7 @@ jobs:
             macOS) library="dist/$RELEASE_PLATFORM/Carrel.app/Contents/Resources/libghostty-vt.dylib" ;;
           esac
           test -s "$library"
-          if [[ "$RUNNER_OS" == Windows ]]; then library=$(cygpath -m "$library"); else library="$PWD/$library"; fi
+          if [[ "$RUNNER_OS" == Windows ]]; then library=$(cygpath -am "$library"); else library="$PWD/$library"; fi
           echo "MYGO_GHOSTTY_VT=$library" >> "$GITHUB_ENV"
       - name: Test with the packaged terminal library
         run: |
