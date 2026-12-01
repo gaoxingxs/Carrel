@@ -25,15 +25,12 @@ env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  build:
-    runs-on: windows-latest
-    timeout-minutes: 45
+  prepare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
     defaults:
       run:
         shell: pwsh
-    env:
-      GOFLAGS: -tags=mygo_nowebview
-      CGO_ENABLED: '0'
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
@@ -59,51 +56,144 @@ jobs:
           "tag=$env:RELEASE_TAG" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
           "commit=$commit" >> $env:GITHUB_OUTPUT
+      - name: Test release asset verification
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_release_assets.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Release asset tests failed.' }
+
+  build:
+    needs: prepare
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - runner: windows-latest
+            platform: windows-amd64
+            target: windows/amd64
+          - runner: ubuntu-22.04
+            platform: linux-amd64
+            target: linux/amd64
+          - runner: ubuntu-22.04-arm
+            platform: linux-arm64
+            target: linux/arm64
+          - runner: macos-15-intel
+            platform: darwin-amd64
+            target: darwin/amd64
+          - runner: macos-15
+            platform: darwin-arm64
+            target: darwin/arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOFLAGS: -tags=mygo_nowebview
+      CGO_ENABLED: '0'
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_PLATFORM: ${{ matrix.platform }}
+      RELEASE_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Resolve the tag once: all five builds must use the same commit.
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Install Linux test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-0 libgl1 libegl1 fonts-noto-cjk xvfb xauth rpm
       - name: Format and vet
         run: |
-          $unformatted = @(gofmt -l .)
-          if ($LASTEXITCODE -ne 0 -or $unformatted.Count -gt 0) { throw "gofmt: $unformatted" }
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
           go vet ./...
-          if ($LASTEXITCODE -ne 0) { throw 'go vet failed.' }
-      - name: Build Windows app and installer
+      - name: Build native release packages
         run: |
-          go tool mygo build -platform windows/amd64
-          if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
-          $version = $env:RELEASE_TAG.Substring(1)
-          7z t "dist/windows-amd64/carrel-setup-$version-amd64.exe"
-          if ($LASTEXITCODE -ne 0) { throw 'Installer integrity check failed.' }
-          $library = (Resolve-Path -LiteralPath dist/windows-amd64/ghostty-vt.dll).Path
-          "MYGO_GHOSTTY_VT=$library" >> $env:GITHUB_ENV
+          go tool mygo build -platform "$RELEASE_TARGET"
+          case "$RUNNER_OS" in
+            Windows) library="dist/$RELEASE_PLATFORM/ghostty-vt.dll" ;;
+            Linux) library="dist/$RELEASE_PLATFORM/libghostty-vt.so" ;;
+            macOS) library="dist/$RELEASE_PLATFORM/Carrel.app/Contents/Resources/libghostty-vt.dylib" ;;
+          esac
+          test -s "$library"
+          if [[ "$RUNNER_OS" == Windows ]]; then library=$(cygpath -m "$library"); else library="$PWD/$library"; fi
+          echo "MYGO_GHOSTTY_VT=$library" >> "$GITHUB_ENV"
       - name: Test with the packaged terminal library
         run: |
-          go test ./... -count=1 -timeout=20m
-          if ($LASTEXITCODE -ne 0) { throw 'Go tests failed.' }
+          test_runner=()
+          if [[ "$RUNNER_OS" == Linux ]]; then test_runner=(xvfb-run -a); fi
+          "${test_runner[@]}" go test ./... -count=1 -timeout=20m
           node internal/remote/testdata/push.mjs
-          if ($LASTEXITCODE -ne 0) { throw 'Phone notification tests failed.' }
       - name: Record UI performance
         run: |
-          New-Item -ItemType Directory -Force -Path artifacts/release | Out-Null
-          go test ./internal/desktop -run '^$' -bench '^(BenchmarkNativeWorkspace1000Sessions|BenchmarkChangesGroupedRowsIdle)$' -benchmem -benchtime=1s -count=3 -timeout=5m |
-            Tee-Object -FilePath artifacts/release/benchmarks.txt
-          if ($LASTEXITCODE -ne 0) { throw 'Performance benchmarks failed.' }
-          "### UI benchmarks (runner-dependent; compare like-for-like)" >> $env:GITHUB_STEP_SUMMARY
-          '```text' >> $env:GITHUB_STEP_SUMMARY
-          Get-Content -LiteralPath artifacts/release/benchmarks.txt >> $env:GITHUB_STEP_SUMMARY
-          '```' >> $env:GITHUB_STEP_SUMMARY
-      - name: Package and verify release assets
+          mkdir -p artifacts/release
+          test_runner=()
+          if [[ "$RUNNER_OS" == Linux ]]; then test_runner=(xvfb-run -a); fi
+          "${test_runner[@]}" go test ./internal/desktop -run '^$' -bench '^(BenchmarkNativeWorkspace1000Sessions|BenchmarkChangesGroupedRowsIdle)$' -benchmem -benchtime=1s -count=3 -timeout=5m |
+            tee artifacts/release/benchmarks.txt
+          {
+            echo "### UI benchmarks: $RELEASE_PLATFORM (runner-dependent)"
+            echo '```text'
+            cat artifacts/release/benchmarks.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Package Windows assets
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
+          7z t "dist/windows-amd64/carrel-setup-$env:RELEASE_VERSION-amd64.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Installer integrity check failed.' }
           ./scripts/package-release.ps1
           Copy-Item -LiteralPath dist/release/sizes.json -Destination artifacts/release/sizes.json
+      - name: Verify Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          package_version=${RELEASE_VERSION/-/\~}
+          arch=${RELEASE_PLATFORM#linux-}
+          rpm_arch=x86_64
+          if [[ "$arch" == arm64 ]]; then rpm_arch=aarch64; fi
+          deb="dist/$RELEASE_PLATFORM/carrel_${package_version}_${arch}.deb"
+          rpm="dist/$RELEASE_PLATFORM/carrel-${package_version}-1.${rpm_arch}.rpm"
+          test "$(dpkg-deb -f "$deb" Architecture)" = "$arch"
+          test "$(dpkg-deb -f "$deb" Version)" = "$package_version"
+          dpkg-deb --contents "$deb" > artifacts/release/deb-contents.txt
+          dpkg-deb --extract "$deb" artifacts/release/deb-root
+          test -x artifacts/release/deb-root/opt/carrel/carrel
+          cmp "dist/$RELEASE_PLATFORM/carrel" artifacts/release/deb-root/opt/carrel/carrel
+          cmp "dist/$RELEASE_PLATFORM/libghostty-vt.so" artifacts/release/deb-root/opt/carrel/libghostty-vt.so
+          rpm -K --nosignature "$rpm"
+          test "$(rpm -qp --queryformat '%{ARCH}' "$rpm")" = "$rpm_arch"
+          test "$(rpm -qp --queryformat '%{VERSION}' "$rpm")" = "$package_version"
+          rpm -qpl "$rpm" > artifacts/release/rpm-contents.txt
+          # Native UI must not pull in a web engine through package metadata.
+          if { dpkg-deb -f "$deb" Depends; rpm -qpR "$rpm"; } | grep -qi webkit; then exit 1; fi
+      - name: Verify macOS app and disk image
+        if: runner.os == 'macOS'
+        run: |
+          app="dist/$RELEASE_PLATFORM/Carrel.app"
+          arch=${RELEASE_PLATFORM#darwin-}
+          machine=x86_64
+          if [[ "$arch" == arm64 ]]; then machine=arm64; fi
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$RELEASE_VERSION"
+          lipo -verify_arch "$machine" "$app/Contents/MacOS/Carrel"
+          lipo -verify_arch "$machine" "$app/Contents/Resources/libghostty-vt.dylib"
+          codesign --verify --deep --strict "$app"
+          hdiutil verify "dist/$RELEASE_PLATFORM/carrel-$RELEASE_VERSION-$arch.dmg"
+      - name: Stage Linux and macOS assets
+        if: runner.os != 'Windows'
+        run: python3 scripts/release-assets.py stage --platform "$RELEASE_PLATFORM" --version "$RELEASE_VERSION"
       - uses: actions/upload-artifact@v7
         with:
-          name: release-${{ steps.version.outputs.tag }}-windows-amd64
+          name: release-assets-${{ matrix.platform }}
           path: |
-            dist/release/carrel-setup-*.exe
-            dist/release/Carrel-*-windows-amd64.zip
-            dist/release/SHA256SUMS.txt
+            dist/release/*.*
+            !dist/release/sizes.json
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -111,13 +201,15 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: release-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts
+          name: release-diagnostics-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts
+            !artifacts/release/deb-root/**
           if-no-files-found: ignore
           retention-days: 7
 
   publish:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -125,15 +217,23 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ needs.build.outputs.tag }}
-      RELEASE_VERSION: ${{ needs.build.outputs.version }}
-      RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
       KEEP_DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: release-${{ needs.build.outputs.tag }}-windows-amd64
-          path: release
+          pattern: release-assets-*
+          path: incoming
+          # Keep each platform's SHA256SUMS.txt separate until verified.
+          merge-multiple: false
+      - name: Verify all five builds and combine checksums
+        run: python3 scripts/release-assets.py collect --version "$RELEASE_VERSION"
       - name: Verify and publish assets
         shell: bash
         working-directory: release
@@ -158,9 +258,7 @@ jobs:
               --title "Carrel $RELEASE_VERSION" --prerelease="$prerelease"
           fi
           # Retry incomplete drafts, then publish only after all uploads succeed.
-          gh release upload "$RELEASE_TAG" \
-            "carrel-setup-$RELEASE_VERSION-amd64.exe" \
-            "Carrel-$RELEASE_VERSION-windows-amd64.zip" SHA256SUMS.txt --clobber
+          gh release upload "$RELEASE_TAG" ./* --clobber
           current_commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
           if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
             echo 'The tag moved during upload; leaving the release as a draft.' >&2

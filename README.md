@@ -6,7 +6,9 @@
 
 ## 使用
 
-从 [GitHub Releases](https://github.com/gaoxingxs/Carrel/releases/latest) 下载 Windows amd64 安装包或便携 ZIP。安装包按用户安装；便携包完整解压后打开 `Carrel.exe`，请保留同目录的 `ghostty-vt.dll` 和其他资源。源码构建的程序位于 `dist/windows-amd64/Carrel.exe`。版本变更见 [更新记录](CHANGELOG.md)。
+从 [GitHub Releases](https://github.com/gaoxingxs/Carrel/releases/latest) 选择对应系统与架构的附件，已有版本以附件实际内容为准。发布工作流提供 Windows amd64 安装包及便携 ZIP、Linux amd64 / arm64 的 tar.gz / DEB / RPM，以及 macOS Intel / Apple Silicon 的 DMG。
+
+Windows 安装包按用户安装，便携包完整解压后打开 `Carrel.exe`；Linux tar.gz 完整解压后运行 `carrel`，系统需安装 GTK 3；两者都需保留同目录终端库和资源。macOS 13.0+ 从 DMG 将 `Carrel.app` 拖入 Applications，当前构建使用 ad-hoc 签名，尚未配置 Apple 公证。包格式与验证说明见 [发布流程](docs/releases.md)，版本变更见 [更新记录](CHANGELOG.md)。
 
 1. 首次打开按引导添加项目（主目录，可加多个附加目录），并可一键安装 herdr-core。
 2. 新建终端（Ctrl+Shift+T），直接运行 `claude`、`codex` 等；或用“启动 Agent”选择 Claude Code、Codex、Antigravity CLI、CodeBuddy Code、Pi、OpenCode 或自定义程序。
@@ -100,7 +102,7 @@ go test ./internal/desktop -run '^$' -bench BenchmarkNativeWorkspace1000Sessions
 
 `scripts/verify.ps1` 执行构建、测试、静态检查和真实窗口自检。自检临时显示应用窗口，执行一条 Shell 回显命令，输出截图与性能采样后自动关闭。不会启动 Agent 任务。
 
-推送版本标签可通过 GitHub Actions 自动生成 Windows 安装包、便携 ZIP 和 SHA-256 校验文件，并发布到 Releases；也支持手动构建发布草稿。版本准备、触发方式和验收要求见 [发布流程](docs/releases.md)。
+推送版本标签可通过 GitHub Actions 构建 Windows、Linux、macOS 的发布包，统一生成 SHA-256 校验文件并发布到 Releases；也支持手动构建发布草稿。版本准备、触发方式和验收要求见 [发布流程](docs/releases.md)。
 
 ## 数据与资源开销
 
