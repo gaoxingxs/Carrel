@@ -1,5 +1,6 @@
 import { b64url, unb64url } from "./noise.js";
 import { sha256 } from "./crypto.js";
+import { textEncoder } from "./dom.js";
 
 export function pushEnvironment(env) {
   if (!env.secure) return "pushHTTPS";
@@ -18,7 +19,7 @@ function subscriptionData(sub, origin) {
 export function subscriptionDigest(sub, vapid, origin) {
   if (!sub) return "";
   const s = subscriptionData(sub, origin);
-  return b64url(sha256(new TextEncoder().encode(JSON.stringify([s.endpoint, s.p256dh, s.auth, vapid]))));
+  return b64url(sha256(textEncoder.encode(JSON.stringify([s.endpoint, s.p256dh, s.auth, vapid]))));
 }
 
 // The server's subscription, browser permission, and local subscription are

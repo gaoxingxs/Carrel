@@ -35,7 +35,7 @@ var phoneAssets = sync.OnceValue(func() map[string]webAsset {
 			switch path.Ext(name) {
 			case ".js", ".css", ".html", ".svg", ".json":
 				var buf bytes.Buffer
-				zw, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+				zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 				_, _ = zw.Write(data)
 				_ = zw.Close()
 				if buf.Len() < len(data) {

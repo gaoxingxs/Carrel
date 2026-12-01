@@ -2,8 +2,48 @@
 // one is tapped. An alert's buttons answer the agent's menu: the page opens
 // and answers, only while the agent still shows that menu.
 
-self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+const SHELL_CACHE = "carrel-shell-v1";
+const SHELL_FILES = ["/", "/index.html", "/style.css", "/manifest.json", "/icon.png", "/icon-192.png", "/dom.js", "/app.js"];
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  if (typeof caches !== "undefined") {
+    event.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL_FILES)).catch(() => {}));
+  }
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    if (typeof caches !== "undefined") {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k)));
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener("fetch", (event) => {
+  if (typeof caches === "undefined") return;
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || url.pathname === "/ws") return;
+  event.respondWith((async () => {
+    try {
+      const res = await fetch(req);
+      if (res && res.ok && res.type === "basic") {
+        const copy = res.clone();
+        caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
+      }
+      return res;
+    } catch {
+      const cached = await caches.match(req);
+      if (cached) return cached;
+      if (req.mode === "navigate") return caches.match("/index.html");
+      throw new Error("offline");
+    }
+  })());
+});
 
 self.addEventListener("push", (event) => {
   let alert = {};
@@ -44,6 +84,10 @@ self.addEventListener("notificationclick", (event) => {
       for (const client of open) {
         if (new URL(client.url).origin === self.location.origin) {
           await client.focus();
+          if (typeof client.postMessage === "function") {
+            client.postMessage({ type: "carrel-open", hash: "#" + params.toString() });
+            return;
+          }
           return client.navigate(url);
         }
       }

@@ -1,9 +1,10 @@
 // A connection to Carrel: the handshake, then sealed JSON messages both ways.
 import { initiate, sealMessage, Reader } from "./noise.js";
+import { textEncoder, textDecoder } from "./dom.js";
 
-const PROLOGUE = new TextEncoder().encode("carrel-phone/1");
-const encode = (o) => new TextEncoder().encode(JSON.stringify(o));
-const decode = (b) => JSON.parse(new TextDecoder().decode(b));
+const PROLOGUE = textEncoder.encode("carrel-phone/1");
+const encode = (o) => textEncoder.encode(JSON.stringify(o));
+const decode = (b) => JSON.parse(textDecoder.decode(b));
 
 // Close codes Carrel sends, besides the WebSocket's own.
 export const REFUSED = 4401;

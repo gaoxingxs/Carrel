@@ -1,6 +1,7 @@
 // Negotiated directory and recoverable lifecycle operations for the current
 // target only. This controller never replays a saved operation.
 import { sha256 } from "./crypto.js";
+import { textEncoder, randomHex } from "./dom.js";
 const hex = b => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
 export function operationDigest(op) {
   // Match Go's struct order and JSON HTML escaping, independent of object order.
@@ -9,9 +10,9 @@ export function operationDigest(op) {
     if (key === "action" || op[key]) ordered[key] = op[key];
   }
   const json = JSON.stringify(ordered).replace(/[<>&\u2028\u2029]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
-  return hex(sha256(new TextEncoder().encode(json)));
+  return hex(sha256(textEncoder.encode(json)));
 }
-function token() { const b = new Uint8Array(16); crypto.getRandomValues(b); return hex(b); }
+function token() { return randomHex(16); }
 
 // Each session appears once, including orphaned or cyclic parent metadata.
 export function sessionTree(entries) {
@@ -109,14 +110,21 @@ export class SessionClient {
       }
       p.revision = m.revision; p.reset = m.reset; p.entries.push(...m.entries); p.cursors.add(m.next || "");
       if (m.next) { this.request({ t: "directory", token: p.token, since: this.revision, revision: p.revision, cursor: m.next }); return true; }
-      const key = e => e.kind + ":" + e.id;
-      const entries = new Map((p.reset ? [] : this.entries).map(e => [key(e), e]));
-      for (const e of m.removed || []) entries.delete(key(e));
-      for (const e of p.entries) entries.set(key(e), e);
-      this.entries = [...entries.values()];
-      this.bindings = m.bindings || [];
+      const wasReady = this.ready;
+      const nextBindings = m.bindings || [];
+      const hasChanges = !wasReady || p.reset || p.entries.length > 0 || (m.removed && m.removed.length > 0) ||
+        JSON.stringify(this.bindings) !== JSON.stringify(nextBindings);
+      if (hasChanges) {
+        const key = e => e.kind + ":" + e.id;
+        const entries = new Map((p.reset ? [] : this.entries).map(e => [key(e), e]));
+        for (const e of m.removed || []) entries.delete(key(e));
+        for (const e of p.entries) entries.set(key(e), e);
+        this.entries = [...entries.values()];
+        this.bindings = nextBindings;
+      }
       this.ready = true; this.revision = m.revision; this.page = null; this.nextDirectory = Date.now() + 2000;
-      this.changed(); return true;
+      if (hasChanges) this.changed();
+      return true;
     }
     if (m.t === "operation") {
       if (!Number.isSafeInteger(m.highWater) || m.highWater < 0) return true;

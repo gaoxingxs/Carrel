@@ -12,21 +12,7 @@ import { ViewState } from "./view-state.js";
 import { SessionClient, sessionTree } from "./session-client.js";
 import { notificationTarget } from "./notification.js";
 import { PhonePush } from "./push.js";
-
-const store = {
-  get(k) {
-    try {
-      return localStorage.getItem(k);
-    } catch {
-      return null;
-    }
-  },
-  set(k, v) {
-    try {
-      localStorage.setItem(k, v);
-    } catch {}
-  },
-};
+import { el, store } from "./dom.js";
 
 let words = WORDS[store.get("carrel.lang")] || (navigator.language.startsWith("zh") ? WORDS.zh : WORDS.en);
 const main = document.getElementById("main");
@@ -83,6 +69,11 @@ addEventListener("hashchange", () => {
   }
   readFragment();
   openPending();
+});
+navigator.serviceWorker?.addEventListener("message", (ev) => {
+  if (ev.data?.type !== "carrel-open" || typeof ev.data.hash !== "string") return;
+  if (location.hash !== ev.data.hash) location.hash = ev.data.hash;
+  else { readFragment(); openPending(); }
 });
 
 function renderDevices() {
@@ -222,13 +213,6 @@ function label() {
   const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
   const browser = /EdgA?\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /FxiOS|Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "";
   return [os, browser].filter(Boolean).join(" · ") || "Browser";
-}
-
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
 }
 
 let toastTimer = 0;
@@ -478,7 +462,12 @@ function agentCard(a) {
   card.setAttribute("role", "button");
   card.dataset.state = agentState(a);
   card.onclick = () => openAgent(a.id);
-  card.onkeydown = (ev) => ev.key === "Enter" && ev.target === card && openAgent(a.id);
+  card.onkeydown = (ev) => {
+    if ((ev.key === "Enter" || ev.key === " ") && ev.target === card) {
+      ev.preventDefault();
+      openAgent(a.id);
+    }
+  };
   const text = el("div", "text");
   text.append(el("div", "name", a.name));
   if (a.group === 0 && a.status) text.append(el("div", "status", a.status));
@@ -489,6 +478,7 @@ function agentCard(a) {
   if (c) text.append(c);
   const time = el("time", "", ago(a.since));
   time.dateTime = new Date(a.since).toISOString();
+  time.dataset.since = String(a.since);
   card.append(el("span", "state"), text, time);
   return card;
 }
@@ -503,9 +493,27 @@ function section(title, list, group) {
   return s;
 }
 
+function renderNotice() {
+  if (!notice) return null;
+  const bar = el("div", "notice");
+  bar.append(el("span", "", notice));
+  if (!link && !opening) {
+    const b = el("button", "notice-retry", words.retry);
+    b.type = "button";
+    b.onclick = () => {
+      attempt = 0;
+      notice = "";
+      open();
+    };
+    bar.append(b);
+  }
+  return bar;
+}
+
 function renderBoard() {
   main.replaceChildren();
-  if (notice) main.append(el("div", "notice", notice));
+  const bar = renderNotice();
+  if (bar) main.append(bar);
   const agents = board.agents.filter((a) => !a.shell);
   const shells = board.agents.filter((a) => a.shell);
   if (!agents.length && !shells.length) {
@@ -531,7 +539,8 @@ function renderBoard() {
 // renderProjects lists the projects: each with what runs in it.
 function renderProjects() {
   main.replaceChildren();
-  if (notice) main.append(el("div", "notice", notice));
+  const bar = renderNotice();
+  if (bar) main.append(bar);
   if (!board.projects.length) {
     main.append(el("div", "empty", words.noProjects));
     return;
@@ -719,9 +728,6 @@ function onMessage(m) {
       board = m;
       sessionsChanged();
       askPrompts();
-      render();
-      openPending();
-      restoreSavedView();
       return;
     case "prompt":
       if (m.prompt) prompts.set(m.id, m.prompt);
@@ -771,13 +777,19 @@ function onClose(closeCode) {
     screen(words.removed);
     return;
   }
-  if (closeCode === STOPPED) notice = words.stopped;
+  if (closeCode === STOPPED) {
+    notice = words.stopped;
+    if (board) render();
+    else screen(words.stopped, { retry: true });
+    return;
+  }
   retry();
 }
 
 function retry() {
   clearTimeout(timer);
-  const delay = [1, 2, 4, 8, 15][Math.min(attempt++, 4)] * 1000;
+  const base = [1, 2, 4, 8, 15][Math.min(attempt++, 4)] * 1000;
+  const delay = Math.round(base * (0.8 + Math.random() * 0.4));
   if (attempt > 2 && !notice) notice = words.offline;
   if (board) render();
   else if (attempt > 2) screen(notice, { retry: true });
@@ -935,9 +947,21 @@ addEventListener("pageshow", (ev) => {
     open();
   }
 });
-setInterval(() => !detail && board && render(), 30000);
+function refreshTimes() {
+  for (const t of main.querySelectorAll("time[data-since]")) {
+    const since = Number(t.dataset.since);
+    if (Number.isFinite(since)) t.textContent = ago(since);
+  }
+}
+setInterval(() => !detail && board && refreshTimes(), 30000);
 setInterval(() => { if (!document.hidden && !leaving) sessions?.tick(); }, 500);
 
+
+for (const dlg of document.querySelectorAll("dialog.device-dialog")) {
+  dlg.addEventListener("click", (ev) => {
+    if (ev.target === dlg) dlg.close();
+  });
+}
 
 renderDevices();
 open();

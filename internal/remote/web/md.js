@@ -1,13 +1,7 @@
 // A little Markdown, as agents write it, built as DOM nodes: the text never
 // becomes HTML. Fenced code, headings, lists, paragraphs; inline code and
 // bold. Links show as their text.
-
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-}
+import { el } from "./dom.js";
 
 const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/g;
 

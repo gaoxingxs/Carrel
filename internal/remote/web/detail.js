@@ -5,12 +5,25 @@ import { markdown } from "./md.js";
 import { TerminalViewport } from "./terminal-viewport.js";
 import { agentState, agentActivity } from "./status.js";
 import { messageDraft, submitDraft, receiveSubmission } from "./submission.js";
+import { el, store, textEncoder, randomHex } from "./dom.js";
 
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
+// reconcileChildren updates parent's children in place so unchanged nodes stay
+// mounted (preserving text selection and iOS momentum scroll).
+function reconcileChildren(parent, desired) {
+  const keep = new Set(desired);
+  for (let cur = parent.firstChild; cur; ) {
+    const next = cur.nextSibling;
+    if (!keep.has(cur)) cur.remove();
+    cur = next;
+  }
+  let cur = parent.firstChild;
+  for (const node of desired) {
+    if (cur === node) {
+      cur = cur.nextSibling;
+    } else {
+      parent.insertBefore(node, cur);
+    }
+  }
 }
 
 // Keys an agent's prompt usually needs, over the conversation. Arrows
@@ -102,23 +115,7 @@ function fromBase64(s) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
-const streamToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
-
-const store = {
-  get(k) {
-    try {
-      return localStorage.getItem(k);
-    } catch {
-      return null;
-    }
-  },
-  set(k, v) {
-    try {
-      if (v == null) localStorage.removeItem(k);
-      else localStorage.setItem(k, v);
-    } catch {}
-  },
-};
+const streamToken = () => randomHex(16);
 
 export class Detail {
   constructor({ id, words, send, onBack, answer, tab, fresh, state, scroll, onStateError = () => {} }) {
@@ -136,6 +133,7 @@ export class Detail {
     this.none = false;
     this.open = new Set(); // tool runs unfolded, by their first entry
     this.nodes = new WeakMap(); // each message's element, built once
+    this.toolNodes = new WeakMap(); // cached toolRun elements keyed by first entry
     this.tab = tab || "chat";
     // fresh: just started from the phone, not on the board yet.
     this.fresh = !!fresh;
@@ -190,16 +188,20 @@ export class Detail {
     this.statusEl = el("div", "dstatus");
     title.append(this.nameEl, this.statusEl);
     this.dot = el("span", "link");
+    this.dot.setAttribute("role", "status");
     this.lifecycleButton = el("button", "lifecycle-action");
     this.lifecycleButton.hidden = true;
     this.lifecycleButton.onclick = () => this.onLifecycle?.();
     head.append(back, title, this.lifecycleButton, this.dot);
 
     const tabs = el("nav", "tabs");
+    tabs.setAttribute("role", "tablist");
     this.tabsEl = tabs;
     this.tabButtons = {};
     for (const [key, label] of [["chat", w.chat], ["term", w.terminal]]) {
       const b = el("button", "", label);
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", key === this.tab ? "true" : "false");
       b.onclick = () => this.show(key);
       this.tabButtons[key] = b;
       tabs.append(b);
@@ -235,6 +237,13 @@ export class Detail {
     this.input.placeholder = w.message;
     this.input.setAttribute("aria-label", w.message);
     this.input.enterKeyHint = "send";
+    if (this.draft.text) {
+      requestAnimationFrame(() => {
+        if (this.closed) return;
+        this.input.style.height = "auto";
+        this.input.style.height = Math.min(this.input.scrollHeight, 120) + "px";
+      });
+    }
     const sendButton = el("button", "send", w.send);
     this.sendButton = sendButton;
     sendButton.type = "submit";
@@ -296,6 +305,12 @@ export class Detail {
         ev.preventDefault();
         if (this.term) this.term.focus();
       });
+      kb.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          if (this.term) this.term.focus();
+        }
+      });
       this.keysEl.append(kb);
     }
     for (const k of set) {
@@ -322,6 +337,12 @@ export class Detail {
           };
           timer = setTimeout(again, 400);
         }
+      });
+      b.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Enter" && ev.key !== " ") return;
+        ev.preventDefault();
+        if (k.ctrl) this.setCtrl(!this.ctrl);
+        else this.type(k.data);
       });
       for (const e of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(e, stop);
       b.addEventListener("contextmenu", (ev) => ev.preventDefault());
@@ -569,7 +590,11 @@ export class Detail {
   }
 
   mark() {
-    for (const [key, b] of Object.entries(this.tabButtons)) b.classList.toggle("on", key === this.tab);
+    for (const [key, b] of Object.entries(this.tabButtons)) {
+      const active = key === this.tab;
+      b.classList.toggle("on", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    }
   }
 
   show(tab) {
@@ -627,11 +652,11 @@ export class Detail {
           return;
         }
         this.none = false;
-        if (m.reset || !this.entries || !this.entrySizes) { this.entries = []; this.entrySizes = []; this.entryBytes = 0; this.open.clear(); this.nodes = new WeakMap(); }
+        if (m.reset || !this.entries || !this.entrySizes) { this.entries = []; this.entrySizes = []; this.entryBytes = 0; this.open.clear(); this.nodes = new WeakMap(); this.toolNodes = new WeakMap(); }
         if (!Array.isArray(m.entries)) return;
         this.entries.push(...m.entries);
         for (const e of m.entries) {
-          const size = new TextEncoder().encode(JSON.stringify(e)).length;
+          const size = textEncoder.encode(JSON.stringify(e)).length;
           this.entrySizes.push(size); this.entryBytes += size;
         }
         while (this.entries.length > 300 || this.entryBytes > (2 << 20)) {
@@ -937,31 +962,38 @@ export class Detail {
       }
       let node = this.nodes.get(e);
       if (!node) {
-        node = el("div", "msg " + e.kind);
-        if (e.kind === "user") node.append(el("div", "bubble", e.text));
+        const kind = e.kind === "user" || e.kind === "agent" || e.kind === "error" ? e.kind : "agent";
+        node = el("div", "msg " + kind);
+        if (kind === "user") node.append(el("div", "bubble", e.text));
         else {
-          if (e.kind === "error") node.append(el("div", "error-label", w.failed));
+          if (kind === "error") node.append(el("div", "error-label", w.failed));
           node.append(markdown(e.text));
         }
         this.nodes.set(e, node);
       }
       nodes.push(node);
     }
-    this.chatEl.replaceChildren(...nodes);
+    reconcileChildren(this.chatEl, nodes);
     this.scrollDown(stick);
   }
 
   // toolRun is a run of tool calls, first to last: what they did, in a
   // line, which opens into one line each. A run of one is that call.
   toolRun(list, first, last) {
+    const firstEntry = list[first];
+    const count = last - first + 1;
+    const open = count > 1 && this.open.has(firstEntry);
+    const cached = this.toolNodes.get(firstEntry);
+    if (cached && cached.count === count && cached.open === open) return cached.node;
     const w = this.words;
     const group = el("div", "tools");
     const summary = el("button", "summary");
     if (first === last) {
-      const e = list[first];
+      const e = firstEntry;
       summary.classList.add("one");
       summary.append(el("span", "tool", e.tool), el("span", "detail", e.text || ""));
       group.append(summary);
+      this.toolNodes.set(firstEntry, { count, open, node: group });
       return group;
     }
     const counts = new Map();
@@ -970,12 +1002,11 @@ export class Detail {
       counts.set(kind, (counts.get(kind) || 0) + 1);
     }
     const sentence = w.joinClauses([...counts].map(([kind, n]) => w.clause[kind](n)));
-    const open = this.open.has(first);
     summary.setAttribute("aria-expanded", open ? "true" : "false");
     summary.append(el("span", "sentence", sentence), el("span", "chev", open ? "▾" : "▸"));
     summary.onclick = () => {
-      if (this.open.has(first)) this.open.delete(first);
-      else this.open.add(first);
+      if (this.open.has(firstEntry)) this.open.delete(firstEntry);
+      else this.open.add(firstEntry);
       this.drawChat();
     };
     group.append(summary);
@@ -988,6 +1019,7 @@ export class Detail {
       }
       group.append(steps);
     }
+    this.toolNodes.set(firstEntry, { count, open, node: group });
     return group;
   }
 

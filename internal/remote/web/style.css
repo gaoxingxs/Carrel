@@ -1,6 +1,4 @@
 /* Carrel's palette, as internal/desktop/style.go has it. */
-.send-note { padding: 4px 12px; color: var(--muted); font-size: 13px; }
-.send-note button, .term-retry { margin: 8px; padding: 8px 12px; }
 :root {
   color-scheme: dark;
   --bg: #0b0e16;
@@ -52,8 +50,8 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 -14px;
-  padding: calc(env(safe-area-inset-top) + 12px) 18px 12px;
+  margin: 0 calc(-1 * max(14px, env(safe-area-inset-right))) 0 calc(-1 * max(14px, env(safe-area-inset-left)));
+  padding: calc(env(safe-area-inset-top) + 12px) max(18px, env(safe-area-inset-right)) 12px max(18px, env(safe-area-inset-left));
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
@@ -61,7 +59,7 @@ body {
 .mark { width: 22px; height: 22px; border-radius: 6px; }
 .bar select.host { appearance: auto; background: transparent; color: var(--fg); border: 0; padding: 8px 0; }
 .bar select.host option { background: var(--card); color: var(--fg); }
-.add-device { flex: none; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 10px; font-size: 22px; }
+.add-device { flex: none; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 10px; font-size: 22px; }
 .device-dialog { width: min(440px, calc(100vw - 28px)); padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--fg); }
 .device-dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .device-dialog h2 { font-size: 18px; margin: 0 0 20px; }
@@ -73,7 +71,7 @@ body {
 #push-dialog .device-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #push-dialog .device-actions button { white-space: nowrap; border: 1px solid var(--border); border-radius: 8px; font: inherit; background: var(--card); color: var(--fg); }
 #push-dialog .device-actions button:disabled { opacity: .45; }
-#push-dialog #push-test { grid-column: 1 / -1; background: var(--accent); color: var(--bg); }
+#push-dialog #push-test { grid-column: 1 / -1; background: var(--accent); color: #fff; }
 #push-dialog [hidden] { display: none; }
 .device-scan-actions { display: flex; gap: 8px; margin-bottom: 16px; }
 .device-scan-actions button { flex: 1; min-height: 44px; padding: 8px; }
@@ -230,7 +228,7 @@ body:not([data-link="on"]) .card { opacity: .55; }
 
 /* One agent: a header, the conversation or the terminal, then the keys
    and a message box, filling the screen. */
-body.in-detail { padding: 0; }
+body.in-detail { padding: 0; overflow: hidden; overscroll-behavior: none; }
 body.in-detail .bar { display: none; }
 .operation-status { position: relative; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--border); font-size: 13px; }
 .operation-status[hidden] { display: none; }
@@ -260,8 +258,8 @@ body.in-detail main { max-width: none; padding: 0; }
   padding: calc(env(safe-area-inset-top) + 8px) max(14px, env(safe-area-inset-right)) 6px max(6px, env(safe-area-inset-left));
 }
 .back {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border: 0;
   background: none;
   font-size: 30px;
@@ -307,7 +305,6 @@ body.in-detail main { max-width: none; padding: 0; }
 .msg.error p { margin: 4px 0 0; }
 .error-label { font-weight: 600; font-size: 13px; }
 @keyframes work-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .activity[data-state="working"] .activity-mark { animation: none; } }
 
 .tabs {
   display: flex;
@@ -422,8 +419,8 @@ pre.tty { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(
 .keys::-webkit-scrollbar { display: none; }
 .key {
   flex: none;
-  min-width: 40px;
-  height: 34px;
+  min-width: 42px;
+  height: 38px;
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -459,12 +456,16 @@ pre.tty { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(
   font-weight: 600;
 }
 .send:disabled { opacity: .4; }
+.send-note { padding: 4px 12px; color: var(--muted); font-size: 13px; }
+.send-note button, .term-retry { margin: 8px; padding: 8px 12px; }
+.notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.notice-retry { flex: none; padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--accent); font: inherit; font-weight: 600; }
 
 .bell {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   margin-right: -4px;
   border: 0;
   border-radius: 10px;
@@ -630,8 +631,8 @@ body:has(.tabbar:not([hidden])) main { padding-bottom: calc(env(safe-area-inset-
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 0 -14px;
-  padding: calc(env(safe-area-inset-top) + 8px) 14px 8px 6px;
+  margin: 0 calc(-1 * max(14px, env(safe-area-inset-right))) 0 calc(-1 * max(14px, env(safe-area-inset-left)));
+  padding: calc(env(safe-area-inset-top) + 8px) max(14px, env(safe-area-inset-right)) 8px max(6px, env(safe-area-inset-left));
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
@@ -695,8 +696,8 @@ body:has(.phead) .bar { display: none; }
 }
 .term-tools[hidden] { display: none; }
 .term-tools button {
-  min-width: 34px;
-  height: 30px;
+  min-width: 38px;
+  height: 34px;
   border: 0;
   border-radius: 8px;
   background: none;

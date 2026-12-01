@@ -23,6 +23,10 @@ assert.equal(url.origin,origin);assert.equal(frag.get('h'),host);assert.equal(fr
 windows.push({url:origin+'/',focus:async()=>{},navigate:async url=>navigated.push(url)});
 handlers.notificationclick({notification,action:'1',waitUntil:p=>work=p}); await work;
 assert.equal(opened.length,1);assert.equal(navigated[0],opened[0]);
+const posted = [];
+windows = [{url:origin+'/',focus:async()=>{},postMessage:msg=>posted.push(msg),navigate(){throw Error('should prefer postMessage')}}];
+handlers.notificationclick({notification,action:'1',waitUntil:p=>work=p}); await work;
+assert.equal(posted.length,1);assert.equal(posted[0].type,'carrel-open');assert.equal(posted[0].hash,new URL(opened[0]).hash);
 const pending={id:'same',hostId:host,epoch:'epoch',runId:'run',key:'1',fp:'fp'};
 const sessions={hostId:host,epoch:'epoch',supports:()=>true,entries:[{kind:'session',id:'same',terminalId:'terminal',runId:'run',state:'running'}]};
 const agents=[{id:'same'}];

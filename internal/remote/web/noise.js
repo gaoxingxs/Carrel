@@ -40,10 +40,12 @@ export class Cipher {
   }
 }
 
+const NAME_BYTES = new TextEncoder().encode(NAME);
+
 class Symmetric {
   constructor() {
     // The name is 32 bytes, the hash's length: h is the name itself.
-    this.h = new TextEncoder().encode(NAME);
+    this.h = NAME_BYTES;
     this.ck = this.h;
     this.cipher = null;
   }

@@ -1,5 +1,6 @@
 // Keep drafts when navigating between agents. A dropped acknowledgement is
 // resolved by querying its token, never by silently submitting a second time.
+import { randomHex } from "./dom.js";
 const drafts = new Map();
 export function messageDraft(id) {
   if (!drafts.has(id)) drafts.set(id, { text: "", pending: null, error: "" });
@@ -8,7 +9,7 @@ export function messageDraft(id) {
 
 export function submitDraft(draft, send, id, persist = () => {}) {
   if (draft.pending || !draft.text.trim()) return false;
-  const token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+  const token = randomHex(16);
   draft.pending = { token, text: draft.text, state: "sending" };
   // Store the query token before any side effect. A reload can only query it.
   try { persist(); }

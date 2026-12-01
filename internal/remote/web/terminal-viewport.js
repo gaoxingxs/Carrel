@@ -91,7 +91,11 @@ export class TerminalViewport {
 
   sync() {
     const { term, host } = this;
-    const screen = term.element?.querySelector(".xterm-screen");
+    let screen = this._screen;
+    if (!screen || !screen.isConnected) {
+      screen = term.element?.querySelector(".xterm-screen") || null;
+      this._screen = screen;
+    }
     if (!screen || !host.clientWidth || !host.classList.contains("interactive")) return;
     const row = screen.offsetHeight / term.rows;
     const cell = screen.offsetWidth / term.cols;
@@ -100,13 +104,20 @@ export class TerminalViewport {
     // Read geometry together, before scrolling or moving the input helpers.
     // Reading it again after those writes forces another terminal-wide layout.
     const h = host.getBoundingClientRect(), s = screen.getBoundingClientRect();
-    const preedit = term.element.querySelector(".composition-view");
+    let preedit = this._preedit;
+    if (!preedit || !preedit.isConnected) {
+      preedit = term.element.querySelector(".composition-view") || null;
+      this._preedit = preedit;
+    }
     const preeditWidth = preedit?.scrollWidth || cell;
     let scrollTop = host.scrollTop;
     if (this.keyboard.held && this.follow && !term.hasSelection()) {
+      if (this._padBottom == null) {
+        this._padBottom = parseFloat(getComputedStyle(host).paddingBottom) || 0;
+      }
       const bottom = this.box.offsetTop + y + row;
       scrollTop = Math.max(0, Math.min(host.scrollHeight - host.clientHeight,
-        bottom - host.clientHeight + parseFloat(getComputedStyle(host).paddingBottom)));
+        bottom - host.clientHeight + this._padBottom));
     }
     // overflow:hidden is still scrollable when the browser reveals an IME
     // caret. Clear old offsets, then keep both input anchors inside the host.
@@ -160,7 +171,9 @@ export class TerminalTouchScroll {
       this.dragged = false;
       if (ev.touches.length !== 1 || term.hasSelection()) return;
       const t = ev.touches[0];
-      this.gesture = { id: t.identifier, x: t.clientX, y: t.clientY, lastY: t.clientY, rest: 0, moving: false };
+      const screen = term.element?.querySelector(".xterm-screen") || null;
+      const row = screen && term.rows > 0 ? screen.getBoundingClientRect().height / term.rows : 0;
+      this.gesture = { id: t.identifier, x: t.clientX, y: t.clientY, lastY: t.clientY, rest: 0, moving: false, screen, row };
     };
     this.move = (ev) => this.moveTouch(ev);
     this.end = () => { this.gesture = null; };
@@ -192,12 +205,15 @@ export class TerminalTouchScroll {
     if (!ev.cancelable) { this.gesture = null; return; }
     ev.preventDefault();
     this.dragged = true;
-    this.onPan();
     let delta = g.lastY - t.clientY;
     g.lastY = t.clientY;
     const { term, host } = this;
-    const screen = term.element?.querySelector(".xterm-screen");
-    const row = screen?.getBoundingClientRect().height / term.rows;
+    const screen = g.screen && g.screen.isConnected ? g.screen : (g.screen = term.element?.querySelector(".xterm-screen") || null);
+    let row = g.row;
+    if (!(row > 0) && screen && term.rows > 0) {
+      row = screen.getBoundingClientRect().height / term.rows;
+      g.row = row;
+    }
     if (!(row > 0)) return;
 
     // With the keyboard up the host exposes only part of the held grid.
