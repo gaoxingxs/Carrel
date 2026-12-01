@@ -486,7 +486,7 @@ func (a *App) setLanguage(code string) {
 		code = ""
 	}
 	a.state.Language = code
-	i18n.Set(code)
+	setUILanguage(code)
 	a.save()
 	if a.phone.srv != nil {
 		a.phone.srv.SetInfo(remote.Info{Name: hostName(), Lang: code})

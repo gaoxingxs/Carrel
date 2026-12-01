@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"carrel/internal/agents"
+	"carrel/internal/i18n"
 	"carrel/internal/usage"
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
 )
 
@@ -185,6 +187,7 @@ func (a *App) startSmoke(dir string) {
 		report["goSysBytes"], report["goHeapIdleUnreleasedBytes"], report["goStackBytes"], report["numGC"] = mem.Sys, mem.HeapIdle-mem.HeapReleased, mem.StackSys, mem.NumGC
 		report["ptyReadyMilliseconds"] = readyMilliseconds
 		report["attentionBadge"] = attention
+		report["language"], report["nativeLocale"] = i18n.Lang(), mygo.App.Locale()
 		if os.Getenv("CARREL_SMOKE_TASKS") == "1" {
 			report["taskTracking"] = taskTrackingOK
 		}

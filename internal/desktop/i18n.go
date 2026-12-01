@@ -1,6 +1,24 @@
 package desktop
 
-import "carrel/internal/i18n"
+import (
+	"carrel/internal/i18n"
+	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
+)
+
+// Keep MyGo's built-in editing menus and controls in the same language as
+// Carrel. The empty persisted language means English, not the system locale.
+func setUILanguage(code string) {
+	i18n.Set(code)
+	mygo.App.SetLocale(nativeLocale())
+}
+
+func nativeLocale() string {
+	if i18n.Lang() == "zh" {
+		return "zh-Hans"
+	}
+	return "en"
+}
 
 // T is s, English, in the language chosen in Settings.
 func T(s string) string { return i18n.T(s) }

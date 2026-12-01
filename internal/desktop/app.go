@@ -16,7 +16,6 @@ import (
 	"carrel/internal/datadir"
 	"carrel/internal/gitrepo"
 	"carrel/internal/hc"
-	"carrel/internal/i18n"
 	"carrel/internal/procjob"
 	"carrel/internal/remote"
 	"carrel/internal/workspace"
@@ -484,7 +483,8 @@ func Run(data, legacy, project, smoke string) error {
 	if err != nil {
 		return err
 	}
-	i18n.Set(state.Language)
+	mygo.App.SetLanguages("en", "zh-Hans")
+	setUILanguage(state.Language)
 	store.Anchor = anchor
 	if dataWarning != "" {
 		store.Warning = dataWarning
