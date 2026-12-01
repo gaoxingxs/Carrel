@@ -1,0 +1,172 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag (for example v0.3.0 or v0.3.0-rc.1)
+        required: true
+        type: string
+      draft:
+        description: Leave the release as a draft
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GOFLAGS: -tags=mygo_nowebview
+      CGO_ENABLED: '0'
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - name: Validate tag format
+        run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$') {
+            throw 'Use vMAJOR.MINOR.PATCH, optionally followed by -alpha.N, -beta.N or -rc.N.'
+          }
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - name: Check release version
+        id: version
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          $config = Get-Content -LiteralPath mygo.json -Raw | ConvertFrom-Json
+          if ($config.version -cne $version) { throw 'Tag and mygo.json version must match.' }
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the tagged commit.' }
+          "tag=$env:RELEASE_TAG" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Format and vet
+        run: |
+          $unformatted = @(gofmt -l .)
+          if ($LASTEXITCODE -ne 0 -or $unformatted.Count -gt 0) { throw "gofmt: $unformatted" }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { throw 'go vet failed.' }
+      - name: Build Windows app and installer
+        run: |
+          go tool mygo build -platform windows/amd64
+          if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
+          $version = $env:RELEASE_TAG.Substring(1)
+          7z t "dist/windows-amd64/carrel-setup-$version-amd64.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Installer integrity check failed.' }
+          $library = (Resolve-Path -LiteralPath dist/windows-amd64/ghostty-vt.dll).Path
+          "MYGO_GHOSTTY_VT=$library" >> $env:GITHUB_ENV
+      - name: Test with the packaged terminal library
+        run: |
+          go test ./... -count=1 -timeout=20m
+          if ($LASTEXITCODE -ne 0) { throw 'Go tests failed.' }
+          node internal/remote/testdata/push.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Phone notification tests failed.' }
+      - name: Record UI performance
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts/release | Out-Null
+          go test ./internal/desktop -run '^$' -bench '^(BenchmarkNativeWorkspace1000Sessions|BenchmarkChangesGroupedRowsIdle)$' -benchmem -benchtime=1s -count=3 -timeout=5m |
+            Tee-Object -FilePath artifacts/release/benchmarks.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Performance benchmarks failed.' }
+          "### UI benchmarks (runner-dependent; compare like-for-like)" >> $env:GITHUB_STEP_SUMMARY
+          '```text' >> $env:GITHUB_STEP_SUMMARY
+          Get-Content -LiteralPath artifacts/release/benchmarks.txt >> $env:GITHUB_STEP_SUMMARY
+          '```' >> $env:GITHUB_STEP_SUMMARY
+      - name: Package and verify release assets
+        run: |
+          ./scripts/package-release.ps1
+          Copy-Item -LiteralPath dist/release/sizes.json -Destination artifacts/release/sizes.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ steps.version.outputs.tag }}-windows-amd64
+          path: |
+            dist/release/carrel-setup-*.exe
+            dist/release/Carrel-*-windows-amd64.zip
+            dist/release/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.build.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+      KEEP_DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.draft }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-${{ needs.build.outputs.tag }}-windows-amd64
+          path: release
+      - name: Verify and publish assets
+        shell: bash
+        working-directory: release
+        run: |
+          set -euo pipefail
+          sha256sum --check --strict SHA256SUMS.txt
+          # Resolve both lightweight and annotated tags to the commit we built.
+          current_commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
+            echo 'The remote tag moved after the build; refusing to publish.' >&2
+            exit 1
+          fi
+          prerelease=false
+          if [[ "$RELEASE_VERSION" == *-* ]]; then prerelease=true; fi
+          if is_draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
+            if [[ "$is_draft" != true ]]; then
+              echo 'This release is already published; its assets will not be replaced.' >&2
+              exit 1
+            fi
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --draft --generate-notes \
+              --title "Carrel $RELEASE_VERSION" --prerelease="$prerelease"
+          fi
+          # Retry incomplete drafts, then publish only after all uploads succeed.
+          gh release upload "$RELEASE_TAG" \
+            "carrel-setup-$RELEASE_VERSION-amd64.exe" \
+            "Carrel-$RELEASE_VERSION-windows-amd64.zip" SHA256SUMS.txt --clobber
+          current_commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
+            echo 'The tag moved during upload; leaving the release as a draft.' >&2
+            exit 1
+          fi
+          if [[ "$KEEP_DRAFT" != true ]]; then
+            gh release edit "$RELEASE_TAG" --verify-tag --draft=false --prerelease="$prerelease"
+          fi
+          gh release view "$RELEASE_TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

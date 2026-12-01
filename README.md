@@ -100,6 +100,8 @@ go test ./internal/desktop -run '^$' -bench BenchmarkNativeWorkspace1000Sessions
 
 `scripts/verify.ps1` 执行构建、测试、静态检查和真实窗口自检。自检临时显示应用窗口，执行一条 Shell 回显命令，输出截图与性能采样后自动关闭。不会启动 Agent 任务。
 
+推送版本标签可通过 GitHub Actions 自动生成 Windows 安装包、便携 ZIP 和 SHA-256 校验文件，并发布到 Releases；也支持手动构建发布草稿。版本准备、触发方式和验收要求见 [发布流程](docs/releases.md)。
+
 ## 数据与资源开销
 
 手机访问在「设置 → 手机」开启，支持局域网、手动隧道地址，以及由 Carrel 管理的 Cloudflare Tunnel / Microsoft Dev Tunnels。后两者调用本机官方客户端，生成公网配对二维码，切换方式或关闭访问时回收进程；Cloudflare 支持临时地址、浏览器登录的账号隧道和 Token，账号模式可创建隧道并绑定固定域名；Dev Tunnels 支持微软与 GitHub 设备码登录。安装与连接说明见 [手机访问隧道](docs/phone-tunnels.md)。
