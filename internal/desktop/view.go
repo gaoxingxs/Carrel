@@ -866,7 +866,7 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 	}
 	e.Transition(fade).Children(func() {
 		if selected {
-			ui.Box(c.Key("active-bar")).Absolute().Left(1).Top((heightRow - 14) / 2).Size(2.5, 14).Radius(2).Background(accent)
+			ui.Box(c.Key("active-bar")).Absolute().Left(1).Top((heightRow-14)/2).Size(2.5, 14).Radius(2).Background(accent)
 		}
 		agentIcon(c, s.Agent, 20)
 		name := ui.Text(c, s.Name).SingleLine().FontSize(textBody).Grow(1).MinWidth(0)

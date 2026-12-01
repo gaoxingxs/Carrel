@@ -1,5 +1,33 @@
 # 更新记录
 
+## 0.5.0 — 2026-12-01
+
+变更范围：`v0.3.1` → `v0.5.0`。
+
+### 中文
+
+- 优化桌面每帧渲染：跳过无变化的手机看板同步、缓存帧内索引、虚拟化工作树列表，并将 Shell 加载放到后台、合并频繁的 Agent 扫描请求。
+- 手机聊天改为增量更新，减少无变化时的页面重建；优化静态资源压缩、离线页面外壳缓存、通知跳转和终端触控。
+- 在电脑前台查看或回答会话时，抑制对应手机提醒，支持分屏并取消尚未发送的重复通知。
+- 修复桌面最小化后手机活动摘要未刷新，后续回复与摘要清除也能及时同步。
+- 统一桌面与手机的靛蓝配色，打磨亮暗主题、侧边栏选中态、聊天工具时间线、跳至最新按钮、手机按压反馈和浮层。
+- 改善弹窗回车提交、字号与国际化一致性，以及手机安全区和无障碍体验。
+
+### English
+
+- Optimize desktop frame rendering by skipping unchanged phone board updates, caching per-frame lookups, virtualizing worktree lists, loading shells in the background, and coalescing agent scans.
+- Update mobile chat incrementally to avoid rebuilding unchanged pages; improve asset compression, offline app-shell caching, notification routing, and terminal touch handling.
+- Suppress matching phone reminders while viewing or answering a session on desktop, including split panes, and cancel queued duplicate alerts.
+- Keep mobile activity summaries current while the desktop is minimized, including later replies and cleared summaries.
+- Unify desktop and mobile indigo palettes and refine light/dark surfaces, active sidebar indicators, chat tool timelines, jump-to-latest controls, mobile press feedback, and overlays.
+- Improve Enter-to-submit dialogs, font and translation consistency, mobile safe areas, and accessibility.
+
+### 性能与验证边界
+
+发布流程沿用五个原生平台目标，每个目标只构建一次并记录安装包大小、1000 会话 UI 和稳定状态变更列表基准。本次运行时优化以减少重复计算、分配和页面重建为目标；同机前后对比及 Windows 原生窗口、PTY、Chat 切换和退出验证结果见 [0.5.0 发布验证](docs/release-0.5.0.md)。
+
+macOS 继续使用临时签名，未做 Apple 公证。真实手机 Web Push 和设备差异仍按 [通知文档](docs/phone-notifications.md) 验收。
+
 ## 0.3.1 — 2026-12-01
 
 变更范围：`v0.2.0` → `v0.3.1`。`v0.3.0` 的首次多平台构建未通过发布校验，没有发布 Release。
