@@ -1,4 +1,8 @@
 {
+  "2bae68bf9b3e0ae83dda4f5df7f7f160c436ab89": {
+    "zh": "修复 Linux/macOS 终端进程识别及默认 Shell 重启，避免关闭等待超时和重启命令被设置覆盖。",
+    "en": "Fix Linux/macOS terminal identification and default shell restarts to prevent stop timeouts and changed settings from replacing the original command."
+  },
   "07cd52d17ebef96fc6155fa06546dd4423f6ffb1": {
     "zh": "修复 CI 进程管理，以及不同平台的输入和路径处理。",
     "en": "Fix CI process management and platform-specific input and path handling."

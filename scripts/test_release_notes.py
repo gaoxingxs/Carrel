@@ -90,6 +90,13 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertEqual(len(merged), 1)
         self.assertNotEqual(merged[0]["sha"], branch_commit)
 
+    def test_registry_can_fill_one_missing_trailer(self):
+        head = self.commit("fix: partial\n\nRelease-Note-en: Preserve this translation.")
+        registry = {head: {"zh": "补全历史中文说明。", "en": "Older translation."}}
+        entry = notes.changes(self.head, head, registry, self.root)[0]
+        self.assertEqual(entry["zh"], "补全历史中文说明。")
+        self.assertEqual(entry["en"], "Preserve this translation.")
+
 
 if __name__ == "__main__":
     unittest.main()

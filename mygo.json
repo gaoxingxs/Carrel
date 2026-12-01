@@ -1,7 +1,7 @@
 {
   "name": "Carrel",
   "identifier": "dev.carrel.app",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "macos": { "minimumSystemVersion": "13.0" },
   "linux": { "webview": false, "formats": ["deb", "rpm"] }
 }

@@ -50,7 +50,10 @@ def changes(base, head, registry, cwd=None):
     result, missing = [], []
     for i in range(0, len(fields), 4):
         sha, subject, zh, en = (field.strip() for field in fields[i:i + 4])
-        note = {"zh": zh, "en": en} if zh or en else registry.get(sha, {})
+        # Historical commits can contain just one recognized trailer. Allow
+        # the translation registry to supply the missing language independently.
+        fallback = registry.get(sha, {})
+        note = {"zh": zh or fallback.get("zh", ""), "en": en or fallback.get("en", "")}
         zh, en = note.get("zh", "").strip(), note.get("en", "").strip()
         if (not re.search(r"[\u3400-\u9fff]", zh) or not re.search(r"[A-Za-z]", en)
                 or re.search(r"[\u3400-\u9fff]", en) or "\n" in zh or "\n" in en):

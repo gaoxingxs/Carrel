@@ -1,5 +1,35 @@
 # 更新记录
 
+## 0.3.0 — 2026-12-01
+
+变更范围：`v0.2.0` → `v0.3.0`。
+
+### 中文
+
+- 桌面和手机支持跨设备会话访问；改善手机消息发送、终端滚动、状态显示和断线后的视图恢复。
+- 新增 OpenCode、Antigravity Chat 适配和 Antigravity 每日用量仪表盘；统一 Agent 能力接入。
+- 完善 iPhone Web Push，支持通知管理、测试发送、按设备免打扰和可靠推送队列。
+- 修复长对话滚动定位、重复任务会话和已移除 Antigravity 会话重新出现的问题。
+- 统一搜索框、放大 Windows 图标、同步手机终端配色，改善终端性能与图片缓存。
+- 修复 Linux/macOS 终端身份识别及默认 Shell 重启，避免停止超时和重启命令被设置覆盖。
+- 自动发布 Windows amd64、Linux amd64/arm64、macOS Intel/Apple Silicon 包及统一 SHA-256 校验文件；发布说明自动包含上次发布以来的中英文变更。
+
+### English
+
+- Add cross-device session access on desktop and mobile; improve mobile message delivery, terminal scrolling, status display, and view recovery after disconnection.
+- Add OpenCode and Antigravity Chat adapters and an Antigravity daily usage dashboard; unify capability-based agent integration.
+- Improve iPhone Web Push with notification controls, test messages, per-device suppression, and a reliable delivery queue.
+- Fix long-conversation scroll positioning, duplicate task sessions, and removed Antigravity sessions reappearing.
+- Unify search fields, enlarge Windows icons, synchronize mobile terminal colors, and improve terminal performance and image caching.
+- Fix Linux/macOS terminal identification and default shell restarts to prevent stop timeouts and changed settings from replacing the original command.
+- Automate Windows amd64, Linux amd64/arm64, and macOS Intel/Apple Silicon packages with combined SHA-256 checksums and bilingual notes covering changes since the previous release.
+
+### 兼容性与验证边界
+
+桌面继续使用 Go + MyGo Native UI；本次发布自动化不新增应用常驻进程。终端身份识别复用现有后台监控，仅在首次匹配子进程时读取其标识；默认 Shell 命令在创建时保存。各目标运行完整测试、打包校验与现有 UI 基准，性能结果保存在 Actions diagnostics 中。
+
+macOS 包使用临时签名，尚未经过 Apple 公证；真实 iPhone Web Push 的设备验收仍见 [通知文档](docs/phone-notifications.md)。安装包、校验和及完整逐提交双语说明见 [v0.3.0 Release](https://github.com/gaoxingxs/Carrel/releases/tag/v0.3.0)。
+
 ## 0.2.0 — 2026-11-26
 
 Carrel 首个 GitHub 发布版本，按当前主分支已合入的提交整理。桌面继续使用 Go + MyGo Native UI，各 Agent 通过原有 CLI 运行。
