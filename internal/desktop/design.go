@@ -205,19 +205,19 @@ func selectOptions(c *ui.Context, sel ui.SelectParts[string], selected string, v
 // popoverLook is a panel that floats over the window: a menu, a list of
 // options.
 func popoverLook(panel ui.Element) ui.Element {
-	ground := gray.step(1)
+	ground, rim, tint := gray.step(1), edge, ui.RGBA(24, 26, 38, shadowAlpha())
 	if dark {
-		ground = gray.step(3)
+		ground, rim, tint = gray.step(3), fg.Alpha(.10), ui.RGBA(0, 0, 0, shadowAlpha())
 	}
-	return panel.Padding(4).Gap(1).Radius(radiusControl+4).Background(ground).Border(1, edge).
-		Shadow(0, 12, 32, -6, ui.RGBA(0, 0, 0, shadowAlpha()))
+	return panel.Padding(4).Gap(1).Radius(radiusControl+4).Background(ground).Border(1, rim).
+		Shadow(0, 10, 28, -6, tint)
 }
 
 func shadowAlpha() float32 {
 	if dark {
-		return .6
+		return .56
 	}
-	return .16
+	return .10
 }
 
 // segmented chooses one of labels: segments in a recessed track, the

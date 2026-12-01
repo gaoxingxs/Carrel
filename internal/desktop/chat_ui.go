@@ -77,8 +77,22 @@ func (a *App) conversationPane(c *ui.Context, id string, l *liveSession, v *chat
 		a.chatRail(c, v)
 		a.chatSearchBar(c, v)
 		if len(v.refs) > 0 && !v.list.AtEnd() {
-			ui.Row(c.Key("chat-latest")).Absolute().Right(22).Bottom(12).Children(func() {
-				button(c, "chat-jump-latest", T("Jump to latest")).Height(heightControl).PaddingX(12).Radius(heightControl/2).Background(bgSide).Border(1, border).OnClick(func() { v.highlight = ""; v.list.ScrollToEnd() })
+			ui.Row(c.Key("chat-latest")).Absolute().Right(22).Bottom(14).Children(func() {
+				rim, shadowCol := border, ui.RGBA(24, 26, 38, .09)
+				if dark {
+					rim, shadowCol = fg.Alpha(.12), ui.RGBA(0, 0, 0, .42)
+				}
+				jump := ui.ButtonBase(c.Key("chat-jump-latest")).Label(T("Jump to latest")).Height(heightControl).Padding(0, 12, 0, 10).Gap(6).
+					Radius(heightControl/2).Background(bgElevated).Border(1, rim).TextColor(fg).Shadow(0, 4, 14, -2, shadowCol)
+				if jump.Pressed() {
+					jump.Background(bgRaised)
+				} else if jump.Hovered() {
+					jump.Background(bgElevated.Mix(fg, .04)).Border(1, controlBorderHover)
+				}
+				jump.Transition(fade).Children(func() {
+					icon(c, "down").Size(13, 13).TextColor(muted)
+					ui.Text(c, T("Jump to latest")).FontSize(textBody).FontWeight(500).SingleLine()
+				}).OnClick(func() { v.highlight = ""; v.list.ScrollToEnd() })
 			})
 		}
 	})

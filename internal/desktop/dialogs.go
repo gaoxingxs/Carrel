@@ -30,17 +30,21 @@ func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
 		motion.Exit = nil
 	}
 	backdrop.Background(scrim).Transition(motion)
-	panel.Radius(radiusDialog).Background(bgElevated).Border(1, edge).Shadow(0, 24, 56, -12, ui.RGBA(0, 0, 0, dialogShadow()))
+	rim, shadowCol := edge, ui.RGBA(24, 26, 38, dialogShadow())
+	if dark {
+		rim, shadowCol = fg.Alpha(.10), ui.RGBA(0, 0, 0, dialogShadow())
+	}
+	panel.Radius(radiusDialog).Background(bgElevated).Border(1, rim).Shadow(0, 20, 48, -12, shadowCol)
 	// The backdrop owns the exit copy, including the panel.
 	panel.Transition(ui.ElementTransition{Colors: true, Animation: &slide, Enter: &ui.Motion{Y: 12, Scale: .97}})
 }
 
-// dialogShadow is how dark a dialog's shadow is: Lody's large one.
+// dialogShadow is how dark a dialog's shadow is: faint in light mode, deeper in dark.
 func dialogShadow() float32 {
 	if dark {
-		return .7
+		return .64
 	}
-	return .28
+	return .16
 }
 
 func dialogTitle(c *ui.Context, text string) {

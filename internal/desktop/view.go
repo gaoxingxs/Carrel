@@ -138,7 +138,11 @@ func (a *App) pane(c *ui.Context, key string, left, right float32, fn func()) {
 // card is a panel lying on the ground: rounded, edged with a translucent
 // hairline, its content kept clear of the corners.
 func card(e ui.Element, ground ui.Color) ui.Element {
-	return e.Background(ground).Radius(cardRadius).Border(1, edge).Padding(cardInset, 0)
+	e.Background(ground).Radius(cardRadius).Border(1, edge).Padding(cardInset, 0)
+	if !dark {
+		e.Shadow(0, 1, 4, 0, ui.RGBA(24, 26, 38, .045))
+	}
+	return e
 }
 
 // flat is a pane lying on the ground itself, as Lody's sidebar: no face,
@@ -192,6 +196,7 @@ func (a *App) titleBar(c *ui.Context) {
 			a.openButton(c, list)
 		}
 		iconButton(c, "search", "search", T("Command palette")+" · "+map[bool]string{true: "⌘K", false: "Ctrl+Shift+P"}[mac]).OnClick(a.openPalette)
+		ui.Box(c).Size(1, 14).Background(edge).Margin(0, 4).Shrink(0)
 		if a.live[a.state.ActiveSession] != nil {
 			iconButton(c, "split", "split", T("Split")+" · "+shortcut("\\")).OnClick(a.toggleSplit)
 		}
