@@ -10,15 +10,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     env:
       GOFLAGS: -tags=mygo_nowebview
+      CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-0 libgl1 libegl1 fonts-noto-cjk xvfb xauth rpm
       - name: Format
         shell: bash
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
@@ -31,9 +37,16 @@ jobs:
         run: |
           # The build downloads and verifies the terminal library; with it the
           # native terminal tests run instead of skipping.
-          lib=$(find dist -name 'ghostty-vt.dll' -o -name 'libghostty-vt.dylib' | head -n1)
-          if [ -n "$lib" ]; then export MYGO_GHOSTTY_VT="$PWD/$lib"; fi
-          go test ./... -count=1 -timeout=20m
+          lib=$(find dist -name 'ghostty-vt.dll' -o -name 'libghostty-vt.dylib' -o -name 'libghostty-vt.so' | head -n1)
+          test -n "$lib"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export MYGO_GHOSTTY_VT=$(cygpath -am "$lib")
+          else
+            export MYGO_GHOSTTY_VT="$PWD/$lib"
+          fi
+          test_runner=()
+          if [[ "$RUNNER_OS" == Linux ]]; then test_runner=(xvfb-run -a); fi
+          "${test_runner[@]}" go test ./... -count=1 -timeout=20m
       - uses: actions/upload-artifact@v7
         if: matrix.os == 'windows-latest'
         with:

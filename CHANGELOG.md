@@ -1,8 +1,8 @@
 # 更新记录
 
-## 0.3.0 — 2026-12-01
+## 0.3.1 — 2026-12-01
 
-变更范围：`v0.2.0` → `v0.3.0`。
+变更范围：`v0.2.0` → `v0.3.1`。`v0.3.0` 的首次多平台构建未通过发布校验，没有发布 Release。
 
 ### 中文
 
@@ -12,6 +12,7 @@
 - 修复长对话滚动定位、重复任务会话和已移除 Antigravity 会话重新出现的问题。
 - 统一搜索框、放大 Windows 图标、同步手机终端配色，改善终端性能与图片缓存。
 - 修复 Linux/macOS 终端身份识别及默认 Shell 重启，避免停止超时和重启命令被设置覆盖。
+- 修复 Linux 字体导致的 Agent 卡片底部跳动，补齐 Linux 原生图标校验和工作树导航测试。
 - 自动发布 Windows amd64、Linux amd64/arm64、macOS Intel/Apple Silicon 包及统一 SHA-256 校验文件；发布说明自动包含上次发布以来的中英文变更。
 
 ### English
@@ -22,13 +23,14 @@
 - Fix long-conversation scroll positioning, duplicate task sessions, and removed Antigravity sessions reappearing.
 - Unify search fields, enlarge Windows icons, synchronize mobile terminal colors, and improve terminal performance and image caching.
 - Fix Linux/macOS terminal identification and default shell restarts to prevent stop timeouts and changed settings from replacing the original command.
+- Keep Agent card footers stable with Linux fonts and complete Linux icon validation and worktree navigation tests.
 - Automate Windows amd64, Linux amd64/arm64, and macOS Intel/Apple Silicon packages with combined SHA-256 checksums and bilingual notes covering changes since the previous release.
 
 ### 兼容性与验证边界
 
 桌面继续使用 Go + MyGo Native UI；本次发布自动化不新增应用常驻进程。终端身份识别复用现有后台监控，仅在首次匹配子进程时读取其标识；默认 Shell 命令在创建时保存。各目标运行完整测试、打包校验与现有 UI 基准，性能结果保存在 Actions diagnostics 中。
 
-macOS 包使用临时签名，尚未经过 Apple 公证；真实 iPhone Web Push 的设备验收仍见 [通知文档](docs/phone-notifications.md)。安装包、校验和及完整逐提交双语说明见 [v0.3.0 Release](https://github.com/gaoxingxs/Carrel/releases/tag/v0.3.0)。
+macOS 包使用临时签名，尚未经过 Apple 公证；真实 iPhone Web Push 的设备验收仍见 [通知文档](docs/phone-notifications.md)。安装包、校验和及完整逐提交双语说明见 [v0.3.1 Release](https://github.com/gaoxingxs/Carrel/releases/tag/v0.3.1)。
 
 ## 0.2.0 — 2026-11-26
 

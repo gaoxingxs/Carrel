@@ -324,7 +324,7 @@ func (a *App) agentCardBody(c *ui.Context, card agentCard, waits bool) {
 	}
 	// Keep two lines of room even before activity arrives, so the footer
 	// stays at the bottom and does not jump as the preview changes.
-	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).LineHeight(1.5).
+	ui.Text(c, line).FontSize(textBody).FontWeight(weight).TextColor(tone).FixedLineHeight(1.5 * textBody).
 		MaxLines(2).MinHeight(3 * textBody).Grow(1).Shrink(0).Tooltip(line)
 	ui.Row(c.Key("foot")).Gap(6).Children(func() {
 		if _, visible := card.Status.color(); visible {

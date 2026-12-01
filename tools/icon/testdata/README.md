@@ -18,3 +18,16 @@ done
 ```
 
 A version-only change requires regenerating the Windows resources; it does not change PNG references. Failed rendering checks upload the actual PNGs through the CI diagnostics artifact.
+
+Linux amd64 and arm64 use exact full-footprint PNG references in `linux-amd64/`
+and `linux-arm64/`. They were captured from Release run 46576173719 on Ubuntu
+22.04 with Go 1.27.3 / MyGo 0.10.0 and visually reviewed. Linux rasterization
+differs from Windows even on amd64. After an intentional icon change, generate
+each size on its native Linux architecture with `go run ./tools/icon -windows
+-variant fold -size SIZE -out tools/icon/testdata/linux-ARCH/fold-SIZE.png`.
+The committed Windows resource bytes are still reconstructed and checked on
+every platform; these references only select the platform's renderer baseline.
+
+macOS Intel uses `darwin-amd64/` full-footprint references from the same run,
+also visually reviewed. Regenerate them with the Linux command above using
+`darwin-amd64` as the destination while running on an Intel Mac.

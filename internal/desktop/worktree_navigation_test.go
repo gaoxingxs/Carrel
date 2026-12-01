@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"image/png"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,6 +18,11 @@ func navigationFixture(t testing.TB) (*App, workspace.Project, workspace.Worktre
 	t.Helper()
 	a := testApp(t)
 	p := workspace.Project{ID: "project", Name: "carrel", Root: t.TempDir()}
+	// The background branch refresh must see the same branch as the fixture,
+	// rather than racing the injected label with a plain, non-Git directory.
+	if _, err := gitrepo.Run(context.Background(), p.Root, "init", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
 	w := workspace.Worktree{ProjectID: p.ID, Source: p.Root, Path: t.TempDir(), Branch: "feat/worktrees"}
 	a.state.Projects = []workspace.Project{p, {ID: "other", Name: "codeg", Root: t.TempDir()}}
 	a.state.Worktrees = []workspace.Worktree{w}

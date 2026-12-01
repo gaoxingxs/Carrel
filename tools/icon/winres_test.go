@@ -64,6 +64,12 @@ func TestResourcesAreCurrent(t *testing.T) {
 	for i, size := range iconSizes {
 		want := images[i]
 		got := iconResource(t, rendered["carrel_windows_amd64.syso"], uint32(i+1))
+		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
+			want, err = os.ReadFile(filepath.Join("testdata", runtime.GOOS+"-"+runtime.GOARCH, fmt.Sprintf("fold-%d.png", size)))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 		if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
 			want, err = os.ReadFile(filepath.Join("testdata", "darwin-arm64", fmt.Sprintf("fold-%d.png", size)))
 			if err != nil {

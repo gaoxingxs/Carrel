@@ -78,6 +78,8 @@ python -B scripts/release-notes.py --repo gaoxingxs/Carrel --tag v0.3.0 --commit
 
 工作流不替代各平台实机窗口、PTY、退出及安装流程验收；Windows 发布前继续按 `scripts/verify.ps1` 和 `scripts/verify-installer.ps1` 检查。真实 iPhone 推送仍按 `docs/phone-notifications.md` 的未完成项目验收。
 
+日常 CI 也在 Ubuntu 22.04 amd64 上运行原生终端和 UI 测试，提前发现 Linux 字体、进程和路径差异；因此每次推送增加一个 Linux 作业，使用已有 Go 缓存。Release 仍负责五个目标的完整打包和性能记录。Agent 卡片使用明确的预览行高，保持两行区域和页脚位置稳定，不增加绘制节点或后台任务。
+
 本地只验证打包时，可在 MyGo 构建后运行 `pwsh -NoProfile -File scripts/package-release.ps1 -OutputDir artifacts/release-package-check`。输出目录必须尚不存在；脚本不清空已有产物。
 
 发布步骤参考 [GitHub CLI release create](https://cli.github.com/manual/gh_release_create)、[release edit](https://cli.github.com/manual/gh_release_edit)；附件传输使用官方 [upload-artifact](https://github.com/actions/upload-artifact) 与 [download-artifact](https://github.com/actions/download-artifact)。
