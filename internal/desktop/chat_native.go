@@ -88,7 +88,7 @@ func (a *App) openNativeChat(id string, parent *chatView, child agents.Subagent)
 	if child.Embedded {
 		v.path = child.Path
 	}
-	v.list.Key, v.list.FollowEnd, v.list.FollowAnimation = v.rowKey, true, &ui.Smooth
+	v.list.Key, v.list.FollowEnd = v.rowKey, true
 	v.owner = id
 	v.md.OnLink = func(url string) {
 		a.followLink(&document{Path: filepath.Join(v.cwd, "conversation.md"), md: &v.md}, url)
@@ -160,7 +160,7 @@ func (a *App) nativeChatDialog(c *ui.Context, id string, v *chatView) {
 					ui.Text(c, child.err).FillWidth().Padding(8, 16).FontSize(textSmall).TextColor(muted)
 				}
 				a.nativeChatEntry(c, child)
-				if len(child.rows) == 0 {
+				if len(child.rows) == 0 || child.loading && !child.listShown {
 					label := T("The agent has not saved a child conversation yet")
 					if child.loading {
 						label = T("Loading conversation…")
@@ -171,6 +171,7 @@ func (a *App) nativeChatDialog(c *ui.Context, id string, v *chatView) {
 						child.md.Theme = &markdown.Theme{FontSize: textTitle, LineHeight: 1.55}
 					}
 					child.md.Theme.CodeFont = a.monoFont()
+					child.listShown = true
 					ui.List(c.Key("native-messages"), &child.list, len(child.rows), func(i int) { a.chatRow(c, child, i) }).Grow(1).FillWidth().MinHeight(0).Padding(16)
 				}
 				a.chatDetail(c, child)
