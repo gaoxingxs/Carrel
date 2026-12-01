@@ -196,13 +196,30 @@ func (a *App) spawnAgentChild(p workspace.Project, agent, name, program, args, p
 
 // spawnShell starts a shell in a new terminal of project p, as spawnAgent.
 func (a *App) spawnShell(p workspace.Project) (workspace.Session, error) {
-	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: T("Terminal"), Command: slices.Clone(a.state.Shell), Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
+	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Shell", Name: T("Terminal"), Command: shellCommand(a.state.Shell), Cwd: p.Root, Created: time.Now(), Updated: time.Now()}
 	if err := a.launch(s, p); err != nil {
 		return workspace.Session{}, err
 	}
 	a.terminals = append(a.terminals, s)
 	a.syncProcessTargets()
 	return s, nil
+}
+
+// Keep the default Unix login shell in the session record so a later settings
+// change cannot alter what restart runs. Windows captures the resolved shell
+// from its process command line in the existing background monitor.
+func shellCommand(configured []string) []string {
+	if len(configured) > 0 || runtime.GOOS == "windows" {
+		return slices.Clone(configured)
+	}
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/sh"
+		if runtime.GOOS == "darwin" {
+			shell = "/bin/zsh"
+		}
+	}
+	return []string{shell, "-l"}
 }
 
 func (a *App) launch(s workspace.Session, p workspace.Project, prepared ...bool) error {

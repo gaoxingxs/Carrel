@@ -57,6 +57,23 @@ func TestMatchShellClaimsInOrder(t *testing.T) {
 	}
 }
 
+func TestShellCommandKeepsOriginalConfiguration(t *testing.T) {
+	configured := []string{"custom-shell", "--flag"}
+	command := shellCommand(configured)
+	configured[0] = "changed-shell"
+	if command[0] != "custom-shell" || command[1] != "--flag" {
+		t.Fatal("session shares the mutable shell configuration")
+	}
+	if runtime.GOOS != "windows" {
+		t.Setenv("SHELL", "/custom/login-shell")
+		command = shellCommand(nil)
+		t.Setenv("SHELL", "/another/shell")
+		if len(command) != 2 || command[0] != "/custom/login-shell" || command[1] != "-l" {
+			t.Fatalf("default login shell was not captured: %q", command)
+		}
+	}
+}
+
 // buildFixture builds the local codex stand-in: a process named codex that
 // waits for Enter. It never contacts a model.
 func buildFixture(t *testing.T) string {

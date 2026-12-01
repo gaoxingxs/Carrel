@@ -214,7 +214,7 @@ func (p *sessionOperationPlan) prepare() error {
 		p.session.Command, err = p.worker.resumeCommand(p.session, p.project)
 	} else {
 		if len(p.session.Command) == 0 {
-			p.session.Command = slices.Clone(p.worker.state.Shell)
+			p.session.Command = shellCommand(p.worker.state.Shell)
 		}
 		if len(p.session.Command) > 0 {
 			p.session.Command[0], err = exec.LookPath(p.session.Command[0])

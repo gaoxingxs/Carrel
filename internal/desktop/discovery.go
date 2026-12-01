@@ -412,7 +412,7 @@ func (a *App) monitorProcesses() {
 						for _, s := range shells {
 							claimed[s.PID] = true
 						}
-						if runtime.GOOS == "windows" {
+						if runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
 							// Native PTYs start asynchronously, so creation order can
 							// differ from tab order. Match the explicit per-launch tag.
 							for _, p := range processes {
