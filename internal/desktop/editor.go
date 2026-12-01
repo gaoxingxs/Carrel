@@ -32,7 +32,8 @@ type document struct {
 	checked  uint64
 	modified bool
 	// autoSaved is the version auto save last waited on.
-	autoSaved uint64
+	autoSaved     uint64
+	autoSaveTimer *time.Timer
 	// rev is the commit a file is shown as, to read: not the file on disk;
 	// revPath its path in the repository.
 	rev, revPath string
@@ -112,11 +113,13 @@ func (a *App) followLink(d *document, url string) {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(filepath.Dir(d.Path), filepath.FromSlash(path))
 		}
-		if info, err := os.Stat(path); err != nil || info.IsDir() {
-			revealFile(path)
-			return
-		}
-		a.openDocument(path, filepath.Base(path), nil)
+		go func(target string) {
+			if info, err := os.Stat(target); err != nil || info.IsDir() {
+				revealFile(target)
+				return
+			}
+			a.post(func() { a.openDocument(target, filepath.Base(target), nil) })
+		}(path)
 	}
 }
 
@@ -247,10 +250,15 @@ func (a *App) autoSave() {
 			continue
 		}
 		d.autoSaved = v
-		time.AfterFunc(autoSaveDelay, func() {
+		if d.autoSaveTimer != nil {
+			d.autoSaveTimer.Reset(autoSaveDelay)
+			continue
+		}
+		doc := d
+		doc.autoSaveTimer = time.AfterFunc(autoSaveDelay, func() {
 			a.post(func() {
-				if a.state.AutoSave && a.docs[d.Path] == d && d.state.Buffer.Version() == v && !d.stale {
-					a.writeDocument(d, false, true)
+				if a.state.AutoSave && a.docs[doc.Path] == doc && doc.state.Buffer.Version() == doc.autoSaved && !doc.stale {
+					a.writeDocument(doc, false, true)
 				}
 			})
 		})

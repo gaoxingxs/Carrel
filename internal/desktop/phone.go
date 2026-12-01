@@ -53,6 +53,8 @@ type phoneState struct {
 	cloudflareConfigure func(context.Context, tunnel.CloudflareOptions, bool) error
 	cloudflareBusy      bool
 	cloudflareStatus    string
+	boardSig            uint64
+	boardSynced         bool
 }
 
 var tailnet = netip.MustParsePrefix("100.64.0.0/10")
@@ -91,6 +93,7 @@ func (a *App) stopPhone() {
 	p := &a.phone
 	p.pairing = false
 	p.err = ""
+	p.boardSynced = false
 	a.stopPhoneTunnel()
 	if p.srv != nil {
 		p.srv.Stop()
@@ -99,12 +102,103 @@ func (a *App) stopPhone() {
 
 func (a *App) phoneRunning() bool { return a.phone.srv != nil && a.phone.srv.Running() }
 
+// phoneBoardSignature hashes the state that feeds remote.Board without
+// allocating so view frames with unchanged board state skip SetBoard.
+func (a *App) phoneBoardSignature() uint64 {
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	mixU64 := func(h, v uint64) uint64 {
+		h ^= v
+		return h * prime64
+	}
+	mixStr := func(h uint64, s string) uint64 {
+		for i := 0; i < len(s); i++ {
+			h ^= uint64(s[i])
+			h *= prime64
+		}
+		return mixU64(h, 0xff)
+	}
+	mixBool := func(h uint64, b bool) uint64 {
+		if b {
+			return mixU64(h, 1)
+		}
+		return mixU64(h, 0)
+	}
+	mixColor := func(h uint64, c ui.Color) uint64 {
+		return mixU64(h, uint64(c.R)<<24|uint64(c.G)<<16|uint64(c.B)<<8|uint64(c.A))
+	}
+
+	var h uint64 = offset64
+	h = mixBool(h, dark)
+	h = mixStr(h, paletteID)
+	h = mixColor(h, bgCenter)
+	h = mixColor(h, fg)
+	h = mixColor(h, accent)
+	h = mixColor(h, fillSelected)
+	h = mixBool(h, a.agentsFound == nil)
+	for _, name := range defaultAgents {
+		found, known := a.agentsFound[name]
+		h = mixBool(h, found)
+		h = mixBool(h, known)
+	}
+	h = mixU64(h, uint64(len(a.state.Projects)))
+	for _, p := range a.state.Projects {
+		h = mixStr(h, p.ID)
+		h = mixStr(h, p.Name)
+		h = mixStr(h, p.Root)
+		h = mixStr(h, a.mainBranches[p.ID])
+	}
+	h = mixU64(h, uint64(len(a.terminals)))
+	for _, t := range a.terminals {
+		h = mixStr(h, t.ID)
+		h = mixStr(h, t.ProjectID)
+		h = mixStr(h, t.Name)
+		h = mixStr(h, t.Agent)
+		h = mixStr(h, t.Cwd)
+	}
+	// Combine map entries commutatively so hash is independent of iteration order.
+	var liveSum, liveXor uint64
+	for id, l := range a.live {
+		var eh uint64 = offset64
+		eh = mixStr(eh, id)
+		if l != nil {
+			eh = mixBool(eh, l.Running)
+			eh = mixBool(eh, l.History)
+			eh = mixStr(eh, l.SessionID)
+			eh = mixStr(eh, l.title)
+			eh = mixStr(eh, l.ShellCwd)
+			eh = mixStr(eh, l.Detected.Name)
+			eh = mixStr(eh, l.Detected.Cwd)
+			eh = mixU64(eh, uint64(l.Created.UnixMilli()))
+			eh = mixStr(eh, l.Status.State)
+			eh = mixStr(eh, l.Status.Kind)
+			eh = mixStr(eh, l.Status.Msg)
+			eh = mixBool(eh, l.Status.Seen)
+			eh = mixU64(eh, uint64(l.Status.Since.UnixNano()))
+		}
+		liveSum += eh
+		liveXor ^= eh
+	}
+	h = mixU64(h, uint64(len(a.live)))
+	h = mixU64(h, liveSum)
+	h = mixU64(h, liveXor)
+	return h
+}
+
 // syncPhone hands the board to the phones, which get it when it changed.
 // It runs after main-thread update batches, and as the window's view builds.
 func (a *App) syncPhone() {
 	if !a.phoneRunning() {
 		return
 	}
+	sig := a.phoneBoardSignature()
+	if a.phone.boardSynced && a.phone.boardSig == sig {
+		return
+	}
+	a.phone.boardSig = sig
+	a.phone.boardSynced = true
 	cards := a.agentCards()
 	b := remote.Board{Agents: make([]remote.Agent, len(cards)), Launch: a.phoneLaunchable(), TerminalTheme: a.phoneTerminalTheme()}
 	for i, card := range cards {

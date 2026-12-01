@@ -80,7 +80,7 @@ func (a *App) dailyOverview(c *ui.Context) {
 		} {
 			ui.Column(c.Key(v.label)).MinWidth(0).Padding(10).Gap(4).Radius(radiusControl).Background(fillHover).Children(func() {
 				ui.Text(c, T(v.label)).FontSize(textSmall).TextColor(muted).SingleLine()
-				ui.Text(c, v.value).FontSize(22).FontWeight(600).SingleLine()
+				ui.Text(c, v.value).FontSize(textDisplay).FontWeight(600).SingleLine()
 			})
 		}
 	})

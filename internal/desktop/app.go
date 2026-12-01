@@ -240,7 +240,8 @@ type App struct {
 	fileErrors           map[string]string
 	fileRows             []treeNode
 	sideList             ui.ListState
-	rows                 []sidebarRow // reused each frame
+	rows                 []sidebarRow  // reused each frame
+	sideItems            []sidebarItem // reused each frame
 	sessionOrder         []int
 	fileList             ui.ListState
 	// fileSel is the row chosen in the file tree, by treeKey; fileForm
@@ -320,6 +321,10 @@ type App struct {
 	message                      string
 	toast                        bool // message is yet to show
 	settings                     settingsForm
+	shellChoicesCache            []shellChoice
+	findAgentsTimer              *time.Timer
+	cachedKeyBindings            []keyBinding
+	frameIdx                     frameIndexes
 	phone                        phoneState
 	devices                      deviceState
 	palette                      commandPalette

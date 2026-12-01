@@ -328,7 +328,6 @@ func (a *App) usageView(c *ui.Context) {
 					ui.Column(c.Key("usage-empty")).FillWidth().Padding(56, 12).Center().Gap(10).Radius(radiusSurface).Border(1, edge).Children(func() {
 						emptyIcon(c, "usage", faint)
 						ui.Text(c, T("No usage in this period")).FontSize(textTitle).FontWeight(600)
-						ui.Text(c, T("Choose another period or source.")).FontSize(textBody).TextColor(muted)
 					})
 				} else {
 					a.usageHero(c, compact)

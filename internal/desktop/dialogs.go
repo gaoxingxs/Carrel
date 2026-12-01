@@ -24,8 +24,8 @@ func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
 	}
 	motion := ui.ElementTransition{Duration: 180 * time.Millisecond,
 		ExitDuration: 130 * time.Millisecond, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
-	// MyGo 0.9.2's diff divider still retains a per-frame element in its paint
-	// callback. It cannot be replayed in an exit copy after the editor closes.
+	// MyGo's diff divider (verified through v0.10.0) retains a per-frame element
+	// in its paint callback; it cannot be replayed in an exit copy after close.
 	if len(liveEditor) > 0 && liveEditor[0] {
 		motion.Exit = nil
 	}
@@ -61,12 +61,17 @@ func (a *App) dialogs(c *ui.Context) {
 			title = T("Edit project")
 		}
 		dialogTitle(c, title)
+		submitProject := func() {
+			if !f.Saving {
+				a.saveProject()
+			}
+		}
 		field(c, T("Project name"), func() {
-			ui.TextInput(c.Key("project-name"), &f.Name).Label(T("Project name")).Placeholder(T("The folder's name if empty")).Height(heightControl).AutoFocus()
+			ui.TextInput(c.Key("project-name"), &f.Name).Label(T("Project name")).Placeholder(T("The folder's name if empty")).Height(heightControl).AutoFocus().OnSubmit(submitProject)
 		})
 		field(c, T("Main folder"), func() {
 			ui.Row(c).Gap(8).Children(func() {
-				ui.TextInput(c.Key("project-root"), &f.Root).Label(T("Main folder")).Placeholder(T("The folder the project works in")).Height(heightControl).Grow(1)
+				ui.TextInput(c.Key("project-root"), &f.Root).Label(T("Main folder")).Placeholder(T("The folder the project works in")).Height(heightControl).Grow(1).OnSubmit(submitProject)
 				button(c, "choose-main", T("Choose…")).OnClick(func() { a.pickDirectory(false) })
 			})
 		})
@@ -93,7 +98,7 @@ func (a *App) dialogs(c *ui.Context) {
 			title = T("Start subagent")
 		}
 		dialogTitle(c, title)
-		field(c, "Agent", func() {
+		field(c, T("Agent"), func() {
 			ui.Row(c).Gap(10).Children(func() {
 				dropdown(c, "agent-select", &f.Agent, agentLabels()).Label(T("Agent type")).Grow(1)
 				if found, known := a.agentsFound[agentID(f.Agent)]; known && !found {
@@ -102,11 +107,11 @@ func (a *App) dialogs(c *ui.Context) {
 			})
 		})
 		field(c, T("Session name"), func() {
-			ui.TextInput(c.Key("session-name"), &f.Name).Label(T("Session name")).Placeholder(T("e.g. Refactor the sign-in flow")).Height(heightControl).AutoFocus()
+			ui.TextInput(c.Key("session-name"), &f.Name).Label(T("Session name")).Placeholder(T("e.g. Refactor the sign-in flow")).Height(heightControl).AutoFocus().OnSubmit(a.createSession)
 		})
 		if agentID(f.Agent) == agentCustom {
 			field(c, T("Program"), func() {
-				ui.TextInput(c.Key("program"), &f.Program).Label(T("Program")).Placeholder(T("A program's name or full path")).Height(heightControl)
+				ui.TextInput(c.Key("program"), &f.Program).Label(T("Program")).Placeholder(T("A program's name or full path")).Height(heightControl).OnSubmit(a.createSession)
 			})
 		}
 		if f.Agent != "Shell" {
@@ -128,18 +133,23 @@ func (a *App) dialogs(c *ui.Context) {
 		})
 	})
 	modal(c, "rename-dialog", &a.renameOpen, 430, func() {
+		saveRename := func() {
+			name := strings.TrimSpace(a.renameText)
+			if name == "" {
+				return
+			}
+			if s := a.state.Session(a.renameID); s != nil {
+				s.Name = name
+				s.CustomName = true
+				a.save()
+			}
+			a.renameOpen = false
+		}
 		dialogTitle(c, T("Rename session"))
-		ui.TextInput(c.Key("rename-input"), &a.renameText).Label(T("New name")).Height(heightControl).AutoFocus()
+		ui.TextInput(c.Key("rename-input"), &a.renameText).Label(T("New name")).Height(heightControl).AutoFocus().OnSubmit(saveRename)
 		ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
 			button(c, "cancel", T("Cancel")).OnClick(func() { a.renameOpen = false })
-			primaryButton(c, "rename-save", T("Save name")).Disabled(strings.TrimSpace(a.renameText) == "").OnClick(func() {
-				if s := a.state.Session(a.renameID); s != nil {
-					s.Name = strings.TrimSpace(a.renameText)
-					s.CustomName = true
-					a.save()
-				}
-				a.renameOpen = false
-			})
+			primaryButton(c, "rename-save", T("Save name")).Disabled(strings.TrimSpace(a.renameText) == "").OnClick(saveRename)
 		})
 	})
 	if a.devices.selected == "" {

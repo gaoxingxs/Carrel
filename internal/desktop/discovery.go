@@ -625,7 +625,47 @@ func (a *App) terminalCwd(id string, l *liveSession) string {
 	return cwd
 }
 
+// frameIndexes holds per-frame O(1) lookup tables rebuilt at the start of view().
+type frameIndexes struct {
+	ready         bool
+	liveBySession map[string]string
+	sessionByID   map[string]*workspace.Session
+}
+
+func (a *App) rebuildFrameIndexes() {
+	idx := &a.frameIdx
+	if idx.liveBySession == nil {
+		idx.liveBySession = make(map[string]string, len(a.live))
+	} else {
+		clear(idx.liveBySession)
+	}
+	for tid, l := range a.live {
+		if l != nil && l.Running && l.SessionID != "" {
+			idx.liveBySession[l.SessionID] = tid
+		}
+	}
+	if idx.sessionByID == nil {
+		idx.sessionByID = make(map[string]*workspace.Session, len(a.terminals)+len(a.state.Sessions))
+	} else {
+		clear(idx.sessionByID)
+	}
+	for i := range a.state.Sessions {
+		idx.sessionByID[a.state.Sessions[i].ID] = &a.state.Sessions[i]
+	}
+	for i := range a.terminals {
+		idx.sessionByID[a.terminals[i].ID] = &a.terminals[i]
+	}
+	idx.ready = true
+}
+
+func (a *App) clearFrameIndexes() {
+	a.frameIdx.ready = false
+}
+
 func (a *App) terminalInfo(id string) *workspace.Session {
+	if a.frameIdx.ready {
+		return a.frameIdx.sessionByID[id]
+	}
 	for i := range a.terminals {
 		if a.terminals[i].ID == id {
 			return &a.terminals[i]
@@ -634,6 +674,17 @@ func (a *App) terminalInfo(id string) *workspace.Session {
 	return a.state.Session(id)
 }
 func (a *App) sessionTerminal(id string) (string, *liveSession) {
+	if a.frameIdx.ready {
+		if tid, ok := a.frameIdx.liveBySession[id]; ok {
+			if l := a.live[tid]; l != nil && l.SessionID == id && l.Running {
+				return tid, l
+			}
+		}
+		if l := a.live[id]; l != nil && (l.History || l.SessionID == id) {
+			return id, l
+		}
+		return "", nil
+	}
 	for tid, l := range a.live {
 		if l.SessionID == id && l.Running {
 			return tid, l

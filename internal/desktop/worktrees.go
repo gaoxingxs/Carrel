@@ -23,6 +23,7 @@ type worktreeForm struct {
 	// Local and Remote are the repository's branches, newest first.
 	Local, Remote []string
 	Trees         []gitrepo.Worktree
+	List          ui.ListState
 	Request       uint64
 }
 
@@ -628,58 +629,59 @@ func (a *App) worktreeList(c *ui.Context) {
 	if p := a.currentProject(); p != nil {
 		open = p.Root
 	}
-	ui.Scroll(c.Key("worktree-list")).MaxHeight(248).Shrink(0).Radius(radiusSurface).Border(1, edge).Background(bgSide).Children(func() {
-		for i, w := range trees {
-			name := w.Branch
-			if name == "" {
-				name = T("Detached HEAD")
-				if len(w.Head) >= 7 {
-					name += " · " + w.Head[:7]
-				}
+	const rowHeight = float32(52)
+	listHeight := min(float32(len(trees))*rowHeight, 248)
+	ui.List(c.Key("worktree-list"), &f.List, len(trees), func(i int) {
+		w := trees[i]
+		name := w.Branch
+		if name == "" {
+			name = T("Detached HEAD")
+			if len(w.Head) >= 7 {
+				name += " · " + w.Head[:7]
 			}
-			main := workspace.SamePath(w.Path, f.Root)
-			current := workspace.SamePath(w.Path, open)
-			label := name
-			if main {
-				label = T("Main checkout") + " · " + name
-			}
-			row := ui.ButtonBase(c.Key(w.Path)).Label(label).Height(52).Padding(0, 8, 0, 12).Gap(10).Background(fillHover.Alpha(0)).Disabled(f.Busy)
-			if i > 0 {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(edge)
-			}
-			if row.Hovered() && !f.Busy {
-				row.Background(fillHover)
-			}
-			row.Transition(fade).Children(func() {
-				tile := ui.Box(c).Size(28, 28).Radius(radiusControl).Center().Shrink(0).Background(fg.Alpha(.05)).TextColor(muted)
-				if current {
-					tile.Background(fillActive).TextColor(accentInk)
-				}
-				tile.Children(func() { icon(c, "branch").Size(14, 14) })
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Row(c).Gap(6).MinWidth(0).Children(func() {
-						t := ui.Text(c, name).FontSize(textBody).SingleLine().Shrink(1).MinWidth(0)
-						if current {
-							t.FontWeight(600)
-						}
-						if main {
-							worktreeBadge(c, T("Main"), muted)
-						}
-						if w.Locked {
-							worktreeBadge(c, T("Locked"), yellow)
-						}
-					})
-					ui.Text(c, homeShort(w.Path)).Font(a.monoFont()).FontSize(textMicro).TextColor(faint).SingleLine().MinWidth(0).Tooltip(w.Path)
-				})
-				if current {
-					icon(c, "check").Size(15, 15).TextColor(accentInk).Shrink(0)
-				}
-				if record := a.state.Worktree(f.ProjectID, w.Path); removableWorktree(record) {
-					iconButton(c, "remove", "trash", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
-				}
-			}).OnClick(func() { a.chooseWorktree(f.ProjectID, w.Path); f.Open = false })
 		}
-	})
+		main := workspace.SamePath(w.Path, f.Root)
+		current := workspace.SamePath(w.Path, open)
+		label := name
+		if main {
+			label = T("Main checkout") + " · " + name
+		}
+		row := ui.ButtonBase(c.Key(w.Path)).Label(label).Height(rowHeight).FillWidth().Padding(0, 8, 0, 12).Gap(10).Background(fillHover.Alpha(0)).Disabled(f.Busy)
+		if i > 0 {
+			row.BorderWidth(1, 0, 0, 0).BorderColor(edge)
+		}
+		if row.Hovered() && !f.Busy {
+			row.Background(fillHover)
+		}
+		row.Transition(fade).Children(func() {
+			tile := ui.Box(c).Size(28, 28).Radius(radiusControl).Center().Shrink(0).Background(fg.Alpha(.05)).TextColor(muted)
+			if current {
+				tile.Background(fillActive).TextColor(accentInk)
+			}
+			tile.Children(func() { icon(c, "branch").Size(14, 14) })
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Row(c).Gap(6).MinWidth(0).Children(func() {
+					t := ui.Text(c, name).FontSize(textBody).SingleLine().Shrink(1).MinWidth(0)
+					if current {
+						t.FontWeight(600)
+					}
+					if main {
+						worktreeBadge(c, T("Main"), muted)
+					}
+					if w.Locked {
+						worktreeBadge(c, T("Locked"), yellow)
+					}
+				})
+				ui.Text(c, homeShort(w.Path)).Font(a.monoFont()).FontSize(textMicro).TextColor(faint).SingleLine().MinWidth(0).Tooltip(w.Path)
+			})
+			if current {
+				icon(c, "check").Size(15, 15).TextColor(accentInk).Shrink(0)
+			}
+			if record := a.state.Worktree(f.ProjectID, w.Path); removableWorktree(record) {
+				iconButton(c, "remove", "trash", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
+			}
+		}).OnClick(func() { a.chooseWorktree(f.ProjectID, w.Path); f.Open = false })
+	}).Height(listHeight).FillWidth().Shrink(0).Radius(radiusSurface).Border(1, edge).Background(bgSide)
 }
 
 // worktreeBadge is a word on a tint of its color beside a checkout's name.

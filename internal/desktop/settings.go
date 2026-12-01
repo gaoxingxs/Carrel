@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"carrel/internal/i18n"
 	"carrel/internal/remote"
@@ -146,8 +147,41 @@ func (a *App) applyMonoFont(family string) {
 	a.applyFont(a.state.FontSize)
 }
 
+// loadShells discovers installed shells off the UI thread and caches them.
+func (a *App) loadShells() {
+	go func() {
+		choices := shellChoices()
+		a.post(func() {
+			a.shellChoicesCache = choices
+			if !a.settingsOpen {
+				return
+			}
+			a.applyShellChoices(&a.settings, choices)
+		})
+	}()
+}
+
+func (a *App) applyShellChoices(f *settingsForm, base []shellChoice) {
+	choices := slices.Clone(base)
+	if len(choices) == 0 {
+		choices = []shellChoice{{Name: T("System default")}}
+	}
+	f.shells = choices
+	f.shell = f.shells[0].Name
+	for _, s := range f.shells {
+		if slices.Equal(s.Argv, a.state.Shell) {
+			f.shell = s.Name
+		}
+	}
+	if len(a.state.Shell) > 0 && f.shell == f.shells[0].Name {
+		// A shell set by hand that is not among those found.
+		f.shells = append(f.shells, shellChoice{filepath.Base(a.state.Shell[0]), a.state.Shell})
+		f.shell = filepath.Base(a.state.Shell[0])
+	}
+}
+
 func (a *App) openSettings() {
-	f := settingsForm{theme: max(0, slices.Index(themeValues, a.state.Theme)), font: float64(a.state.FontSize), spacing: a.letterSpacing(), shells: shellChoices(), notify: !a.state.Quiet,
+	f := settingsForm{theme: max(0, slices.Index(themeValues, a.state.Theme)), font: float64(a.state.FontSize), spacing: a.letterSpacing(), notify: !a.state.Quiet,
 		uiFont: cmp.Or(a.state.UIFont, defaultFont()), monoFont: cmp.Or(a.state.TerminalFont, defaultFont()),
 		autoSave: a.state.AutoSave, wordWrap: a.state.WordWrap}
 	f.textSize = max(0, slices.Index(uiTextSizes, snapTextSize(a.state.UIFontSize)))
@@ -164,16 +198,9 @@ func (a *App) openSettings() {
 		f.commands[name] = &line
 	}
 	f.addAction = cmp.Or(a.addAction(), T("Terminal"))
-	f.shell = f.shells[0].Name
-	for _, s := range f.shells {
-		if slices.Equal(s.Argv, a.state.Shell) {
-			f.shell = s.Name
-		}
-	}
-	if len(a.state.Shell) > 0 && f.shell == f.shells[0].Name {
-		// A shell set by hand that is not among those found.
-		f.shells = append(f.shells, shellChoice{filepath.Base(a.state.Shell[0]), a.state.Shell})
-		f.shell = filepath.Base(a.state.Shell[0])
+	a.applyShellChoices(&f, a.shellChoicesCache)
+	if len(a.shellChoicesCache) == 0 {
+		a.loadShells()
 	}
 	f.phone = a.state.Phone.On
 	f.phoneTunnel = a.state.Phone.Address
@@ -422,7 +449,7 @@ func (a *App) settingRows(c *ui.Context, f *settingsForm, section settingsSectio
 		})
 		a.openerSetting(c)
 	case settingsTerminal:
-		a.settingRow(c, "Shell", func() {
+		a.settingRow(c, T("Shell"), func() {
 			names := make([]string, len(f.shells))
 			for i, s := range f.shells {
 				names[i] = s.Name
@@ -504,5 +531,17 @@ func (a *App) setAgentCommand(name, line string) {
 		a.state.AgentCommands[name] = line
 	}
 	a.save()
-	a.findAgents()
+	a.scheduleFindAgents()
+}
+
+const findAgentsDebounce = 250 * time.Millisecond
+
+func (a *App) scheduleFindAgents() {
+	if a.findAgentsTimer != nil {
+		a.findAgentsTimer.Reset(findAgentsDebounce)
+		return
+	}
+	a.findAgentsTimer = time.AfterFunc(findAgentsDebounce, func() {
+		a.post(func() { a.findAgents() })
+	})
 }

@@ -11,6 +11,8 @@ import (
 
 func (a *App) view(c *ui.Context) {
 	a.drainUpdates()
+	a.rebuildFrameIndexes()
+	defer a.clearFrameIndexes()
 	a.syncChatViews()
 	a.syncDeviceConversation()
 	a.syncSearch()
@@ -207,6 +209,12 @@ func (a *App) branch() string {
 	return b
 }
 
+type sidebarItem struct {
+	row    sidebarRow
+	key    string
+	spaced bool
+}
+
 func (a *App) sidebar(c *ui.Context) {
 	// Nothing under the foot: the window's gutter is its margin.
 	flat(ui.Column(c.Key("sidebar")).Fill()).Padding(cardInset, 0, 0, 0).Children(func() {
@@ -229,12 +237,12 @@ func (a *App) sidebar(c *ui.Context) {
 		}
 		a.projectsHeading(c)
 		rows := a.sidebarRows()
-		type item struct {
-			row    sidebarRow
-			key    string
-			spaced bool
+		if cap(a.sideItems) < len(rows) {
+			a.sideItems = make([]sidebarItem, len(rows))
+		} else {
+			a.sideItems = a.sideItems[:len(rows)]
 		}
-		items := make([]item, len(rows))
+		items := a.sideItems
 		parent := ""
 		for i, r := range rows {
 			id := ""
@@ -255,9 +263,10 @@ func (a *App) sidebar(c *ui.Context) {
 			default:
 				id = "empty-" + parent
 			}
-			items[i] = item{r, id, i > 0}
+			items[i] = sidebarItem{r, id, i > 0}
 		}
-		foldingList(c, "projects:"+a.search, &a.sideList, items, func(it item) any { return it.key }, func(it item) float32 {
+		front := a.frontSession()
+		foldingList(c, "projects:"+a.search, &a.sideList, items, func(it sidebarItem) any { return it.key }, func(it sidebarItem) float32 {
 			switch {
 			case it.row.Project != nil:
 				if it.spaced {
@@ -273,10 +282,10 @@ func (a *App) sidebar(c *ui.Context) {
 			default:
 				return heightRow
 			}
-		}, func(it item) {
+		}, func(it sidebarItem) {
 			r := it.row
 			if r.Project != nil {
-				a.projectHeader(c, *r.Project, r.Count, it.spaced)
+				a.projectHeader(c, *r.Project, r.Count, it.spaced, front)
 			} else if r.Checkout != nil {
 				a.checkoutHeader(c, r.Checkout, r.Count)
 			} else if r.Session != nil {
@@ -578,7 +587,7 @@ func (a *App) frontSession() *workspace.Session {
 // A project's header, and the room above it from the one before.
 const projectHeight, projectSpacing = heightRow, 2
 
-func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, spaced bool) {
+func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, spaced bool, front *workspace.Session) {
 	top := float32(0)
 	if spaced {
 		top = projectSpacing
@@ -602,7 +611,6 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 	active := p.ID == a.state.ActiveProject
 	// One selection in the sidebar: the project only when the session in
 	// front is not listed under it.
-	front := a.frontSession()
 	listed := len(a.checkoutGroups[p.ID]) > 0 || front != nil && front.ProjectID == p.ID
 	if active && (!a.open[p.ID] || !listed) {
 		row.Background(fillSelected)
@@ -909,8 +917,8 @@ func (a *App) center(c *ui.Context) {
 			page := ui.Column(c.Key(a.stageKey(s))).Absolute().Fill().MinWidth(0).MinHeight(0)
 			move := ui.ElementTransition{Duration: 140 * time.Millisecond, Position: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
 			if a.preview != nil && a.preview.Changes != nil {
-				// A diff leaves at once: MyGo 0.9.2 still paints the copy that
-				// fades out with a divider that asks its expired element.
+				// A diff leaves at once: MyGo (through v0.10.0) still paints the copy
+				// that fades out with a divider that asks its expired element.
 				move.Exit = nil
 			}
 			page.Transition(move).Children(func() { a.stage(c, s) })

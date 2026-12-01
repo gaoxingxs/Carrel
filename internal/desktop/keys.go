@@ -51,7 +51,10 @@ type keyBinding struct {
 // keyBindings are every shortcut of the app, in the order the list shows
 // them. Two in a row with one name are two keys for it.
 func (a *App) keyBindings() []keyBinding {
-	return []keyBinding{
+	if a.cachedKeyBindings != nil {
+		return a.cachedKeyBindings
+	}
+	a.cachedKeyBindings = []keyBinding{
 		{"General", "Command palette", appMod, ui.KeyP, "P", a.openPalette},
 		{"General", "Command palette", appMod, ui.KeyK, "K", a.openPalette},
 		{"General", "Settings", ui.Cmd, ui.KeyComma, ",", a.openSettings},
@@ -73,6 +76,7 @@ func (a *App) keyBindings() []keyBinding {
 		{"Files and chat", "Search in files", appMod, 0, "F", nil},
 		{"Files and chat", "Search conversation", appMod, 0, "F", nil},
 	}
+	return a.cachedKeyBindings
 }
 
 // keyCaps are the keys of a shortcut, one cap each: modifiers in the

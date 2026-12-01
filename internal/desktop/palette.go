@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -141,10 +142,11 @@ func match(text, query string) int {
 	if query == "" {
 		return 0
 	}
-	t, q := []rune(strings.ToLower(text)), []rune(strings.ToLower(query))
-	if i := strings.Index(string(t), string(q)); i >= 0 {
-		return 1000 - len([]rune(string(t)[:i]))
+	lowerText, lowerQuery := strings.ToLower(text), strings.ToLower(query)
+	if i := strings.Index(lowerText, lowerQuery); i >= 0 {
+		return 1000 - utf8.RuneCountInString(lowerText[:i])
 	}
+	t, q := []rune(lowerText), []rune(lowerQuery)
 	score, run, k := 0, 0, 0
 	for i, r := range t {
 		if k < len(q) && r == q[k] {
