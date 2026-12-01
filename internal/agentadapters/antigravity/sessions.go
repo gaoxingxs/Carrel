@@ -1,7 +1,7 @@
 package antigravity
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/url"
@@ -18,8 +18,9 @@ import (
 // Antigravity CLI keeps each conversation in a SQLite database
 // (conversations/<id>.db), and an index of them as JSON
 // (cache/conversation_metadata.json): each one's folder, title, first
-// message and when it changed. The index is read; the databases are only
-// looked at, for when each last changed, and are never opened.
+// message and when it changed. The databases are checked for existence,
+// never opened. Activity comes from timestamps inside the index/transcript:
+// opening the CLI can touch old databases and create empty WAL files.
 
 const antigravityAgent = "Antigravity CLI"
 
@@ -34,8 +35,7 @@ type antigravityIndex struct {
 			WorkspaceURIs []string
 			Internal      bool
 		} `json:"summary"`
-		Internal     bool      `json:"is_internal"`
-		LastModified time.Time `json:"last_modified_time"`
+		Internal bool `json:"is_internal"`
 	} `json:"conversations"`
 }
 
@@ -77,32 +77,22 @@ func readAntigravity(root string) ([]agentapi.Record, error) {
 		return nil, err
 	}
 	var out []agentapi.Record
-	// add lists a conversation whose database is there, as of when it
-	// last changed; its transcript gives when it began, and its first
-	// request where the index has no words for it.
-	add := func(id, cwd, title string, rank int, times ...time.Time) {
+	// Storage/cache mtimes describe bookkeeping, not conversation activity.
+	// They must not advance Updated and resurrect a removed conversation.
+	add := func(id, cwd, title string, rank int, updated time.Time) {
 		db := filepath.Join(root, "conversations", id+".db")
-		info, err := os.Stat(db)
+		_, err := os.Stat(db)
 		if err != nil || cwd == "" {
 			return // deleted, and no longer resumed; or of no folder
 		}
-		updated := info.ModTime()
-		if wal, err := os.Stat(db + "-wal"); err == nil {
-			times = append(times, wal.ModTime())
+		started, activity, first := antigravityTranscript(root, id)
+		if activity.After(updated) {
+			updated = activity
 		}
-		for _, t := range times {
-			if t.After(updated) {
-				updated = t
-			}
-		}
-		started, first := antigravityTranscript(root, id)
 		if title == "" && first != "" {
 			title, rank = first, format.TitleFirst
 		}
 		transcript := transcriptPath(root, id)
-		if st, err := os.Stat(transcript); err == nil && st.ModTime().After(updated) {
-			updated = st.ModTime()
-		}
 		r := agentapi.Record{Agent: antigravityAgent, ID: id, Cwd: cwd, Path: transcript, Updated: updated, Created: started, Title: format.Compact(title), TitleRank: rank}
 		if r.Created.IsZero() || r.Created.After(updated) {
 			r.Created = updated
@@ -121,7 +111,7 @@ func readAntigravity(root string) ([]agentapi.Record, error) {
 		if s.Title != "" {
 			title, rank = s.Title, format.TitleAI
 		}
-		add(s.ID, WorkspacePath(s.WorkspaceURIs), title, rank, c.LastModified, s.UpdatedAt)
+		add(s.ID, WorkspacePath(s.WorkspaceURIs), title, rank, s.UpdatedAt)
 	}
 	// The index lags: a conversation not yet in it is listed once its
 	// transcript holds a request, in the folder it was last opened from.
@@ -132,13 +122,13 @@ func readAntigravity(root string) ([]agentapi.Record, error) {
 		if _, ok := index.Conversations[id]; ok {
 			continue
 		}
-		if _, first := antigravityTranscript(root, id); first == "" {
+		if _, _, first := antigravityTranscript(root, id); first == "" {
 			continue
 		}
 		if folders == nil {
 			folders = antigravityFolders(root)
 		}
-		add(id, folders[id], "", 0)
+		add(id, folders[id], "", 0, time.Time{})
 	}
 	return out, nil
 }
@@ -182,34 +172,54 @@ func WorkspacePath(uris []string) string {
 	return ""
 }
 
-// antigravityTranscript is when a conversation began and the first thing
-// asked in it, as its transcript has them, read no further than the
-// metadata window; zero and "" without one.
-func antigravityTranscript(root, id string) (started time.Time, first string) {
+// antigravityTranscript reads the beginning and latest activity from bounded
+// head/tail windows. Exporting the same transcript again must not count as
+// new activity; only timestamps in complete steps advance the conversation.
+func antigravityTranscript(root, id string) (started, updated time.Time, first string) {
 	f, err := os.Open(transcriptPath(root, id))
 	if err != nil {
-		return time.Time{}, ""
+		return
 	}
 	defer f.Close()
-	s := bufio.NewScanner(io.LimitReader(f, metadataWindow))
-	s.Buffer(make([]byte, 0, 64<<10), metadataWindow)
-	for s.Scan() && first == "" {
-		var step struct {
-			Type      string    `json:"type"`
-			Content   string    `json:"content"`
-			CreatedAt time.Time `json:"created_at"`
-		}
-		if json.Unmarshal(s.Bytes(), &step) != nil {
-			continue
-		}
-		if started.IsZero() {
-			started = step.CreatedAt
-		}
-		if step.Type == "USER_INPUT" {
-			first = UserRequest(step.Content)
+	info, err := f.Stat()
+	if err != nil {
+		return
+	}
+	read := func(data []byte, head bool) {
+		for line := range bytes.SplitSeq(data, []byte{'\n'}) {
+			var step struct {
+				Type      string    `json:"type"`
+				Content   string    `json:"content"`
+				CreatedAt time.Time `json:"created_at"`
+			}
+			if json.Unmarshal(line, &step) != nil || step.Type == "" {
+				continue
+			}
+			if step.CreatedAt.After(updated) {
+				updated = step.CreatedAt
+			}
+			if head {
+				if started.IsZero() {
+					started = step.CreatedAt
+				}
+				if first == "" && step.Type == "USER_INPUT" {
+					first = UserRequest(step.Content)
+				}
+			}
 		}
 	}
-	return started, first
+	head, _ := io.ReadAll(io.LimitReader(f, metadataWindow))
+	read(head, true)
+	if info.Size() > metadataWindow {
+		if _, err := f.Seek(info.Size()-metadataWindow, io.SeekStart); err == nil {
+			tail, _ := io.ReadAll(io.LimitReader(f, metadataWindow))
+			// The tail may start inside a JSON record.
+			if _, rest, ok := bytes.Cut(tail, []byte{'\n'}); ok {
+				read(rest, false)
+			}
+		}
+	}
+	return started, updated, first
 }
 
 // userRequest is what the person wrote, which the CLI wraps in
