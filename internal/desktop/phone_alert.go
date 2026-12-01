@@ -21,11 +21,13 @@ func (a *App) phoneStatusChanged(id string, l *liveSession, next agentStatus) {
 		l.phoneFingerprint = ""
 		l.phonePrompt = nil
 		l.phonePending = nil
+		l.phoneAlertActive = false
 		l.phoneRun = l.RunID
 	}
 	l.phoneStatus = next
 	if !phoneAttention(next.State) {
 		l.phonePending = nil
+		l.phoneAlertActive = false
 		l.phoneFingerprint = ""
 		l.phonePrompt = nil
 		if a.phoneRunning() {
@@ -47,6 +49,10 @@ func phoneSessionID(id string, l *liveSession) string {
 }
 
 func (a *App) queuePhoneAlert(id string, l *liveSession) {
+	if a.watching(id) {
+		a.dismissPhoneAlert(id, l)
+		return
+	}
 	if !a.phoneRunning() && a.phoneAlertFn == nil {
 		return
 	}
@@ -61,11 +67,18 @@ func (a *App) queuePhoneAlert(id string, l *liveSession) {
 		v.Epoch = srv.Epoch()
 	}
 	l.phonePending = &v
+	l.phoneAlertActive = true
 	flush := func() {
 		l.phoneAlertTimer = false
 		pending := l.phonePending
 		l.phonePending = nil
 		if pending == nil || pending.RunID != l.RunID {
+			return
+		}
+		// The person can return to the desktop during the coalescing delay,
+		// before a frame has acknowledged this status.
+		if a.watching(id) {
+			a.dismissPhoneAlert(id, l)
 			return
 		}
 		if a.phoneAlertFn != nil {
@@ -85,6 +98,21 @@ func (a *App) queuePhoneAlert(id string, l *liveSession) {
 	}
 	l.phoneAlertTimer = true
 	time.AfterFunc(a.alertDelay, func() { a.post(flush) })
+}
+
+// Opening a desktop pane dismisses its pending phone reminder, including a
+// provider retry. Keep the observed status/fingerprint so leaving the pane
+// does not replay the same event. A remote Seen acknowledgement never calls
+// this: one phone's view must not silence the other phones.
+func (a *App) dismissPhoneAlert(id string, l *liveSession) {
+	if l == nil || !l.phoneAlertActive {
+		return
+	}
+	l.phonePending = nil
+	l.phoneAlertActive = false
+	if a.phoneRunning() {
+		a.phone.srv.InvalidateAlert(phoneSessionID(id, l), l.RunID)
+	}
 }
 
 // FP describes the question, not its moving selection/cursor state. The first

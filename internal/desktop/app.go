@@ -92,6 +92,7 @@ type liveSession struct {
 	phonePrompt       *remote.Prompt
 	phonePending      *remote.Alert
 	phoneAlertTimer   bool
+	phoneAlertActive  bool // an alert may still be pending or retrying on the push server
 	phoneEvent        uint64
 	phoneRun          string
 }
@@ -557,6 +558,7 @@ func Run(data, legacy, project, smoke string) error {
 		}
 		a.win.OnFocus(func() {
 			a.focused = true
+			a.markSeen()
 			if time.Since(a.lastRefresh) > 2*time.Second {
 				a.findAgents()
 				a.findOpeners()
