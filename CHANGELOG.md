@@ -1,5 +1,21 @@
 # 更新记录
 
+## 0.5.1 · 2026-12-02
+
+### 中文
+
+- 修复 CodeBuddy CLI 完成一轮任务后，桌面和手机可能各收到两条「已完成」提醒的问题。紧接着提交的新任务仍会单独提醒。
+- 设置新增「关于」页面，可以查看当前版本、手动检查正式版更新，并打开 GitHub 仓库、发行记录和问题反馈。
+- Chat 和文件编辑器的右键菜单及内置控件跟随界面语言，即时切换中英文。
+- 有子会话的会话在鼠标悬停时显示展开或收起按钮，同级的 Agent 图标和会话标题保持对齐。
+
+### English
+
+- Fixed duplicate desktop and phone completion alerts after a CodeBuddy CLI turn. A follow-up task still receives its own completion alert.
+- Added an About page in Settings with the current version, an on-demand update check, and links to the GitHub repository, releases, and issue tracker.
+- Chat and file editor context menus and built-in controls now switch languages with the interface.
+- Sessions with children show the expand or collapse control on hover, keeping agent icons and session titles aligned.
+
 ## 0.5.0 — 2026-12-01
 
 变更范围：`v0.3.1` → `v0.5.0`。
