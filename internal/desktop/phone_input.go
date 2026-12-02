@@ -175,6 +175,7 @@ func (h phoneHost) Message(ctx context.Context, id, text string, allowed func() 
 			}
 			term.Send([]byte("\r"))
 			l.lastInput = time.Now()
+			l.lastSubmit = l.lastInput
 			entered = true
 			return true
 		})

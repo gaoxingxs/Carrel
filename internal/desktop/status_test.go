@@ -1,18 +1,106 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"carrel/internal/agentproc"
 	"carrel/internal/hc"
+	"carrel/internal/remote"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
 
 type alertLog []string
+
+func TestCodeBuddySkippedRunKeepsOneCompletion(t *testing.T) {
+	a := testApp(t)
+	a.focused = false
+	local := recordAlerts(a)
+	var phone []remote.Alert
+	a.phoneAlertFn = func(alert remote.Alert) { phone = append(phone, alert) }
+	const id = "codebuddy"
+	l := &liveSession{Running: true, Detected: agentproc.Agent{Name: "CodeBuddy Code"}}
+	a.live[id] = l
+	t.Cleanup(func() { clear(a.live) })
+	title := func(prefix string) {
+		l.title = prefix + " task"
+		a.titleStatus(id, l)
+	}
+	title("⠋")
+	title("✳")
+	finished := l.Status
+	// The 11/30 trace re-entered preparing 595 ms after AGENT_ENDED
+	// and emitted RUN_SKIPPED 88 ms later, after both alerts had flushed.
+	time.Sleep(595 * time.Millisecond)
+	a.drainUpdates()
+	l.lastInput = time.Now() // a draft keystroke doesn't submit another turn
+	title("⠋")
+	time.Sleep(88 * time.Millisecond)
+	title("✳")
+	time.Sleep(a.alertDelay + 50*time.Millisecond)
+	a.drainUpdates()
+	if l.Status != finished || len(*local) != 1 || len(phone) != 1 {
+		t.Fatalf("skipped run changed completion: %v, desktop %v, phone %d", l.Status, *local, len(phone))
+	}
+	l.lastSubmit = time.Now()
+	title("⠋")
+	if l.Status.State != "working" {
+		t.Fatalf("follow-up input did not start a new turn: %v", l.Status)
+	}
+	title("✳")
+	time.Sleep(a.alertDelay + 50*time.Millisecond)
+	a.drainUpdates()
+	if l.Status.State != "done" || len(*local) != 2 || len(phone) != 2 || phone[0].EventID == phone[1].EventID {
+		t.Fatalf("missing follow-up completion: %v, desktop %v, phone %v", l.Status, *local, phone)
+	}
+}
+
+func TestCodeBuddyShortExternalTurnUsesTranscript(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replaced=%t", replace), func(t *testing.T) {
+			a := &App{ctx: t.Context(), updates: make(chan func(), 1), live: map[string]*liveSession{}}
+			alerts := recordAlerts(a)
+			path := filepath.Join(t.TempDir(), "session.jsonl")
+			const id = "term"
+			l := &liveSession{Running: true, SessionID: "session", titled: true}
+			a.state.Sessions = []workspace.Session{{ID: l.SessionID, Agent: "CodeBuddy Code", SourcePath: path}}
+			a.live[id] = l
+			a.setStatus(id, l, agentStatus{State: "done"})
+			l.Status.Since = time.Now().Add(-time.Second)
+			now := time.Now().UnixMilli()
+			input := fmt.Sprintf(`{"type":"message","role":"user","timestamp":%d,"content":"next task"}`, now)
+			if err := os.WriteFile(path, []byte(input+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			l.title = "⠋ task"
+			a.titleStatus(id, l)
+			l.title = "✳ task"
+			a.titleStatus(id, l)
+			if replace {
+				l.gen++
+			}
+			select {
+			case apply := <-a.updates:
+				apply()
+			case <-time.After(3 * time.Second):
+				t.Fatal("external user turn was not found")
+			}
+			want := 2
+			if replace {
+				want = 1
+			}
+			if len(*alerts) != want {
+				t.Fatalf("got %v, want %d alerts", *alerts, want)
+			}
+		})
+	}
+}
 
 func TestQuestionObservationAlertsOnceAndPreservesReports(t *testing.T) {
 	a := testApp(t)

@@ -360,6 +360,7 @@ func (a *App) deliverChat(id string, v *chatView, o *chatOutgoing) {
 				}
 				term.Send([]byte("\r"))
 				l.lastInput = time.Now()
+				l.lastSubmit = l.lastInput
 				return true
 			})
 			entered = ran && ok

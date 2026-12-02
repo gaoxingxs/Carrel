@@ -71,6 +71,7 @@ type liveSession struct {
 	baseline         baseline
 	gen              int
 	lastInput        time.Time
+	lastSubmit       time.Time
 	phoneInput       *phoneInput
 	phoneQuestion    bool
 	answeredQuestion string
@@ -82,6 +83,7 @@ type liveSession struct {
 	// titled: the state shown was read from the title.
 	title             string
 	titleBusy, titled bool
+	titleRestart      bool // unconfirmed CodeBuddy spinner after a completed turn
 	reported          bool
 	screenQuestion    bool
 	screenResting     agentStatus

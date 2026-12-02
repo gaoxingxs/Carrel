@@ -84,12 +84,7 @@ func (h phoneHost) Input(id, data string, paste bool, allowed func() bool) error
 			return remote.ErrAccessDenied
 		}
 		if l := h.a.liveTerminal(id); l != nil {
-			if paste {
-				l.Term.Paste(data)
-			} else {
-				l.Term.Send([]byte(data))
-			}
-			l.lastInput = time.Now()
+			l.phoneTerminalInput(data, paste)
 			return nil
 		}
 		return ended()

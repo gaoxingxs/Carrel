@@ -526,6 +526,7 @@ func (a *App) processChanged(id string, agent agentproc.Agent) {
 		}
 	}
 	previous := l.SessionID
+	l.titleRestart = false
 	if l.SessionID != "" {
 		a.snapshotTerminal(id, l)
 	}

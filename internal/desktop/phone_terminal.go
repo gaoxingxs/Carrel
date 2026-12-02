@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"carrel/internal/remote"
@@ -57,16 +58,23 @@ func (h phoneHost) InputRun(ctx context.Context, id, run, data string, paste boo
 		if l == nil {
 			return ended()
 		}
-		if paste {
-			l.Term.Paste(data)
-		} else {
-			l.Term.Send([]byte(data))
-		}
-		l.lastInput = time.Now()
+		l.phoneTerminalInput(data, paste)
 		return nil
 	})
 	if !ok {
 		return ended()
 	}
 	return err
+}
+
+func (l *liveSession) phoneTerminalInput(data string, paste bool) {
+	l.lastInput = time.Now()
+	if paste {
+		l.Term.Paste(data)
+		return
+	}
+	l.Term.Send([]byte(data))
+	if strings.ContainsRune(data, '\r') {
+		l.lastSubmit = l.lastInput
+	}
 }

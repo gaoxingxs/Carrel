@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"carrel/internal/agents"
 	"carrel/internal/hc"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -28,19 +29,52 @@ func spinnerTitle(title string) bool {
 	return r >= 0x2801 && r <= 0x28ff
 }
 
-// titleStatus follows, through its title, the state of a program that
-// reports none: at work from the spinner's first frame, and finished once
-// it stops, as a reported turn finishes. Only the spinner starting and
-// stopping counts: its frames come every 200 ms, and a bell between them
-// keeps the person's attention.
+// CodeBuddy briefly animates the title for RUN_PREPARING -> RUN_SKIPPED
+// after AGENT_ENDED. The observed sequence can span over three seconds.
+const codeBuddySettle = 4 * time.Second
+
+// Follow spinner starts and stops for programs without status reports.
+// During CodeBuddy's post-turn cleanup, keep the first completion until
+// a submission, the transcript or sustained activity confirms another turn.
 func (a *App) titleStatus(id string, l *liveSession) {
 	busy := spinnerTitle(l.title)
-	if busy == l.titleBusy {
-		return
-	}
+	changed := busy != l.titleBusy
 	l.titleBusy = busy
 	if l.reported || !l.Running {
+		l.titleRestart = false
 		return
+	}
+	if !changed && !l.titleRestart {
+		return
+	}
+	recentDone := l.titled && l.Status.State == "done" && !l.lastSubmit.After(l.Status.Since) &&
+		!l.DetectedAt.After(l.Status.Since) && time.Since(l.Status.Since) < codeBuddySettle
+	if l.titleRestart {
+		if recentDone {
+			if !busy {
+				l.titleRestart = false
+				a.checkCodeBuddyFollowup(id, l)
+			}
+			return
+		}
+		l.titleRestart = false
+		if l.Status.State == "done" {
+			a.setStatus(id, l, agentStatus{State: "working"})
+		}
+		if busy {
+			return
+		}
+	} else if busy && recentDone {
+		agent := l.Detected.Name
+		if agent == "" {
+			if s := a.chatSource(id); s != nil {
+				agent = s.Agent
+			}
+		}
+		if agent == "CodeBuddy Code" {
+			l.titleRestart = true
+			return
+		}
 	}
 	if busy {
 		a.setStatus(id, l, agentStatus{State: "working"})
@@ -48,6 +82,44 @@ func (a *App) titleStatus(id string, l *liveSession) {
 		a.setStatus(id, l, agentStatus{State: "done"})
 	}
 	l.titled = true
+}
+
+// A short turn submitted outside Carrel has no local input timestamp. Check
+// the bound transcript once when its spinner stops. Metadata such as a
+// summary or a skipped command cannot establish a new user turn.
+func (a *App) checkCodeBuddyFollowup(id string, l *liveSession) {
+	if a.watching(id) {
+		return
+	}
+	s := a.chatSource(id)
+	if s == nil || s.Agent != "CodeBuddy Code" || s.SourcePath == "" {
+		return
+	}
+	path, session, gen, detected := s.SourcePath, l.SessionID, l.gen, l.Detected
+	finished, stopped := l.Status.Since, time.Now()
+	go func() {
+		entries, _, err := agents.ReadConversation("CodeBuddy Code", path, -(256 << 10))
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			if entry.Kind != "user" || entry.At <= finished.UnixMilli() || entry.At > stopped.UnixMilli() {
+				continue
+			}
+			a.post(func() {
+				if a.live[id] != l || !l.Running || l.Lost || l.reported || l.gen != gen || l.titleBusy ||
+					l.Detected != detected || l.SessionID != session || l.Status.State != "done" || l.Status.Since != finished {
+					return
+				}
+				if current := a.chatSource(id); current == nil || current.SourcePath != path {
+					return
+				}
+				a.setStatus(id, l, agentStatus{State: "working"})
+				a.setStatus(id, l, agentStatus{State: "done"})
+			})
+			return
+		}
+	}()
 }
 
 // restingStatus is what a terminal shows once the person has seen what it

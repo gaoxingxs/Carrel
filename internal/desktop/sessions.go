@@ -302,6 +302,7 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 	opts.Padding = terminal.Padding{X: 20, Y: 14}
 	opts.Cursor = terminal.CursorBar
 	live.gen++
+	live.titleRestart = false
 	gen := live.gen
 	opts.OnExit = func(code int) {
 		a.post(func() {
@@ -352,8 +353,11 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 		}
 		return a.pasteFiles(live, d)
 	}
-	opts.OnKey = func(_ ui.Modifiers, _ ui.Key) bool {
+	opts.OnKey = func(mods ui.Modifiers, key ui.Key) bool {
 		live.lastInput = time.Now()
+		if key == ui.KeyEnter && mods == 0 {
+			live.lastSubmit = live.lastInput
+		}
 		return false
 	}
 	t, err := terminal.New(opts)
