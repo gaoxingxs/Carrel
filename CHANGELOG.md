@@ -1,5 +1,19 @@
 # 更新记录
 
+## 0.6.0 · 2026-12-02
+
+### 中文
+
+- 手机对话支持 Markdown 表格；宽表格可以在消息内横向滚动。
+- 修复手机软键盘点发送后只换行的问题。对于已绑定会话记录的 CLI，Carrel 确认消息已写入记录后才清空草稿；无法确认时保留草稿供核对。
+- 修复手机终端删字后继续输入时，已删除的文字再次出现的问题。
+
+### English
+
+- Mobile chat now renders Markdown tables. Wide tables scroll horizontally within the message.
+- Fixed the mobile keyboard's Send action inserting a newline. For CLIs with a bound transcript, Carrel clears the draft once the message is recorded and keeps it for review if delivery is uncertain.
+- Fixed deleted text reappearing when typing in the mobile terminal.
+
 ## 0.5.1 · 2026-12-02
 
 ### 中文
