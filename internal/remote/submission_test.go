@@ -63,6 +63,7 @@ type messageHost struct {
 	gate    chan struct{}
 	started chan struct{}
 	calls   atomic.Int32
+	result  error
 }
 
 func (h *messageHost) Message(ctx context.Context, id, text string, allowed func() bool) error {
@@ -76,7 +77,30 @@ func (h *messageHost) Message(ctx context.Context, id, text string, allowed func
 	if !allowed() {
 		return context.Canceled
 	}
-	return h.Type(id, []byte(text))
+	if err := h.Type(id, []byte(text)); err != nil {
+		return err
+	}
+	return h.result
+}
+
+func TestUnconfirmedSubmissionIsNotReplayed(t *testing.T) {
+	s, p, base := pairedPhone(t)
+	h := &messageHost{fakeHost: base, gate: make(chan struct{}), started: make(chan struct{}, 1), result: ErrSubmissionUnconfirmed}
+	close(h.gate)
+	s.SetHost(h)
+	p.say(t, request{T: "visible", On: true})
+	r := request{T: "submit", ID: "a1", Token: "unconfirmed", Data: "hello"}
+	p.say(t, r)
+	if m := until(t, p, "submission"); m["state"] != "sending" {
+		t.Fatal(m)
+	}
+	if m := until(t, p, "submission"); m["state"] != "unknown" {
+		t.Fatal(m)
+	}
+	p.say(t, r)
+	if m := until(t, p, "submission"); m["state"] != "unknown" || h.calls.Load() != 1 {
+		t.Fatal("replayed ambiguous submission", m, h.calls.Load())
+	}
 }
 
 func TestMessageReceiptReconnectAndPermissions(t *testing.T) {

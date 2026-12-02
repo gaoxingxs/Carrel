@@ -25,28 +25,9 @@ func keyboardFixture(t *testing.T, agent string, messages ...string) (*App, stri
 		a.state.Sessions[0].SourcePath = path
 	}
 	for i, text := range messages {
-		content := []map[string]string{{"type": "input_text", "text": text}}
-		var record any
-		switch agent {
-		case "OpenCode":
-			continue
-		case "Antigravity CLI":
-			record = map[string]any{"step_index": i, "type": "USER_INPUT", "source": "USER_EXPLICIT", "content": text}
-		case "Claude Code":
-			record = map[string]any{"type": "user", "uuid": fmt.Sprint(i), "message": map[string]any{"content": text}}
-		case "Codex":
-			record = map[string]any{"type": "response_item", "payload": map[string]any{"type": "message", "role": "user", "content": content}}
-		case "CodeBuddy Code":
-			record = map[string]any{"type": "message", "role": "user", "content": content}
-		case "Pi":
-			content[0]["type"] = "text"
-			record = map[string]any{"type": "message", "id": fmt.Sprint(i), "message": map[string]any{"role": "user", "content": content}}
-		default:
-			t.Fatalf("missing transcript fixture for %s", agent)
+		if agent != "OpenCode" {
+			lines.Write(fixtureUserRecord(t, agent, i, text))
 		}
-		b, _ := json.Marshal(record)
-		lines.Write(b)
-		lines.WriteByte('\n')
 	}
 	if agent != "OpenCode" {
 		if err := os.WriteFile(a.state.Sessions[0].SourcePath, []byte(lines.String()), 0600); err != nil {
@@ -57,6 +38,29 @@ func keyboardFixture(t *testing.T, agent string, messages ...string) (*App, stri
 	tt := ui.NewTester(a.view, 1100, 800)
 	v := waitChat(t, a, id, tt, len(messages))
 	return a, id, conn, tt, v
+}
+
+func fixtureUserRecord(t *testing.T, agent string, i int, text string) []byte {
+	t.Helper()
+	content := []map[string]string{{"type": "input_text", "text": text}}
+	var record any
+	switch agent {
+	case "Antigravity CLI":
+		record = map[string]any{"step_index": i, "type": "USER_INPUT", "source": "USER_EXPLICIT", "content": text}
+	case "Claude Code":
+		record = map[string]any{"type": "user", "uuid": fmt.Sprint(i), "message": map[string]any{"content": text}}
+	case "Codex":
+		record = map[string]any{"type": "response_item", "payload": map[string]any{"type": "message", "role": "user", "content": content}}
+	case "CodeBuddy Code":
+		record = map[string]any{"type": "message", "role": "user", "content": content}
+	case "Pi":
+		content[0]["type"] = "text"
+		record = map[string]any{"type": "message", "id": fmt.Sprint(i), "message": map[string]any{"role": "user", "content": content}}
+	default:
+		t.Fatalf("missing transcript fixture for %s", agent)
+	}
+	b, _ := json.Marshal(record)
+	return append(b, '\n')
 }
 
 func TestChatKeyboardBuiltInAgents(t *testing.T) {

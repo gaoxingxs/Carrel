@@ -171,8 +171,11 @@ pasting it twice. Direct terminal keys continue to use the original input path.
 The server retains up to 256 small submission receipts keyed by device and
 random request token. A reconnect queries the receipt rather than resending the
 message; missing receipts require the person to inspect the terminal. A `sent`
-receipt confirms that Enter was dispatched to the CLI, not that a model finished
-or that the CLI saved a transcript record. Drafts and pending tokens are now
+receipt for a message with a bound conversation confirms the CLI recorded the
+message after the paste. If the record is missing after eight seconds or the
+connection drops after Enter, the phone keeps the draft for review. For shells,
+slash commands and sessions without a bound transcript, the receipt confirms
+dispatch of Enter. Drafts and pending tokens are
 saved per origin, target key and session before sending. Reloading queries the
 saved receipt; it does not replay the message. See [cross-device sessions](cross-device-sessions.md)
 for device switching, lifecycle operations, notification routing and validation limits.

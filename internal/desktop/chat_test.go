@@ -418,11 +418,15 @@ func TestChatAppendHiddenAndReplacement(t *testing.T) {
 }
 
 func TestChatNativePTYRoundTrip(t *testing.T) {
-	testChatNativePTYRoundTrip(t, false, false)
+	testChatNativePTYRoundTrip(t, false, false, false)
+}
+
+func TestPhoneNativePTYRoundTrip(t *testing.T) {
+	testChatNativePTYRoundTrip(t, false, false, true)
 }
 
 func TestChatNativePTYQuestionnaire(t *testing.T) {
-	testChatNativePTYRoundTrip(t, true, false)
+	testChatNativePTYRoundTrip(t, true, false, false)
 }
 
 func TestChatHerdrCoreQuestionnaire(t *testing.T) {
@@ -432,10 +436,10 @@ func TestChatHerdrCoreQuestionnaire(t *testing.T) {
 	previous := hc.Session
 	hc.Session = coreSession
 	t.Cleanup(func() { hc.Session = previous })
-	testChatNativePTYRoundTrip(t, true, true)
+	testChatNativePTYRoundTrip(t, true, true, false)
 }
 
-func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore bool) {
+func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore, fromPhone bool) {
 	if runtime.GOOS != "windows" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires Windows ConPTY")
 	}
@@ -512,13 +516,26 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore bool) {
 		a.live[id].Lost = false
 	}
 	v.draft = "中文提问\nsecond line"
-	if !a.sendChat(id, v, v.draft) {
+	if fromPhone {
+		message := v.draft
+		result := make(chan error, 1)
+		go func() {
+			result <- (phoneHost{a}).Message(context.Background(), id, message, func() bool { return true })
+		}()
+		waitUI(t, tt, func() bool { return len(result) != 0 })
+		if err := <-result; err != nil {
+			t.Fatal(err)
+		}
+	} else if !a.sendChat(id, v, v.draft) {
 		t.Fatal("send refused")
 	}
 	waitUI(t, tt, func() bool { return len(v.users) == 1 && len(v.refs) == 2 && !v.sending })
 	b, err := os.ReadFile(filepath.Join(store, "chat-received.txt"))
 	if err != nil || string(b) != "中文提问\x1b\rsecond line\r" {
 		t.Fatalf("ConPTY input %q: %v", b, err)
+	}
+	if fromPhone {
+		return
 	}
 	if !questionnaire {
 		// This fixture emits neither OSC status nor a bell. Background

@@ -1,3 +1,59 @@
+// xterm handles physical keys and IME compositions. Mobile keyboards can
+// also edit its helper textarea directly, without sending a Backspace key.
+export function bindTerminalEdits(term, box) {
+  const field = term.textarea;
+  let composing = false, beforeEdit = field.value;
+  field.addEventListener("compositionstart", () => { composing = true; });
+  field.addEventListener("compositionend", () => { composing = false; });
+  box.addEventListener("keydown", ev => {
+    if (ev.target !== field || composing || ev.isComposing) return;
+    // A 229 keydown would make xterm guess the edit from a delayed textarea
+    // diff, racing the actual input event and sometimes replaying old text.
+    if (ev.keyCode === 229 && "onbeforeinput" in field) {
+      beforeEdit = field.value;
+      ev.stopPropagation();
+    } else if (ev.key === "Backspace") beforeEdit = field.value = "";
+  }, true);
+  const deleting = ev => ev.inputType === "deleteContentBackward" && !ev.isComposing && !composing;
+  const entering = ev => !composing && !ev.isComposing &&
+    (ev.inputType === "insertLineBreak" || ev.inputType === "insertParagraph");
+  field.addEventListener("beforeinput", ev => {
+    beforeEdit = field.value;
+    if (entering(ev) && ev.cancelable) {
+      ev.preventDefault();
+      beforeEdit = field.value = "";
+      term.input("\r", true);
+      return;
+    }
+    if (!deleting(ev)) return;
+    if (!field.value && ev.cancelable) {
+      // The CLI can hold text pasted from Chat even if this field is empty.
+      ev.preventDefault();
+      term.input("\x7f", true);
+    }
+  });
+  field.addEventListener("input", ev => {
+    const after = field.value;
+    if (deleting(ev)) {
+      const removed = beforeEdit.slice(after.length);
+      term.input("\x7f".repeat(Math.max(1, [...removed].length)), true);
+    } else if (!composing && !ev.isComposing &&
+        (ev.inputType === "insertReplacementText" || ev.inputType === "deleteWordBackward")) {
+      // Autocorrect and word deletion can replace a suffix in one edit.
+      const old = [...beforeEdit], next = [...after];
+      let i = 0;
+      while (i < old.length && old[i] === next[i]) i++;
+      const edit = "\x7f".repeat(old.length - i) + next.slice(i).join("");
+      if (edit) term.input(edit, true);
+    }
+    if (entering(ev)) {
+      field.value = "";
+      term.input("\r", true);
+    }
+    beforeEdit = field.value;
+  });
+}
+
 // Keep the terminal grid above a soft keyboard at its unobstructed height.
 // Inspired by Ovis's keyboardHoldsGrid; a width change still refits the grid.
 export class KeyboardViewport {

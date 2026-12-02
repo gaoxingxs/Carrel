@@ -2,7 +2,7 @@
 // message box to answer it with. The terminal takes the phone's keyboard
 // itself: a tap on it brings the keyboard up.
 import { markdown } from "./md.js";
-import { TerminalViewport } from "./terminal-viewport.js";
+import { TerminalViewport, bindTerminalEdits } from "./terminal-viewport.js";
 import { agentState, agentActivity } from "./status.js";
 import { messageDraft, submitDraft, receiveSubmission } from "./submission.js";
 import { el, store, textEncoder, randomHex } from "./dom.js";
@@ -248,20 +248,39 @@ export class Detail {
     this.sendButton = sendButton;
     sendButton.type = "submit";
     sendButton.disabled = true;
-    this.input.addEventListener("input", () => {
+    let allowLineBreak = false, composing = false;
+    this.input.addEventListener("compositionstart", () => { composing = true; });
+    this.input.addEventListener("compositionend", () => { composing = false; });
+    this.input.addEventListener("blur", () => { composing = allowLineBreak = false; });
+    this.input.addEventListener("keydown", (ev) => {
+      allowLineBreak = ev.shiftKey || ev.isComposing || composing || (ev.key === "Enter" && ev.keyCode === 229);
+      if (ev.key === "Enter" && !allowLineBreak) {
+        ev.preventDefault();
+        if (!ev.repeat) form.requestSubmit();
+      }
+    });
+    this.input.addEventListener("keyup", () => { allowLineBreak = false; });
+    const sendBreak = ev => !allowLineBreak && !composing && !ev.isComposing &&
+      (ev.inputType === "insertParagraph" || ev.inputType === "insertLineBreak");
+    this.input.addEventListener("beforeinput", ev => {
+      if (ev.cancelable && sendBreak(ev)) {
+        ev.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    this.input.addEventListener("input", ev => {
+      // Some soft keyboards only report the edit after inserting the newline.
+      if (sendBreak(ev)) {
+        this.input.value = this.draft.text;
+        form.requestSubmit();
+        return;
+      }
       this.draft.text = this.input.value;
       clearTimeout(this.saveTimer);
       this.saveTimer = setTimeout(() => this.saveDraft(), 200);
       this.renderSubmission();
       this.input.style.height = "auto";
       this.input.style.height = Math.min(this.input.scrollHeight, 120) + "px";
-    });
-    this.input.addEventListener("keydown", (ev) => {
-      // A hardware keyboard's Enter sends; Shift+Enter breaks the line.
-      if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && matchMedia("(pointer: fine)").matches) {
-        ev.preventDefault();
-        form.requestSubmit();
-      }
     });
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -790,6 +809,7 @@ export class Detail {
     this.termFit = new FitAddon();
     this.term.loadAddon(this.termFit);
     this.term.open(box);
+    bindTerminalEdits(this.term, box);
     this.termViewport = new TerminalViewport(this.term, this.termEl, box);
     this.termMeasure = null;
     box.addEventListener("compositionstart", () => { this.composing = true; });

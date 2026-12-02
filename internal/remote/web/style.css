@@ -370,6 +370,10 @@ body.in-detail main { max-width: none; padding: 0; }
 .msg.agent .h { font-weight: 600; margin: 10px 0 4px; }
 .msg.agent ul, .msg.agent ol { margin: 0 0 8px; padding-left: 22px; }
 .msg.agent li { margin: 2px 0; }
+.md-table { max-width: 100%; overflow-x: auto; margin: 0 0 8px; }
+.md-table table { border-collapse: collapse; }
+.md-table th, .md-table td { padding: 5px 9px; border: 1px solid var(--border); text-align: start; min-width: 4em; }
+.md-table th { background: var(--raised); }
 .msg code, .tools .detail, .step .detail, pre {
   font-family: "SF Mono", Menlo, Consolas, "Cascadia Mono", monospace;
   font-size: 12.5px;

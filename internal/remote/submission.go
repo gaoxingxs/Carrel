@@ -3,9 +3,13 @@ package remote
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"strings"
 	"time"
 )
+
+// ErrSubmissionUnconfirmed means Enter was sent but delivery is ambiguous.
+var ErrSubmissionUnconfirmed = errors.New("CLI submission could not be confirmed")
 
 // MessageHost submits a complete message using the agent's input adapter.
 // allowed must be checked again immediately before every terminal write.
@@ -112,7 +116,9 @@ func (p *peer) submit(host Host, r request) {
 			err = h.Message(ctx, r.ID, r.Data, allowed)
 		}
 		state, message := "sent", ""
-		if err != nil {
+		if errors.Is(err, ErrSubmissionUnconfirmed) {
+			state = "unknown"
+		} else if err != nil {
 			state, message = "failed", err.Error()
 		}
 		s.mu.Lock()

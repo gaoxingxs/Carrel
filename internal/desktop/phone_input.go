@@ -5,6 +5,9 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"carrel/internal/agents"
+	"carrel/internal/remote"
 )
 
 type phoneInput struct {
@@ -75,6 +78,9 @@ func (h phoneHost) Message(ctx context.Context, id, text string, allowed func() 
 		}
 		if p == nil {
 			p = &chatPaste{text: wire, live: l, gen: l.gen, detected: l.Detected, input: l.lastInput}
+			if s := a.state.Session(l.SessionID); s != nil && s.Agent == l.Detected.Name && agents.HasConversation(s.Agent) && !chatCommand(wire) {
+				p.receipt = agents.ChatReceipt{Agent: s.Agent, Path: s.SourcePath}
+			}
 		}
 		input = &phoneInput{paste: p, busy: true}
 		l.phoneInput = input
@@ -116,6 +122,11 @@ func (h phoneHost) Message(ctx context.Context, id, text string, allowed func() 
 	payload := chatPayload(p.detected.Name, wire)
 	settle := chatSettle(p.detected.Name, payload)
 	if !resume {
+		if p.receipt.Path != "" {
+			if err := p.receipt.Mark(); err != nil {
+				return err
+			}
+		}
 		p.before = screen[max(0, len(screen)-(128<<10)):]
 		pasteBy := time.Now().Add(time.Second)
 		ok, ran := onMain(a, func() bool {
@@ -135,11 +146,21 @@ func (h phoneHost) Message(ctx context.Context, id, text string, allowed func() 
 			return review
 		}
 	}
+	// A TUI can echo a paste before its burst/newline handling has finished.
+	// Respect the adapter's full delay, even when the first paint is immediate.
+	const echoHold = 300 * time.Millisecond
+	readyAt := p.input.Add(settle)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-a.ctx.Done():
+		return a.ctx.Err()
+	case <-time.After(time.Until(readyAt) - echoHold):
+	}
 	start, echoed := time.Now(), time.Time{}
-	changed := resume
 	tick := time.NewTicker(60 * time.Millisecond)
 	defer tick.Stop()
-	for time.Since(start) < settle+12*time.Second {
+	for time.Since(start) < 12*time.Second {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -154,15 +175,17 @@ func (h phoneHost) Message(ctx context.Context, id, text string, allowed func() 
 		if chatMenu(screen, wire) {
 			return errors.New(T("Open the terminal to continue this interaction"))
 		}
-		changed = changed || screen[max(0, len(screen)-(128<<10)):] != p.before
-		if chatPasteEcho(screen, p.before, wire) {
+		// A shell can echo differently, and an explicit retry after a paste
+		// authorizes Enter in the same untouched editor.
+		tail := screen[max(0, len(screen)-(128<<10)):]
+		if resume || p.detected.Name == "" && tail != p.before || chatPasteEcho(tail, p.before, wire) {
 			if echoed.IsZero() {
 				echoed = time.Now()
 			}
 		} else {
 			echoed = time.Time{}
 		}
-		if !(!echoed.IsZero() && time.Since(echoed) >= 300*time.Millisecond || changed && time.Since(start) >= settle) {
+		if echoed.IsZero() || time.Since(echoed) < echoHold || time.Now().Before(readyAt) {
 			continue
 		}
 		if !process() {
@@ -176,15 +199,50 @@ func (h phoneHost) Message(ctx context.Context, id, text string, allowed func() 
 			term.Send([]byte("\r"))
 			l.lastInput = time.Now()
 			l.lastSubmit = l.lastInput
-			entered = true
 			return true
 		})
 		if !ran || !ok {
 			return review
 		}
-		return nil
+		entered = true
+		if p.receipt.Path == "" {
+			return nil
+		}
+		return h.confirmMessage(ctx, id, p)
 	}
 	return errors.New(T("Pasted but not submitted. Retry to submit it, or review the terminal."))
+}
+
+// Only a new record from this run confirms delivery after Enter. An
+// ambiguous result leaves the draft on the phone without another PTY write.
+func (h phoneHost) confirmMessage(ctx context.Context, id string, p *chatPaste) error {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		found, err := p.receipt.Find(p.text)
+		if err != nil {
+			return remote.ErrSubmissionUnconfirmed
+		}
+		if found {
+			same, ran := onMain(h.a, func() bool {
+				l := h.a.liveTerminal(id)
+				return l == p.live && l.gen == p.gen && l.Detected == p.detected
+			})
+			if same && ran {
+				return nil
+			}
+			return remote.ErrSubmissionUnconfirmed
+		}
+		select {
+		case <-ctx.Done():
+			return remote.ErrSubmissionUnconfirmed
+		case <-h.a.ctx.Done():
+			return remote.ErrSubmissionUnconfirmed
+		case <-tick.C:
+		}
+	}
 }
 
 func (h phoneHost) Diagnostic(id string) string {

@@ -1,5 +1,5 @@
 // A little Markdown, as agents write it, built as DOM nodes: the text never
-// becomes HTML. Fenced code, headings, lists, paragraphs; inline code and
+// becomes HTML. Fenced code, headings, lists, tables, paragraphs; inline code and
 // bold. Links show as their text.
 import { el } from "./dom.js";
 
@@ -16,6 +16,39 @@ function inline(parent, text) {
     at = m.index + t.length;
   }
   if (at < text.length) parent.append(text.slice(at));
+}
+
+function tableCells(line) {
+  // An escaped pipe belongs to the cell, including inside inline code.
+  const cells = [];
+  let cell = "", escaped = false;
+  for (const ch of line.trim()) {
+    if (ch === "|" && !escaped) {
+      cells.push(cell.trim());
+      cell = "";
+    } else if (ch === "|") cell = cell.slice(0, -1) + ch;
+    else cell += ch;
+    escaped = ch === "\\" && !escaped;
+  }
+  if (!cells.length) return null;
+  cells.push(cell.trim());
+  if (line.trimStart().startsWith("|")) cells.shift();
+  if (cell === "") cells.pop();
+  return cells;
+}
+
+function tableRow(section, tag, values, rules) {
+  const tr = section.insertRow();
+  values.slice(0, rules.length).forEach((value, col) => {
+    const cell = el(tag);
+    if (tag === "th") cell.scope = "col";
+    const rule = rules[col];
+    if (rule.endsWith(":")) cell.style.textAlign = rule.startsWith(":") ? "center" : "right";
+    inline(cell, value);
+    tr.append(cell);
+  });
+  // A sparse row in a wide table only needs one empty DOM node.
+  if (values.length < rules.length) tr.insertCell().colSpan = rules.length - values.length;
 }
 
 export function markdown(text) {
@@ -40,6 +73,28 @@ export function markdown(text) {
     if (!line.trim()) {
       end();
       continue;
+    }
+    const next = lines[i + 1];
+    if (line.includes("|") && next && /^[\s:|-]+$/.test(next)) {
+      const header = tableCells(line);
+      const rules = tableCells(next);
+      if (header?.length && header.length === rules?.length && rules.every(r => /^:?-+:?$/.test(r))) {
+        end();
+        const wrap = el("div", "md-table");
+        const table = el("table");
+        tableRow(table.createTHead(), "th", header, rules);
+        const body = table.createTBody();
+        i++;
+        while (i + 1 < lines.length && !/^\s*(?:`{3}|#{1,6}\s|(?:[-*+]|\d+[.)])\s)/.test(lines[i + 1])) {
+          const values = tableCells(lines[i + 1]);
+          if (!values) break;
+          tableRow(body, "td", values, rules);
+          i++;
+        }
+        wrap.append(table);
+        out.append(wrap);
+        continue;
+      }
     }
     const h = line.match(/^(#{1,6})\s+(.*)$/);
     if (h) {
