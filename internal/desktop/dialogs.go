@@ -24,7 +24,7 @@ func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
 	}
 	motion := ui.ElementTransition{Duration: 180 * time.Millisecond,
 		ExitDuration: 130 * time.Millisecond, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
-	// MyGo's diff divider (verified through v0.10.0) retains a per-frame element
+	// MyGo's diff divider (verified through v0.11.1) retains a per-frame element
 	// in its paint callback; it cannot be replayed in an exit copy after close.
 	if len(liveEditor) > 0 && liveEditor[0] {
 		motion.Exit = nil

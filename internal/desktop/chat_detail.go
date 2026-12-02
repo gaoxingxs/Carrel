@@ -64,6 +64,9 @@ func (a *App) prepareChatDetail(v *chatView, text, file string, source bool) {
 			d.md.OnLink = func(url string) {
 				a.followLink(&document{Path: filepath.Join(base, "conversation.md"), md: &d.md}, url)
 			}
+			if isMarkdown(file) {
+				d.md.EnableFrontmatter()
+			}
 			v.detail, v.detailOpen = d, true
 		})
 	}()

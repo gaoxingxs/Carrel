@@ -31,40 +31,38 @@ func (a *App) view(c *ui.Context) {
 	}
 	ui.Column(c.Key("app")).Fill().Background(bg).Children(func() {
 		a.titleBar(c)
-		// The panes lie as cards on the ground, the dividers between them
-		// unseen until the pointer finds them.
-		ui.Themed(c.Key("body"), a.gapTheme()).Background(ui.Transparent).Grow(1).MinHeight(0).Padding(0, gutter, gutter, gutter).Children(func() {
+		// The panes lie as cards on the ground, spaced by SplitGap without
+		// drawing 1 DIP divider lines.
+		ui.Box(c.Key("body")).Grow(1).MinHeight(0).Padding(0, gutter, gutter, gutter).Children(func() {
 			if a.focusMode {
-				a.pane(c, "center-pane", 0, 0, func() {
-					ui.Column(c.Key("focus")).Fill().Transition(paneEnter).Children(func() {
-						if v := a.deviceView(); v != nil {
-							a.deviceCenter(c, v)
-						} else if a.usage.Open {
-							a.usageView(c)
-						} else if a.tasks.Open {
-							a.tasksView(c)
-						} else {
-							a.center(c)
-						}
-					})
+				ui.Column(c.Key("focus")).Fill().Transition(paneEnter).Children(func() {
+					if v := a.deviceView(); v != nil {
+						a.deviceCenter(c, v)
+					} else if a.usage.Open {
+						a.usageView(c)
+					} else if a.tasks.Open {
+						a.tasksView(c)
+					} else {
+						a.center(c)
+					}
 				})
 				return
 			}
 			left := a.state.SidebarWidth
 			right := a.state.CenterPercent
 			ui.Split(c.Key("workspace-split"), &a.state.SidebarWidth, func() {
-				a.pane(c, "sidebar-pane", 0, seam, func() { a.sidebar(c) })
+				a.sidebar(c)
 			}, func() {
 				if v := a.deviceView(); v != nil {
-					a.pane(c, "device-pane", seam, 0, func() { a.deviceCenter(c, v) })
+					a.deviceCenter(c, v)
 				} else if a.usage.Open {
-					a.pane(c, "usage-pane", seam, 0, func() { ui.Column(c.Key("usage-in")).Fill().Transition(paneEnter).Children(func() { a.usageView(c) }) })
+					ui.Column(c.Key("usage-in")).Fill().Transition(paneEnter).Children(func() { a.usageView(c) })
 				} else if a.tasks.Open {
-					a.pane(c, "tasks-pane", seam, 0, func() { ui.Column(c.Key("tasks-in")).Fill().Transition(paneEnter).Children(func() { a.tasksView(c) }) })
+					ui.Column(c.Key("tasks-in")).Fill().Transition(paneEnter).Children(func() { a.tasksView(c) })
 				} else {
 					a.centerAndInspector(c)
 				}
-			}).Fill().SplitReset(252)
+			}).Fill().SplitGap(paneGap).SplitReset(252)
 			if left != a.state.SidebarWidth || right != a.state.CenterPercent {
 				a.save()
 			}
@@ -90,19 +88,19 @@ func (a *App) centerAndInspector(c *ui.Context) {
 		switch {
 		case a.showRight && t >= .999:
 			ui.SplitPercent(c.Key("inspector-split"), &a.state.CenterPercent, func() {
-				a.pane(c, "center-pane", seam, seam, func() { a.center(c) })
+				a.center(c)
 			}, func() {
-				a.pane(c, "inspector-pane", seam, 0, func() { a.inspector(c) })
-			}).Fill().SplitReset(70)
+				a.inspector(c)
+			}).Fill().SplitGap(paneGap).SplitReset(70)
 		case !a.showRight && t <= .001:
-			a.pane(c, "center-pane", seam, 0, func() { a.center(c) })
+			a.center(c)
 		default:
-			a.pane(c, "center-pane", seam, 0, func() { a.center(c) })
+			a.center(c)
 			// As wide as the split will give it, held by its left edge, so
 			// that it moves in whole rather than unfolding.
 			w := host.Bounds().W * (100 - a.state.CenterPercent) / 100
 			ui.Box(c.Key("inspector-slide")).Absolute().Top(0).Bottom(0).Right(0).Width(w * t).ClipX().IgnoreInput(!a.showRight).Children(func() {
-				ui.Themed(c.Key("inspector-pane"), a.theme).Absolute().Top(0).Bottom(0).Left(0).Width(w).Background(bg).Padding(0, 0, 0, 2*seam+1).Children(func() {
+				ui.Box(c.Key("inspector-pane")).Absolute().Top(0).Bottom(0).Left(0).Width(w).Background(bg).Padding(0, 0, 0, paneGap).Children(func() {
 					a.inspector(c)
 				})
 			})
@@ -114,26 +112,9 @@ func (a *App) centerAndInspector(c *ui.Context) {
 // as high as the bar, their glyphs line up with its buttons.
 const titleBarHeight = 40
 
-// gutter is the ground around the cards; between them, seam on either
-// side of the divider, which is a DIP wide.
-const gutter, seam = 6, 2
-
-// gapTheme is the window's theme with the dividers between panes unseen,
-// also hovered or dragged: the resize cursor shows where they are.
-func (a *App) gapTheme() *ui.Theme {
-	if a.gaps == nil || a.gapsFor != a.theme {
-		t := *a.theme
-		t.Border, t.Accent = ui.Transparent, ui.Transparent
-		a.gaps, a.gapsFor = &t, a.theme
-	}
-	return a.gaps
-}
-
-// pane holds a card in a split, with the window's theme again, a seam from
-// each divider beside it.
-func (a *App) pane(c *ui.Context, key string, left, right float32, fn func()) {
-	ui.Themed(c.Key(key), a.theme).Background(ui.Transparent).Fill().Padding(0, right, 0, left).Children(fn)
-}
+// gutter is the ground around the cards; paneGap is the open space between
+// split panes where the unseen resize handle sits.
+const gutter, paneGap = 6, 5
 
 // card is a panel lying on the ground: rounded, edged with a translucent
 // hairline, its content kept clear of the corners.
@@ -940,7 +921,7 @@ func (a *App) center(c *ui.Context) {
 			page := ui.Column(c.Key(a.stageKey(s))).Absolute().Fill().MinWidth(0).MinHeight(0)
 			move := ui.ElementTransition{Duration: 140 * time.Millisecond, Position: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
 			if a.preview != nil && a.preview.Changes != nil {
-				// A diff leaves at once: MyGo (through v0.10.0) still paints the copy
+				// A diff leaves at once: MyGo (through v0.11.1) still paints the copy
 				// that fades out with a divider that asks its expired element.
 				move.Exit = nil
 			}

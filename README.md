@@ -1,6 +1,6 @@
 # Carrel
 
-一个使用 **Go + MyGo v0.10.0 Native UI** 开发的 Agent CLI 桌面工作台。窗口、文件树、Git 面板、弹窗和终端均由原生 UI 绘制，没有 WebView 或 JavaScript 前端。
+一个使用 **Go + MyGo v0.11.1 Native UI** 开发的 Agent CLI 桌面工作台。窗口、文件树、Git 面板、弹窗和终端均由原生 UI 绘制，没有 WebView 或 JavaScript 前端。
 
 ![原生工作台](docs/images/native-workspace.png)
 

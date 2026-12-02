@@ -293,10 +293,8 @@ type App struct {
 	popup        *preview
 	popupLeaving *preview
 	popupOpen    bool
-	// gaps is theme with its dividers unseen, made for gapsFor.
-	gaps, gapsFor *ui.Theme
-	code          *editor.Theme
-	codeFor       *ui.Theme
+	code         *editor.Theme
+	codeFor      *ui.Theme
 	// closeAnyway closes the window over unsaved edits, once asked.
 	closeAnyway bool
 	// sessionEnding skips dialogs when the OS has already decided to exit.

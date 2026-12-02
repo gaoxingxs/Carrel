@@ -66,6 +66,7 @@ func (a *App) newDocument(f workspace.File) *document {
 	d := &document{Path: f.Path, file: f, checked: ^uint64(0)}
 	d.state.Buffer = editor.NewBuffer(f.Text)
 	d.state.Buffer.SetLanguage(editor.LanguageFor(filepath.Base(f.Path)))
+	d.state.Indent = editor.IndentDetect
 	d.state.ReadOnly = f.Missing
 	d.state.Label = filepath.Base(f.Path)
 	d.source = a.state.MarkdownSource
@@ -84,6 +85,7 @@ func isMarkdown(path string) bool {
 func (a *App) markdownView(c *ui.Context, d *document) {
 	if d.md == nil {
 		d.md = &markdown.Options{LoadImage: markdown.FileImages(filepath.Dir(d.Path)), OnLink: func(url string) { a.followLink(d, url) }}
+		d.md.EnableFrontmatter()
 		d.mdTaken = ^uint64(0)
 	}
 	if v := d.state.Buffer.Version(); v != d.mdTaken {
