@@ -1,5 +1,21 @@
 # 更新记录
 
+## 0.7.1 · 2026-12-03
+
+### 中文
+
+- 修复关闭文件预览弹窗时（尤其是亮色模式下）整屏闪烁一下的问题。
+- 修复终端中跨行折断的文件路径在 Ctrl+点击仅命中片段时无法打开完整文件（含行列号）的问题。
+- 修复 Chat 视图与 Markdown 预览中点击 `file://`、`:行号`、`#L行号` 或盘符路径链接时在 Windows 下误打开资源管理器目录的问题。
+- 修复 Markdown 文件预览视图中行内代码与代码块未使用已配置等宽字体的问题。
+
+### English
+
+- Fixed a full-window flash when closing the file preview popup, most noticeable in light mode.
+- Reconstructed hard-wrapped file paths across terminal lines so Ctrl+click opens the full file and line/column even when only a fragment is matched.
+- Fixed clicking `file://`, `:line`, `#Lline`, and Windows drive path links in Chat and Markdown views so they open the file at the target line instead of opening Explorer.
+- Applied the configured monospace font to inline code and code blocks in Markdown file previews.
+
 ## 0.7.0 · 2026-12-03
 
 ### 中文
