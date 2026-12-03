@@ -157,3 +157,64 @@ func TestGraphMergeCurvePaint(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFilePopupCloseNoFlash(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		for _, how := range []string{"escape", "backdrop", "button"} {
+			t.Run(theme+"/"+how, func(t *testing.T) {
+				a := testApp(t)
+				a.state.Theme = theme
+				a.state.FilePopup = true
+				path := filepath.Join(t.TempDir(), "notes.txt")
+				if err := os.WriteFile(path, []byte("hello world\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				tt := ui.NewTester(a.view, 1200, 780)
+				tt.Advance(time.Second)
+				base := tt.Image().RGBAAt(12, 12)
+
+				a.openDocument(path, "notes.txt", nil)
+				waitUI(t, tt, func() bool { return a.popup != nil })
+				tt.Advance(time.Second)
+				openBg := tt.Image().RGBAAt(12, 12)
+
+				switch how {
+				case "escape":
+					tt.Key(0, ui.KeyEscape)
+				case "backdrop":
+					tt.ClickAt(12, 12)
+				case "button":
+					click(t, tt, Tf("Close %s", "notes.txt"))
+				}
+
+				luma := func(c uint8) int { return int(c) }
+				prev := luma(openBg.R) + luma(openBg.G) + luma(openBg.B)
+				target := luma(base.R) + luma(base.G) + luma(base.B)
+				// Every frame of the exit must move monotonically from the open scrim
+				// toward the base window without a 1-frame bright flash or darker jump.
+				check := func(step int) {
+					px := tt.Image().RGBAAt(12, 12)
+					cur := luma(px.R) + luma(px.G) + luma(px.B)
+					if cur < prev-2 {
+						t.Fatalf("step %d: scrim flashed darker: prev=%d cur=%d (open=%v base=%v got=%v)", step, prev, cur, openBg, base, px)
+					}
+					if cur > target+2 {
+						t.Fatalf("step %d: scrim overshot base: cur=%d target=%d (got=%v base=%v)", step, cur, target, px, base)
+					}
+					prev = cur
+				}
+				check(0)
+				for step := 1; step <= 14; step++ {
+					tt.Advance(16 * time.Millisecond)
+					check(step)
+				}
+				if a.popup != nil || a.popupLeaving != nil {
+					t.Fatalf("popup not cleared after exit: popup=%v leaving=%v", a.popup != nil, a.popupLeaving != nil)
+				}
+				if final := tt.Image().RGBAAt(12, 12); final != base {
+					t.Fatalf("final background %v != base %v", final, base)
+				}
+			})
+		}
+	}
+}

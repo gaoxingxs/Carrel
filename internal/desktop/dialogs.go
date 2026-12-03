@@ -18,10 +18,7 @@ func modal(c *ui.Context, key string, open *bool, width float32, fn func()) {
 
 // dialogLook dims the window and raises the panel over it as it opens.
 func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
-	scrim := ui.RGBA(0, 0, 0, .55)
-	if !dark {
-		scrim = ui.RGBA(20, 20, 30, .22)
-	}
+	scrim, rim, shadowCol := dialogColors()
 	reduce := c.Preferences().ReduceMotion
 	motion := ui.ElementTransition{
 		Duration:     240 * time.Millisecond,
@@ -40,10 +37,6 @@ func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
 		motion.Exit = nil
 	}
 	backdrop.Background(scrim).Transition(motion)
-	rim, shadowCol := edge, ui.RGBA(24, 26, 38, dialogShadow())
-	if dark {
-		rim, shadowCol = fg.Alpha(.10), ui.RGBA(0, 0, 0, dialogShadow())
-	}
 	panel.Radius(radiusDialog).Background(bgElevated).Border(1, rim).Shadow(0, 20, 48, -12, shadowCol)
 	// The backdrop owns the exit copy, including the panel.
 	panelMotion := ui.ElementTransition{Colors: true, Duration: 240 * time.Millisecond, Ease: easeFluid, Enter: &ui.Motion{Y: 10, Scale: .96}}
@@ -51,6 +44,13 @@ func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
 		panelMotion = ui.ElementTransition{Colors: true, Duration: 150 * time.Millisecond, Enter: &ui.Motion{}}
 	}
 	panel.Transition(panelMotion)
+}
+
+func dialogColors() (scrim, rim, shadow ui.Color) {
+	if dark {
+		return ui.RGBA(0, 0, 0, .55), fg.Alpha(.10), ui.RGBA(0, 0, 0, dialogShadow())
+	}
+	return ui.RGBA(20, 20, 30, .22), edge, ui.RGBA(24, 26, 38, dialogShadow())
 }
 
 // dialogShadow is how dark a dialog's shadow is: faint in light mode, deeper in dark.
@@ -209,17 +209,15 @@ func (a *App) dialogs(c *ui.Context) {
 
 // popupView shows a file over the window, when files open there.
 func (a *App) popupView(c *ui.Context) {
-	a.popupExit(c)
-	if a.popup == nil {
-		return
-	}
-	if !a.popupOpen {
+	if a.popup != nil && !a.popupOpen {
 		// Escape or a click beside it closed it.
 		a.closePopup()
-		if a.popup == nil {
-			return
-		}
 	}
+	if a.popup == nil {
+		a.popupExit(c)
+		return
+	}
+	a.popupLeaving = nil
 	ui.DialogBase(c.Key("file-popup"), &a.popupOpen, func(backdrop, panel ui.Element) {
 		dialogLook(c, backdrop, panel, true)
 		panel.Width(1100).MaxWidthPercent(92).HeightPercent(86).Padding(cardInset + 1)
@@ -238,17 +236,20 @@ func (a *App) popupExit(c *ui.Context) {
 		a.popupLeaving = nil
 		return
 	}
+	scrim, rim, shadow := dialogColors()
 	ui.Overlay(c.Key("file-exit"), func() {
 		back := ui.Box(c.Key(p)).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().IgnoreInput(true)
 		started := ui.Local(back, "start", func() time.Time { return c.Now() })
-		t := min(float32(c.Now().Sub(*started))/float32(130*time.Millisecond), 1)
+		t := min(float32(c.Now().Sub(*started))/float32(150*time.Millisecond), 1)
 		if t >= 1 {
 			a.popupLeaving = nil
 			return
 		}
-		back.Background(ui.RGBA(0, 0, 0, .4)).Opacity(1 - t).Children(func() {
+		eased := easeFluid(t)
+		back.Background(scrim).Opacity(1 - eased).Children(func() {
 			ui.Column(c).Width(1100).MaxWidthPercent(92).HeightPercent(86).Padding(cardInset+1).
-				Radius(radiusDialog).Background(bgCenter).Border(1, border).Translate(0, 8*t).Children(func() { a.documentView(c, p) })
+				Radius(radiusDialog).Background(bgElevated).Border(1, rim).Shadow(0, 20, 48, -12, shadow).
+				Translate(0, 8*eased).Children(func() { a.documentView(c, p) })
 		})
 		c.Invalidate()
 	})
