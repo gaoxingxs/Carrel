@@ -114,12 +114,13 @@ func usePreset(p themePreset, isDark bool) {
 	dark, paletteID = isDark, p.ID
 	gray, primary, danger = sc.gray, sc.primary, sc.red
 	g := gray.step
-	// Light, the window and the sidebar are step 3, the panels the canvas
-	// of step 2 and what is raised white; dark, the window and the sidebar
-	// step 2, the panels the deeper canvas of step 1, raised step 2.
-	bg, bgSide, bgCenter, bgElevated, bgRaised = g(3), g(3), g(2), g(1), g(4)
+	// Light: crisp alabaster canvas/sidebar (step 3), frosted inspector (step 2),
+	// pure white floating center stage and elevated overlays (step 1).
+	// Dark: deep obsidian canvas/sidebar (step 1), inspector (step 2),
+	// elevated center stage (step 3), and raised dialogs/popovers (step 4).
+	bg, bgSide, bgCenter, bgElevated, bgRaised = g(3), g(2), g(1), g(1), g(4)
 	if isDark {
-		bg, bgSide, bgCenter, bgElevated, bgRaised = g(2), g(2), g(1), g(2), g(4)
+		bg, bgSide, bgCenter, bgElevated, bgRaised = g(1), g(2), g(3), g(4), g(4)
 	}
 	border = g(6)
 	fg, muted, faint = g(12), g(11), g(9)
@@ -136,9 +137,9 @@ func usePreset(p themePreset, isDark bool) {
 	}
 	green, red, yellow = sc.green.step(11), sc.red.step(11), sc.amber.step(11)
 	lamp = sc.amber.step(9)
-	edge = fg.Alpha(.07)
+	edge = ui.RGBA(255, 255, 255, .085)
 	if !isDark {
-		edge = fg.Alpha(.09)
+		edge = fg.Alpha(.085)
 	}
 	useFills(isDark)
 }
@@ -240,7 +241,7 @@ func svg(path string) *ui.SVG {
 // caps and joins, corners rounded rather than mitred.
 var icons = map[string]*ui.SVG{
 	"usage":           svg(`<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9M13 17V5M8 17v-3"/>`),
-	"daily-dashboard": svg(`<path d="M4.3 18a9 9 0 1 1 15.4 0Z"/><path d="m12 13 4-5M5 12h1M8 6l.5 1M16 6l-.5 1M18 12h1"/><circle cx="12" cy="13" r="1"/>`),
+	"daily-dashboard": svg(`<path d="M3.34 19.5a10 10 0 1 1 17.32 0"/><path d="m12 14.5 4-4.5"/><circle cx="12" cy="14.5" r="1.2"/>`),
 	"copy":            svg(`<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>`),
 	"edit":            svg(`<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>`),
 	"trash":           svg(`<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>`),

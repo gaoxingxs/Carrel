@@ -100,9 +100,9 @@ func (a *App) chatLocation(id string, v *chatView) (name, branch, path string) {
 // edge.
 func composerFace() (face, edge ui.Color) {
 	if dark {
-		return gray.step(3), fg.Alpha(.08)
+		return gray.step(4), ui.RGBA(255, 255, 255, .10)
 	}
-	return gray.step(1), fg.Alpha(.1)
+	return gray.step(1), fg.Alpha(.11)
 }
 
 func bubbleFace() (face, edge ui.Color) {
@@ -124,10 +124,10 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 				})
 			}
 			face, edge := composerFace()
-			card := ui.Column(c.Key("chat-composer")).FillWidth().Padding(6).Gap(2).Radius(radiusSurface+6).Background(face).Border(1, edge).
-				Shadow(0, 2, 10, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.35))
+			card := ui.Column(c.Key("chat-composer")).FillWidth().Padding(8, 8, 6, 8).Gap(4).Radius(radiusSurface+6).Background(face).Border(1, edge).
+				Shadow(0, 4, 16, -2, ui.RGBA(15, 23, 42, shadowAlpha()*.45))
 			if card.FocusWithin() {
-				card.Border(1, fg.Alpha(.22))
+				card.Border(1.5, accent.Alpha(.65)).Shadow(0, 4, 18, -2, accent.Alpha(.16))
 			}
 			card.Transition(fade).Children(func() {
 				if len(v.attachments) > 0 {
@@ -186,7 +186,7 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 					}
 					ui.Row(c.Key("chat-model")).Grow(1).MinWidth(0).Height(26).Gap(6).Children(func() {
 						busy := !a.canChatSend(id, v) || v.sending || v.working || len(v.outbox) > 0
-						ui.ButtonBase(c.Key("choose-model")).Label(T("Choose model")).Height(26).PaddingX(6).Gap(5).Radius(radiusControl).Shrink(1).MinWidth(0).Disabled(busy || !agentregistry.Get(v.agent).Capabilities().Model).
+						ui.ButtonBase(c.Key("choose-model")).Label(T("Choose model")).Height(26).PaddingX(8).Gap(5).Radius(13).Background(fillHover).Border(1, edge).Shrink(1).MinWidth(0).Disabled(busy || !agentregistry.Get(v.agent).Capabilities().Model).
 							Tooltip(strings.Trim(model+" · "+v.status.Provider, " ·")).Children(func() {
 							agentIcon(c, v.agent, 14)
 							ui.Text(c, model).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1)
@@ -197,7 +197,7 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 							if effort == "" {
 								effort = T("Thinking")
 							}
-							ui.ButtonBase(c.Key("chat-effort")).Label(T("Choose thinking effort")).Height(24).Padding(0, 7, 0, 5).Gap(4).Radius(12).Background(fillHover).Shrink(0).Disabled(busy).
+							ui.ButtonBase(c.Key("chat-effort")).Label(T("Choose thinking effort")).Height(26).Padding(0, 8, 0, 7).Gap(4).Radius(13).Background(fillHover).Border(1, edge).Shrink(0).Disabled(busy).
 								Children(func() {
 									icon(c, "brain").Size(12, 12).TextColor(muted)
 									ui.Text(c, effort).FontSize(textSmall).TextColor(muted).SingleLine()

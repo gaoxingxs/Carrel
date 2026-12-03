@@ -100,16 +100,17 @@ var controlFace, controlBorder, controlBorderHover ui.Color
 var inkFill, inkHover, inkPressed, onInk ui.Color
 
 func useFills(isDark bool) {
-	fillHover, fillPressed, fillSelected = fg.Alpha(.055), fg.Alpha(.1), fg.Alpha(.085)
+	fillHover, fillPressed, fillSelected = fg.Alpha(.045), fg.Alpha(.09), fg.Alpha(.075)
+	fillActive = accent.Alpha(.10)
 	controlFace = gray.step(1)
 	if isDark {
-		fillHover, fillPressed, fillSelected = fg.Alpha(.06), fg.Alpha(.1), fg.Alpha(.08)
-		controlFace = gray.step(3)
+		fillHover, fillPressed, fillSelected = fg.Alpha(.055), fg.Alpha(.10), fg.Alpha(.085)
+		fillActive = accent.Alpha(.16)
+		controlFace = gray.step(4)
 	}
-	fillActive = fillSelected
 	controlBorder, controlBorderHover = gray.step(6), gray.step(7)
-	inkFill, onInk = fg, bgCenter
-	inkHover, inkPressed = fg.Mix(bgCenter, .14), fg.Mix(bgCenter, .26)
+	inkFill, onInk = accent, onAccent
+	inkHover, inkPressed = accentHover, accentPressed
 }
 
 // paneBar is the footer of a pane: a bar of heightBar under a hairline,
@@ -132,7 +133,7 @@ func button(c *ui.Context, key, text string) ui.Element {
 // The primary hue is kept for focus, links and what is checked.
 func primaryButton(c *ui.Context, key, text string) ui.Element {
 	e := ui.ButtonBase(c.Key(key)).Label(text).Height(heightControl).PaddingX(14).Center().Radius(radiusControl).
-		Background(inkFill).TextColor(onInk)
+		Background(inkFill).TextColor(onInk).Shadow(0, 1, 4, 0, accent.Alpha(.28))
 	if e.Pressed() {
 		e.Background(inkPressed)
 	} else if e.Hovered() {

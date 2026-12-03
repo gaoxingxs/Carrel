@@ -110,18 +110,20 @@ func (a *App) centerAndInspector(c *ui.Context) {
 
 // titleBarHeight is the title bar's, which the window's own buttons fill:
 // as high as the bar, their glyphs line up with its buttons.
-const titleBarHeight = 40
+const titleBarHeight = 42
 
 // gutter is the ground around the cards; paneGap is the open space between
 // split panes where the unseen resize handle sits.
-const gutter, paneGap = 6, 5
+const gutter, paneGap = 8, 7
 
 // card is a panel lying on the ground: rounded, edged with a translucent
 // hairline, its content kept clear of the corners.
 func card(e ui.Element, ground ui.Color) ui.Element {
 	e.Background(ground).Radius(cardRadius).Border(1, edge).Padding(cardInset, 0)
 	if !dark {
-		e.Shadow(0, 1, 4, 0, ui.RGBA(24, 26, 38, .045))
+		e.Shadow(0, 2, 10, -2, ui.RGBA(15, 23, 42, .065))
+	} else {
+		e.Shadow(0, 4, 16, -4, ui.RGBA(0, 0, 0, .34))
 	}
 	return e
 }

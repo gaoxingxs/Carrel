@@ -294,8 +294,8 @@ func (a *App) chatDetail(c *ui.Context, v *chatView) {
 	}{"chat-full-message", v}), &v.detailOpen, func(backdrop, panel ui.Element) {
 		dialogLook(c, backdrop, panel)
 		panel.Width(900).MaxWidthPercent(92).Height(650).MaxHeightPercent(88).Clip()
-		ui.Row(c).Height(38).Padding(0, 12).Children(func() {
-			ui.Text(c, T("Full message")).FontSize(textBody).Grow(1)
+		ui.Row(c).Height(46).Padding(0, 12, 0, 18).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(edge).Children(func() {
+			ui.Text(c, T("Full message")).FontSize(textTitle).FontWeight(600).Grow(1)
 			if d := v.detail; d != nil {
 				glyph, label := "code", T("Show source")
 				if !d.preview {

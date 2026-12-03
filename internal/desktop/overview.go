@@ -274,7 +274,7 @@ func (a *App) agentCardView(c *ui.Context, card agentCard) {
 		if dark {
 			hoverShadow = ui.RGBA(0, 0, 0, shadowAlpha()*.5)
 		}
-		e.Border(1, controlBorder).Shadow(0, 4, 14, 0, hoverShadow)
+		e.Border(1, accent.Alpha(.4)).Shadow(0, 6, 18, -2, hoverShadow)
 	}
 	e.Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond, Animation: &slide, Position: true, Match: agentMatch(card.ID),
 		Enter: &ui.Motion{Scale: .96}, Exit: &ui.Motion{Scale: .96}})

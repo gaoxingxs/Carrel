@@ -44,8 +44,11 @@ func (a *App) inspector(c *ui.Context) {
 				}
 				e.Transition(fade).Children(func() {
 					if a.panel == id {
-						ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(radiusControl).Background(fillSelected).
+						mark := ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(radiusControl).Background(bgCenter).Border(1, edge).
 							IgnoreInput(true).ZIndex(-1).Transition(ui.ElementTransition{Animation: &slide, Match: panelMark{}})
+						if !dark {
+							mark.Shadow(0, 1, 2, 0, ui.RGBA(15, 23, 42, .06))
+						}
 					}
 					icon(c, panel.icon).Size(15, 15)
 					if id == panelChanges && len(a.git.Changes) > 0 {
