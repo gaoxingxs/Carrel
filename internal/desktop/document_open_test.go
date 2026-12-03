@@ -84,3 +84,24 @@ func TestFilePopupOpenDefaultUnavailable(t *testing.T) {
 	click(t, tt, T("Open with default app"))
 	waitUI(t, tt, func() bool { return a.message == "no default application" })
 }
+
+func TestMarkdownPreviewUsesConfiguredMonoFont(t *testing.T) {
+	a := testApp(t)
+	a.state.TerminalFont = "JetBrains Mono"
+	path := filepath.Join(t.TempDir(), "notes.md")
+	if err := os.WriteFile(path, []byte("Use `go test` here.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(a.view, 1000, 700)
+	a.openDocument(path, "notes.md", nil)
+	waitUI(t, tt, func() bool { return a.docs[path] != nil && a.docs[path].md != nil })
+	d := a.docs[path]
+	if d.md.Theme == nil || d.md.Theme.CodeFont != a.monoFont() {
+		t.Fatalf("markdown preview CodeFont = %v, want %q", d.md.Theme, a.monoFont())
+	}
+	a.state.TerminalFont = "Fira Code"
+	tt.Frame()
+	if d.md.Theme.CodeFont != a.monoFont() {
+		t.Fatalf("markdown preview CodeFont did not update: got %q, want %q", d.md.Theme.CodeFont, a.monoFont())
+	}
+}

@@ -86,6 +86,10 @@ func (a *App) markdownView(c *ui.Context, d *document) {
 		d.md.EnableFrontmatter()
 		d.mdTaken = ^uint64(0)
 	}
+	if d.md.Theme == nil {
+		d.md.Theme = &markdown.Theme{}
+	}
+	d.md.Theme.CodeFont = a.monoFont()
 	if v := d.state.Buffer.Version(); v != d.mdTaken {
 		d.mdText, d.mdTaken = d.state.Buffer.String(), v
 	}
