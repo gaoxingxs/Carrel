@@ -1,5 +1,19 @@
 # 更新记录
 
+## 0.7.0 · 2026-12-03
+
+### 中文
+
+- 将 MyGo 升级至 v0.11.1，使用 `SplitGap` 简化分栏间距布局，为文件编辑器启用自动缩进识别（`IndentDetect`），并在 Markdown 预览中支持折叠显示 Front Matter。
+- 桌面端与手机端新增连续性过渡动画：手机端支持卡片展开详情页、底栏共享拉伸胶囊、项目导航与弹窗自触发按钮展开；桌面端支持检查器方向切页、缩略图展开灯箱、命令面板与搜索筛选位置过渡、总览卡片展开舞台及待办/变更列表重排，并统一减弱动态效果降级。
+- 优化亮暗色三层表面层次、主色与焦点对比、对话输入框与弹窗顶栏细节，并修正右上角每日用量图标的尺寸与垂直对齐。
+
+### English
+
+- Upgraded MyGo to v0.11.1, adopted `SplitGap` for split-pane spacing, enabled automatic indentation detection (`IndentDetect`) in the file editor, and added collapsible Front Matter rendering in Markdown previews.
+- Added continuous transitions across desktop and mobile views, including card-to-detail expansion, shared tab-bar pill motion, project navigation, trigger-anchored dialogs, directional inspector switching, origin-anchored lightbox zoom, animated command palette/search filtering, overview card-to-stage expansion, and task/change list reordering with reduced-motion fallbacks.
+- Refined light and dark three-tier surface hierarchy, accent and focus contrast, chat composer and full-message dialog styling, and fixed the daily usage toolbar icon's optical size and vertical alignment.
+
 ## 0.6.0 · 2026-12-02
 
 ### 中文

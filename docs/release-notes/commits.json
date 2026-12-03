@@ -66,5 +66,17 @@
   "416f9e54134acd452e38d7ee44401f3d6e81669f": {
     "zh": "Release 增加 Linux 和 macOS 的 amd64、arm64 发布包，并统一校验五个构建目标。",
     "en": "Add amd64 and arm64 Linux and macOS release packages, with combined verification of all five build targets."
+  },
+  "fd0097cc35ced051d77f5b68e17db25227b57a6a": {
+    "zh": "升级 MyGo 至 v0.11.1，采用 SplitGap 简化分栏间距，并在编辑器与 Markdown 预览中启用自动缩进识别与 Front Matter 展示。",
+    "en": "Upgrade MyGo to v0.11.1, adopt SplitGap for pane spacing, and enable automatic indentation detection and Markdown Front Matter previews."
+  },
+  "7b71f4d39fc5a05cda0e4642c7ff7d9424daa22b": {
+    "zh": "为桌面端与手机端视图补充连续性过渡动画，覆盖卡片展开、底栏共享胶囊、导航切页、灯箱缩放、搜索筛选与列表重排，并完善减弱动态效果降级。",
+    "en": "Add continuous transitions across desktop and mobile views, covering card expansion, shared tab-bar pill motion, navigation, lightbox zoom, search filtering, and list reordering with reduced-motion fallbacks."
+  },
+  "3fe092cf566b9d3d466a1846ad6718c463a9bca5": {
+    "zh": "优化亮暗色三层表面层次、主色与控件细节，并修正右上角每日用量图标的视觉尺寸与垂直对齐。",
+    "en": "Refine light and dark three-tier surface hierarchy, accent and control styling, and align the daily usage toolbar icon's size and baseline."
   }
 }
