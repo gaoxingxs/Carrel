@@ -42,9 +42,19 @@ func contextMenu(e ui.Element, build func(m *ui.Menu)) ui.Element {
 // menuLook gives a menu the look of the window's lists of options: a
 // raised panel, and the pointer's row a tint rather than the accent.
 func menuLook(o ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
-	o.Panel = func(panel ui.Element) { popoverLook(panel.NoShadow()) }
+	o.Panel = func(panel ui.Element) {
+		popoverLook(panel.NoShadow()).Transition(ui.ElementTransition{
+			Colors:       true,
+			Duration:     220 * time.Millisecond,
+			Ease:         easeFluid,
+			ExitDuration: 140 * time.Millisecond,
+			ExitEase:     easeFluid,
+			Enter:        &ui.Motion{Y: -6, Scale: .94},
+			Exit:         &ui.Motion{Y: -4, Scale: .96},
+		})
+	}
 	o.Item = func(item ui.Element) {
-		item.Radius(radiusControl).MinHeight(heightRow)
+		item.Radius(radiusControl).MinHeight(heightRow).Transition(fade)
 		if item.Highlighted() {
 			item.Background(fillHover).TextColor(fg)
 		}
@@ -75,8 +85,9 @@ var (
 
 // Motion shared by the whole window: hovers fade, things that move spring.
 var (
-	fade  = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond}
-	slide = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12}}
+	fade      = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond}
+	easeFluid = ui.CubicBezier(.32, .72, 0, 1)
+	slide     = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12}}
 	// paneEnter: a view taking a pane's place fades up rather than
 	// replacing the one before at once.
 	paneEnter = ui.ElementTransition{Duration: 140 * time.Millisecond, Enter: &ui.Motion{}}

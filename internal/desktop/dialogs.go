@@ -22,8 +22,18 @@ func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
 	if !dark {
 		scrim = ui.RGBA(20, 20, 30, .22)
 	}
-	motion := ui.ElementTransition{Duration: 180 * time.Millisecond,
-		ExitDuration: 130 * time.Millisecond, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+	reduce := c.Preferences().ReduceMotion
+	motion := ui.ElementTransition{
+		Duration:     240 * time.Millisecond,
+		Ease:         easeFluid,
+		ExitDuration: 150 * time.Millisecond,
+		ExitEase:     easeFluid,
+		Enter:        &ui.Motion{},
+		Exit:         &ui.Motion{},
+	}
+	if reduce {
+		motion = ui.ElementTransition{Duration: 150 * time.Millisecond, ExitDuration: 150 * time.Millisecond, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+	}
 	// MyGo's diff divider (verified through v0.11.1) retains a per-frame element
 	// in its paint callback; it cannot be replayed in an exit copy after close.
 	if len(liveEditor) > 0 && liveEditor[0] {
@@ -36,7 +46,11 @@ func dialogLook(c *ui.Context, backdrop, panel ui.Element, liveEditor ...bool) {
 	}
 	panel.Radius(radiusDialog).Background(bgElevated).Border(1, rim).Shadow(0, 20, 48, -12, shadowCol)
 	// The backdrop owns the exit copy, including the panel.
-	panel.Transition(ui.ElementTransition{Colors: true, Animation: &slide, Enter: &ui.Motion{Y: 12, Scale: .97}})
+	panelMotion := ui.ElementTransition{Colors: true, Duration: 240 * time.Millisecond, Ease: easeFluid, Enter: &ui.Motion{Y: 10, Scale: .96}}
+	if reduce {
+		panelMotion = ui.ElementTransition{Colors: true, Duration: 150 * time.Millisecond, Enter: &ui.Motion{}}
+	}
+	panel.Transition(panelMotion)
 }
 
 // dialogShadow is how dark a dialog's shadow is: faint in light mode, deeper in dark.

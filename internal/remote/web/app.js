@@ -137,10 +137,10 @@ document.getElementById("save-device").addEventListener("click", () => {
   document.getElementById("entry-close").textContent = words.closeDevice;
   entryURL.value = location.origin + "/#k=" + serverKey;
   entryURL.setAttribute("aria-label", words.device);
-  entryDialog.showModal();
+  openDialog(entryDialog, document.getElementById("save-device"));
   entryURL.select();
 });
-document.getElementById("entry-close").addEventListener("click", () => entryDialog.close());
+document.getElementById("entry-close").addEventListener("click", () => closeDialog(entryDialog));
 document.getElementById("entry-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(entryURL.value); toast(words.deviceCopied); }
   catch { entryURL.focus(); entryURL.select(); toast(words.deviceCopyManually); }
@@ -178,16 +178,16 @@ document.getElementById("add-device").addEventListener("click", () => {
   document.getElementById("device-image").textContent = words.imageDevice;
   document.getElementById("device-link").value = "";
   document.getElementById("device-error").hidden = true;
-  deviceDialog.showModal();
+  openDialog(deviceDialog, document.getElementById("add-device"));
   document.getElementById("device-link").focus();
 });
-document.getElementById("device-cancel").addEventListener("click", () => deviceDialog.close());
+document.getElementById("device-cancel").addEventListener("click", () => closeDialog(deviceDialog));
 document.getElementById("device-connect").addEventListener("click", () => {
   try {
     if (!devices) throw deviceError;
     const { target, code } = pairingLink(document.getElementById("device-link").value);
     navigateDevice(target, code);
-    deviceDialog.close();
+    closeDialog(deviceDialog);
   } catch (error) {
     const message = document.getElementById("device-error");
     message.textContent = words[error?.code || error?.message] || words.deviceDirectoryInvalid;
@@ -287,14 +287,14 @@ function showStopPreview(p, scope) {
   const list = document.getElementById("stop-scope"); list.replaceChildren();
   for (const child of scope) if (child.sessionId !== p.id) list.append(el("li", "", child.name + (child.outliveParent ? " · " + words.keepsRunning : "")));
   const cancel = document.getElementById("stop-cancel"), confirm = document.getElementById("stop-confirm");
-  cancel.textContent = words.cancelDevice; cancel.onclick = () => dialog.close();
+  cancel.textContent = words.cancelDevice; cancel.onclick = () => closeDialog(dialog);
   confirm.textContent = words.stopSession;
   confirm.onclick = () => {
-    dialog.close();
+    closeDialog(dialog);
     const e = sessionEntry(p.id);
     if (sessions.epoch === p.epoch && e?.runId === p.runId) sessions.submit({ action: "stop", sessionId: p.id, runId: p.runId });
   };
-  dialog.showModal();
+  openDialog(dialog, document.activeElement instanceof HTMLElement ? document.activeElement : null);
 }
 
 const legacyStreams = new Set();
@@ -343,36 +343,147 @@ function saveView() {
   } catch (error) { toast(words[error.message] || words.deviceStateFailed); return false; }
 }
 
+let activeTransition = null;
+
+function isInViewport(node) {
+  if (!node || !node.isConnected) return false;
+  const r = node.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
+}
+
+function findAgentCard(id) {
+  if (!id) return null;
+  for (const node of main.querySelectorAll("article.card[data-agent-id]")) {
+    if (node.dataset.agentId === id) return node;
+  }
+  return null;
+}
+
+function findProjectRow(id) {
+  if (!id) return null;
+  for (const node of main.querySelectorAll("button.project[data-project-id]")) {
+    if (node.dataset.projectId === id) return node;
+  }
+  return null;
+}
+
+function setProjectTransition(container, on) {
+  if (!container) return;
+  const name = container.querySelector(".name");
+  if (name) name.style.viewTransitionName = on ? "project-title" : "";
+  const where = container.querySelector(".where");
+  if (where) where.style.viewTransitionName = on ? "project-where" : "";
+}
+
+function setCardTransition(card, on) {
+  if (!card) return;
+  card.style.viewTransitionName = on ? "agent-card" : "";
+  const title = card.querySelector(".name");
+  if (title) title.style.viewTransitionName = on ? "agent-title" : "";
+  const state = card.querySelector(".state");
+  if (state) state.style.viewTransitionName = on ? "agent-state" : "";
+}
+
+function setDetailTransition(d, on) {
+  if (!d) return;
+  d.element.style.viewTransitionName = on ? "agent-card" : "";
+  if (d.nameEl) d.nameEl.style.viewTransitionName = on ? "agent-title" : "";
+  if (d.dot) d.dot.style.viewTransitionName = on ? "agent-state" : "";
+}
+
+function runViewTransition(kind, { prepareOld, apply, prepareNew, cleanup } = {}) {
+  if (activeTransition) {
+    try { activeTransition.skipTransition(); } catch {}
+    activeTransition = null;
+  }
+  if (typeof document.startViewTransition !== "function") {
+    apply?.();
+    cleanup?.();
+    return;
+  }
+  document.documentElement.dataset.vt = kind;
+  prepareOld?.();
+  let vt;
+  try {
+    vt = document.startViewTransition(() => {
+      apply?.();
+      prepareNew?.();
+    });
+  } catch {
+    delete document.documentElement.dataset.vt;
+    cleanup?.();
+    return;
+  }
+  activeTransition = vt;
+  vt.finished.finally(() => {
+    if (activeTransition === vt) activeTransition = null;
+    cleanup?.();
+    if (!activeTransition) delete document.documentElement.dataset.vt;
+  });
+}
+
 function answer(id, key, fp) {
   sendDetail({ t: "answer", id, key, fp });
 }
 
-function openAgent(id, { tab, fresh, replace = false } = {}) {
+function openAgent(id, { tab, fresh, replace = false, animate = true } = {}) {
   let kept;
   try { kept = viewState?.session(id); }
   catch (error) { toast(words.deviceStateFailed); return; }
-  closeAgent();
   const a = board && board.agents.find((x) => x.id === id);
   if (a && a.shell) tab = "term";
+  let nextDetail;
   try {
-    detail = new Detail({ id, words, send: sendDetail, answer, tab: tab || kept?.tab, fresh,
+    nextDetail = new Detail({ id, words, send: sendDetail, answer, tab: tab || kept?.tab, fresh,
       state: viewState, scroll: kept?.scroll, onStateError: () => toast(words.deviceStateFailed),
       onBack: () => history.back() });
   } catch (error) { toast(words.deviceStateFailed); render(); return; }
-  detail.setTerminalTheme(board?.terminalTheme);
-  detail.protocol = sessions?.capabilities || [];
-  detail.onLifecycle = () => { const e = sessionEntry(id); if (!e) return; if (e.state === "running") sessions.previewStop(e); else if (e.state === "stopped") sessions.submit({ action: e.resume, sessionId: e.id }); };
-  detail.setRole(canAnswer());
-  detail.setPrompt(prompts.get(id) || null);
-  document.body.classList.add("in-detail");
-  tabbarEl.hidden = true;
-  main.replaceChildren(detail.element);
-  detail.update(a, linkEl.dataset.state);
-  if (link) detail.reopen();
-  const state = { agent: id, project };
-  if (replace) history.replaceState(state, "");
-  else history.pushState(state, "");
-  saveView();
+  nextDetail.setTerminalTheme(board?.terminalTheme);
+  nextDetail.protocol = sessions?.capabilities || [];
+  nextDetail.onLifecycle = () => { const e = sessionEntry(id); if (!e) return; if (e.state === "running") sessions.previewStop(e); else if (e.state === "stopped") sessions.submit({ action: e.resume, sessionId: e.id }); };
+  nextDetail.setRole(canAnswer());
+  nextDetail.setPrompt(prompts.get(id) || null);
+
+  const sourceCard = !detail && animate ? findAgentCard(id) : null;
+  const morph = isInViewport(sourceCard);
+  const apply = () => {
+    closeAgent();
+    detail = nextDetail;
+    document.body.classList.add("in-detail");
+    tabbarEl.hidden = true;
+    main.replaceChildren(detail.element);
+    detail.update(a, linkEl.dataset.state);
+    if (link) detail.reopen();
+    const state = { agent: id, project };
+    if (replace) history.replaceState(state, "");
+    else history.pushState(state, "");
+    saveView();
+  };
+  const focusDetail = () => {
+    if (detail === nextDetail && nextDetail.backEl && !nextDetail.element.contains(document.activeElement)) {
+      nextDetail.backEl.focus({ preventScroll: true });
+    }
+  };
+  if (!animate) {
+    apply();
+    focusDetail();
+    return;
+  }
+  runViewTransition("agent-open", {
+    prepareOld: () => { if (morph) setCardTransition(sourceCard, true); },
+    apply,
+    prepareNew: () => {
+      if (morph) {
+        setCardTransition(sourceCard, false);
+        setDetailTransition(nextDetail, true);
+      }
+    },
+    cleanup: () => {
+      setCardTransition(sourceCard, false);
+      setDetailTransition(nextDetail, false);
+      focusDetail();
+    },
+  });
 }
 
 function closeAgent() {
@@ -385,8 +496,57 @@ function closeAgent() {
 
 addEventListener("popstate", (ev) => {
   const st = ev.state || {};
-  if (detail && !st.agent) closeAgent();
-  project = st.project || null;
+  if (detail && !st.agent) {
+    const closingId = detail.id;
+    const closingDetail = detail;
+    let targetCard = null;
+    runViewTransition("agent-close", {
+      prepareOld: () => setDetailTransition(closingDetail, true),
+      apply: () => {
+        closeAgent();
+        project = st.project || null;
+        render();
+        saveView();
+      },
+      prepareNew: () => {
+        setDetailTransition(closingDetail, false);
+        targetCard = findAgentCard(closingId);
+        if (isInViewport(targetCard)) setCardTransition(targetCard, true);
+      },
+      cleanup: () => {
+        setDetailTransition(closingDetail, false);
+        setCardTransition(targetCard, false);
+        if (targetCard && targetCard.isConnected) targetCard.focus({ preventScroll: true });
+      },
+    });
+    return;
+  }
+  const prevProject = project;
+  const nextProject = st.project || null;
+  if (!detail && !st.agent && prevProject && !nextProject) {
+    const oldHead = main.querySelector("header.phead");
+    let targetRow = null;
+    runViewTransition("project-close", {
+      prepareOld: () => setProjectTransition(oldHead, true),
+      apply: () => {
+        project = null;
+        render();
+        saveView();
+      },
+      prepareNew: () => {
+        setProjectTransition(oldHead, false);
+        targetRow = findProjectRow(prevProject);
+        if (isInViewport(targetRow)) setProjectTransition(targetRow, true);
+      },
+      cleanup: () => {
+        setProjectTransition(oldHead, false);
+        setProjectTransition(targetRow, false);
+        if (targetRow && targetRow.isConnected) targetRow.focus({ preventScroll: true });
+      },
+    });
+    return;
+  }
+  project = nextProject;
   if (st.agent && (!detail || detail.id !== st.agent)) {
     if (board && link) openAgent(st.agent, { replace: true });
     else { savedView = { ...st, view }; restoreView = true; }
@@ -460,6 +620,7 @@ function agentCard(a) {
   const card = el("article", "card");
   card.tabIndex = 0;
   card.setAttribute("role", "button");
+  card.dataset.agentId = a.id;
   card.dataset.state = agentState(a);
   card.onclick = () => openAgent(a.id);
   card.onkeydown = (ev) => {
@@ -549,6 +710,7 @@ function renderProjects() {
   for (const p of board.projects) {
     const running = board.agents.filter((a) => a.projectId === p.id);
     const row = el("button", "project");
+    row.dataset.projectId = p.id;
     const text = el("div", "text");
     text.append(el("div", "name", p.name));
     text.append(el("div", "where", [p.branch, shortPath(p.path)].filter(Boolean).join(" · ")));
@@ -574,10 +736,31 @@ function shortPath(path) {
 }
 
 function openProject(id) {
-  project = id;
-  history.pushState({ project: id }, "");
-  render();
-  scrollTo(0, 0);
+  const sourceRow = findProjectRow(id);
+  const morph = isInViewport(sourceRow);
+  let newHead = null;
+  runViewTransition("project-open", {
+    prepareOld: () => { if (morph) setProjectTransition(sourceRow, true); },
+    apply: () => {
+      project = id;
+      history.pushState({ project: id }, "");
+      render();
+      scrollTo(0, 0);
+    },
+    prepareNew: () => {
+      if (morph) {
+        setProjectTransition(sourceRow, false);
+        newHead = main.querySelector("header.phead");
+        setProjectTransition(newHead, true);
+      }
+    },
+    cleanup: () => {
+      setProjectTransition(sourceRow, false);
+      setProjectTransition(newHead, false);
+      const back = main.querySelector("header.phead .back");
+      if (back && !main.contains(document.activeElement)) back.focus({ preventScroll: true });
+    },
+  });
 }
 
 // renderProject is one project: what to start in it, then what runs there.
@@ -658,16 +841,88 @@ function launch(projectID, agent) {
   }, 15000);
 }
 
+const tabPillEl = tabbarEl.querySelector(".tab-pill");
+let tabPillAnim = null;
+let tabPillRect = null;
+let tabbarWasHidden = true;
+let tabPillAnimateNext = false;
+
+function prefersReducedMotion() {
+  return !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+}
+
+function positionTabPill(animate = false) {
+  if (!tabPillEl || tabbarEl.hidden) {
+    tabPillRect = null;
+    return;
+  }
+  const active = tabbarEl.querySelector("button.on");
+  if (!active) return;
+  const barBox = tabbarEl.getBoundingClientRect();
+  const btnBox = active.getBoundingClientRect();
+  if (btnBox.width <= 0 || btnBox.height <= 0) return;
+
+  let from = tabPillRect;
+  if (tabPillAnim) {
+    const curBox = tabPillEl.getBoundingClientRect();
+    if (curBox.width > 0) {
+      from = { x: curBox.left - barBox.left, y: curBox.top - barBox.top, w: curBox.width, h: curBox.height };
+    }
+    tabPillAnim.cancel();
+    tabPillAnim = null;
+  }
+
+  const to = { x: btnBox.left - barBox.left, y: btnBox.top - barBox.top, w: btnBox.width, h: btnBox.height };
+  tabbarEl.classList.add("has-pill");
+  tabPillEl.style.width = to.w + "px";
+  tabPillEl.style.height = to.h + "px";
+  tabPillEl.style.transform = `translate3d(${to.x}px, ${to.y}px, 0)`;
+
+  if (animate && from && !prefersReducedMotion() && typeof tabPillEl.animate === "function" && Math.abs(to.x - from.x) > 1) {
+    const movingRight = to.x > from.x;
+    const fromRight = from.x + from.w;
+    const toRight = to.x + to.w;
+    const midLeft = movingRight ? from.x + (to.x - from.x) * 0.25 : from.x + (to.x - from.x) * 0.88;
+    const midRight = movingRight ? fromRight + (toRight - fromRight) * 0.88 : fromRight + (toRight - fromRight) * 0.25;
+    const startScaleX = from.w / to.w;
+    const midScaleX = Math.max(0.2, (midRight - midLeft) / to.w);
+    tabPillAnim = tabPillEl.animate([
+      { transform: `translate3d(${from.x}px, ${from.y}px, 0) scale(${startScaleX}, 1)` },
+      { transform: `translate3d(${midLeft}px, ${to.y}px, 0) scale(${midScaleX}, 0.85)`, offset: 0.42 },
+      { transform: `translate3d(${to.x}px, ${to.y}px, 0) scale(1, 1)` },
+    ], { duration: 420, easing: "cubic-bezier(.32, .72, 0, 1)" });
+    tabPillAnim.onfinish = tabPillAnim.oncancel = () => { tabPillAnim = null; };
+  }
+  tabPillRect = to;
+}
+
+addEventListener("resize", () => positionTabPill(false));
+
 function setView(v) {
-  view = v;
-  project = null;
-  store.set("carrel.view", v);
-  render();
-  scrollTo(0, 0);
+  if (v === view && !project) return;
+  const order = { agents: 0, projects: 1 };
+  const dir = (order[v] ?? 0) >= (order[view] ?? 0) ? "tab-forward" : "tab-backward";
+  const apply = () => {
+    view = v;
+    project = null;
+    store.set("carrel.view", v);
+    render();
+    scrollTo(0, 0);
+  };
+  runViewTransition(dir, {
+    prepareOld: () => { tabbarEl.style.viewTransitionName = "tabbar"; },
+    apply: () => {
+      tabPillAnimateNext = true;
+      apply();
+    },
+    prepareNew: () => { tabbarEl.style.viewTransitionName = "tabbar"; },
+    cleanup: () => { tabbarEl.style.viewTransitionName = ""; },
+  });
 }
 
 function renderTabbar() {
-  tabbarEl.hidden = !board || !!detail || !!project;
+  const hidden = !board || !!detail || !!project;
+  tabbarEl.hidden = hidden;
   for (const b of tabbarEl.querySelectorAll("button")) {
     const on = b.dataset.view === view;
     b.classList.toggle("on", on);
@@ -678,6 +933,16 @@ function renderTabbar() {
   const badge = tabbarEl.querySelector(".badge");
   badge.hidden = !need;
   badge.textContent = String(need);
+  if (hidden) {
+    tabbarWasHidden = true;
+    tabPillRect = null;
+    tabPillAnimateNext = false;
+  } else {
+    const shouldAnimate = tabPillAnimateNext && !tabbarWasHidden;
+    tabPillAnimateNext = false;
+    positionTabPill(shouldAnimate);
+    tabbarWasHidden = false;
+  }
 }
 for (const b of tabbarEl.querySelectorAll("button")) b.onclick = () => setView(b.dataset.view);
 
@@ -906,12 +1171,12 @@ function renderPush(state) {
   configure("push-refresh", words.retry, ["alertsOn", "alertsOff"].includes(state.status), state.busy);
   configure("push-close", words.closeDevice, false, false);
 }
-bellEl.addEventListener("click", () => { renderPush(notifications.state()); pushDialog.showModal(); notifications.refresh(); });
+bellEl.addEventListener("click", () => { renderPush(notifications.state()); openDialog(pushDialog, bellEl); notifications.refresh(); });
 document.getElementById("push-enable").onclick = () => notifications.enable();
 document.getElementById("push-disable").onclick = () => notifications.disable();
 document.getElementById("push-test").onclick = () => notifications.test();
 document.getElementById("push-refresh").onclick = () => notifications.refresh();
-document.getElementById("push-close").onclick = () => pushDialog.close();
+document.getElementById("push-close").onclick = () => closeDialog(pushDialog);
 notifications.prepare();
 
 // Coming back to the page reconnects at once; the phone may have slept.
@@ -957,9 +1222,97 @@ setInterval(() => !detail && board && refreshTimes(), 30000);
 setInterval(() => { if (!document.hidden && !leaving) sessions?.tick(); }, 500);
 
 
+const dialogState = new WeakMap();
+
+function dialogDelta(dlg, trigger) {
+  if (!trigger || !trigger.isConnected) return null;
+  const tr = trigger.getBoundingClientRect();
+  const dr = dlg.getBoundingClientRect();
+  if (tr.width <= 0 || tr.height <= 0 || dr.width <= 0 || dr.height <= 0) return null;
+  const dx = (tr.left + tr.width / 2) - (dr.left + dr.width / 2);
+  const dy = (tr.top + tr.height / 2) - (dr.top + dr.height / 2);
+  const sx = Math.max(0.18, Math.min(0.95, tr.width / dr.width));
+  const sy = Math.max(0.18, Math.min(0.95, tr.height / dr.height));
+  return { dx, dy, s: Math.min(sx, sy) };
+}
+
+function openDialog(dlg, trigger) {
+  if (!dlg) return;
+  const prev = dialogState.get(dlg);
+  if (prev?.anim) prev.anim.cancel();
+  if (prev?.itemAnims) for (const a of prev.itemAnims) a.cancel();
+  dlg.classList.remove("is-closing");
+  if (!dlg.open) dlg.showModal();
+  const state = { trigger: trigger || prev?.trigger || null, anim: null, itemAnims: [] };
+  dialogState.set(dlg, state);
+  if (typeof dlg.animate !== "function") return;
+  const reduced = prefersReducedMotion();
+  if (reduced) {
+    state.anim = dlg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease" });
+    state.anim.onfinish = state.anim.oncancel = () => { state.anim = null; };
+    return;
+  }
+  const d = dialogDelta(dlg, state.trigger);
+  const from = d ? `translate3d(${d.dx}px, ${d.dy}px, 0) scale(${d.s})` : "translate3d(0, 14px, 0) scale(0.94)";
+  state.anim = dlg.animate([
+    { transform: from, opacity: 0 },
+    { transform: "translate3d(0, 0, 0) scale(1)", opacity: 1 },
+  ], { duration: 360, easing: "cubic-bezier(.32, .72, 0, 1)" });
+  state.anim.onfinish = state.anim.oncancel = () => { state.anim = null; };
+  const buttons = [...dlg.querySelectorAll(".device-actions button:not([hidden])")];
+  buttons.forEach((btn, idx) => {
+    const a = btn.animate([
+      { opacity: 0, transform: "translateY(4px)" },
+      { opacity: 1, transform: "translateY(0)" },
+    ], { duration: 160, delay: 180 + idx * 25, easing: "ease-out", fill: "backwards" });
+    state.itemAnims.push(a);
+  });
+}
+
+function closeDialog(dlg) {
+  if (!dlg || !dlg.open) return;
+  const state = dialogState.get(dlg) || {};
+  if (state.closing) return;
+  if (state.anim) state.anim.cancel();
+  if (state.itemAnims) for (const a of state.itemAnims) a.cancel();
+  const finish = () => {
+    state.closing = false;
+    state.anim = null;
+    dlg.classList.remove("is-closing");
+    if (dlg.open) dlg.close();
+    if (state.trigger && state.trigger.isConnected) state.trigger.focus({ preventScroll: true });
+  };
+  if (typeof dlg.animate !== "function") {
+    finish();
+    return;
+  }
+  state.closing = true;
+  dialogState.set(dlg, state);
+  dlg.classList.add("is-closing");
+  const reduced = prefersReducedMotion();
+  if (reduced) {
+    state.anim = dlg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease" });
+    state.anim.onfinish = finish;
+    state.anim.oncancel = () => { state.closing = false; state.anim = null; };
+    return;
+  }
+  const d = dialogDelta(dlg, state.trigger);
+  const to = d ? `translate3d(${d.dx}px, ${d.dy}px, 0) scale(${d.s})` : "translate3d(0, 10px, 0) scale(0.95)";
+  state.anim = dlg.animate([
+    { transform: "translate3d(0, 0, 0) scale(1)", opacity: 1 },
+    { transform: to, opacity: 0 },
+  ], { duration: 260, easing: "cubic-bezier(.32, .72, 0, 1)" });
+  state.anim.onfinish = finish;
+  state.anim.oncancel = () => { state.closing = false; state.anim = null; };
+}
+
 for (const dlg of document.querySelectorAll("dialog.device-dialog")) {
   dlg.addEventListener("click", (ev) => {
-    if (ev.target === dlg) dlg.close();
+    if (ev.target === dlg) closeDialog(dlg);
+  });
+  dlg.addEventListener("cancel", (ev) => {
+    ev.preventDefault();
+    closeDialog(dlg);
   });
 }
 

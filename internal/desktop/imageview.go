@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"carrel/internal/workspace"
 	"github.com/dustin/go-humanize"
@@ -432,23 +433,30 @@ func imageGround() ui.Color {
 // lightbox is a chat image shown over the window, at once from its
 // thumbnail and sharp once the full picture decodes.
 type lightbox struct {
-	open  bool
-	key   string
-	title string
-	thumb ui.ImageSource
-	full  *picture
-	w, h  float32
-	err   string
-	zoom  imageZoom
+	open         bool
+	dialogOpen   bool
+	key          string
+	title        string
+	thumb        ui.ImageSource
+	full         *picture
+	w, h         float32
+	err          string
+	zoom         imageZoom
+	origin       ui.Rect
+	originHandle ui.Handle
 }
 
 // openLightbox shows a chat image over the window, decoding the full picture
 // from load off the UI thread.
 func (a *App) openLightbox(key, title string, thumb ui.ImageSource, w, h float32, load func() (*picture, error)) {
+	a.openLightboxFrom(key, title, thumb, w, h, ui.Rect{}, ui.Handle{}, load)
+}
+
+func (a *App) openLightboxFrom(key, title string, thumb ui.ImageSource, w, h float32, origin ui.Rect, originHandle ui.Handle, load func() (*picture, error)) {
 	if w <= 0 || h <= 0 {
 		w, h = ui.ImageSize(thumb)
 	}
-	lb := &lightbox{open: true, key: key, title: title, thumb: thumb, w: w, h: h, zoom: imageZoom{pad: 48}}
+	lb := &lightbox{open: true, dialogOpen: true, key: key, title: title, thumb: thumb, w: w, h: h, zoom: imageZoom{pad: 48}, origin: origin, originHandle: originHandle}
 	a.lightbox = lb
 	go func() {
 		pic, err := load()
@@ -471,21 +479,61 @@ func (a *App) lightboxView(c *ui.Context) {
 	if lb == nil {
 		return
 	}
-	if !lb.open {
+	if !lb.dialogOpen && lb.open {
+		lb.open = false
+	}
+	if !lb.open && c.Instant() {
+		lb.originHandle.Focus(c)
 		a.lightbox = nil
 		return
 	}
-	ui.DialogBase(c.Key("lightbox"), &lb.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .92))
+	lb.dialogOpen = true
+	var done bool
+	ui.DialogBase(c.Key("lightbox"), &lb.dialogOpen, func(backdrop, panel ui.Element) {
+		started := ui.Local(panel, "lb-started", func() bool { return false })
+		target := float32(0)
+		if lb.open {
+			if *started {
+				target = 1
+			} else {
+				*started = true
+				c.Invalidate()
+			}
+		}
+		reduce := c.Preferences().ReduceMotion
+		anim := ui.Animation{Duration: 300 * time.Millisecond, Ease: easeFluid}
+		if reduce {
+			anim = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}
+		}
+		p := min(1, max(0, panel.AnimateTo("lb-progress", target, anim)))
+		if !lb.open && p <= 0.001 {
+			done = true
+			return
+		}
+		backdrop.Background(ui.RGBA(0, 0, 0, .92*p))
 		// Below the title bar, which keeps the window's own buttons.
-		panel.Absolute().Top(titleBarHeight).Left(0).Right(0).Bottom(0).Background(ui.Transparent).Label(lb.title)
-		appear(c, panel, ui.Pose{Scale: .97, Fade: 1})
+		panel.Absolute().Top(titleBarHeight).Left(0).Right(0).Bottom(0).Background(ui.Transparent).Label(lb.title).IgnoreInput(!lb.open)
 		src := lb.thumb
 		if lb.full != nil {
 			src = lb.full.src
 		}
 		// The picture keeps clear of the header and of the zoom.
-		ui.Box(c.Key("lightbox-stage")).Absolute().Top(44).Bottom(60).Left(0).Right(0).Children(func() {
+		stage := ui.Box(c.Key("lightbox-stage")).Absolute().Top(44).Bottom(60).Left(0).Right(0)
+		if reduce {
+			stage.Opacity(p)
+		} else if sb := stage.Bounds(); lb.origin.W > 0 && lb.origin.H > 0 && sb.W > 0 && sb.H > 0 && lb.w > 0 && lb.h > 0 {
+			fit := min(1, min(max(1, sb.W-2*lb.zoom.pad)/lb.w, max(1, sb.H-2*lb.zoom.pad)/lb.h))
+			fw, fh := max(1, lb.w*fit), max(1, lb.h*fit)
+			s0 := min(1.5, max(0.08, min(lb.origin.W/fw, lb.origin.H/fh)))
+			tx, ty := sb.X+sb.W/2, sb.Y+sb.H/2
+			ox, oy := lb.origin.X+lb.origin.W/2, lb.origin.Y+lb.origin.H/2
+			sc := s0 + (1-s0)*p
+			stage.Translate((ox-tx)*(1-p), (oy-ty)*(1-p)).Scale(sc, sc)
+		} else {
+			sc := 0.95 + 0.05*p
+			stage.Scale(sc, sc).Opacity(p)
+		}
+		stage.Children(func() {
 			if src != nil {
 				imageCanvas(c, "lightbox-canvas", src, lb.w, lb.h, &lb.zoom, ui.Transparent, func() { lb.open = false })
 			}
@@ -493,7 +541,16 @@ func (a *App) lightboxView(c *ui.Context) {
 		if lb.full != nil {
 			lb.full.drawn()
 		}
-		ui.Row(c.Key("lightbox-top")).Absolute().Top(0).Left(0).Right(0).Height(44).Padding(0, 12, 0, 20).Gap(10).Children(func() {
+		var chrome float32
+		switch {
+		case reduce:
+			chrome = p
+		case lb.open:
+			chrome = min(1, max(0, (p-0.45)/0.55))
+		default:
+			chrome = min(1, max(0, (p-0.70)/0.30))
+		}
+		ui.Row(c.Key("lightbox-top")).Absolute().Top(0).Left(0).Right(0).Height(44).Padding(0, 12, 0, 20).Gap(10).Opacity(chrome).Children(func() {
 			ui.Text(c, lb.title).FontSize(textBody).TextColor(ui.RGBA(255, 255, 255, .92)).SingleLine().Shrink(1).MinWidth(0)
 			if lb.full != nil {
 				ui.Text(c, pictureFacts(lb.full)).FontSize(textSmall).TextColor(ui.RGBA(255, 255, 255, .55)).SingleLine().Shrink(0)
@@ -509,8 +566,14 @@ func (a *App) lightboxView(c *ui.Context) {
 			}
 			x.Transition(fade).Children(func() { icon(c, "close") }).OnClick(func() { lb.open = false })
 		})
-		zoomBar(c, "lightbox-zoom", &lb.zoom)
+		ui.Box(c.Key("lightbox-zoom-wrap")).Absolute().Left(0).Right(0).Bottom(0).Height(60).Opacity(chrome).Children(func() {
+			zoomBar(c, "lightbox-zoom", &lb.zoom)
+		})
 	})
+	if done {
+		lb.originHandle.Focus(c)
+		a.lightbox = nil
+	}
 }
 
 func abs(v float32) float32 {

@@ -372,6 +372,8 @@ func (a *App) chatPicture(c *ui.Context, v *chatView, p chatPic) {
 	t := a.chatThumbFor(v, p)
 	cell := ui.ButtonBase(c.Key(p.key)).Label(p.title()).Tooltip(p.title()).Size(w, h).Radius(radiusSurface).Clip().
 		Background(fillHover).Border(1, edge)
+	handle := ui.Local(cell, "lb-handle", func() ui.Handle { return ui.Handle{} })
+	cell.Bind(handle)
 	hovered := cell.Hovered()
 	if hovered {
 		cell.Border(1, controlBorderHover)
@@ -393,7 +395,7 @@ func (a *App) chatPicture(c *ui.Context, v *chatView, p chatPic) {
 		if t.src == nil {
 			return
 		}
-		a.openLightbox(p.key, p.title(), t.src, p.w, p.h, func() (*picture, error) {
+		a.openLightboxFrom(p.key, p.title(), t.src, p.w, p.h, cell.Bounds(), *handle, func() (*picture, error) {
 			if p.data != nil {
 				return decodePicture(p.data, p.svg)
 			}

@@ -293,6 +293,8 @@ type App struct {
 	popup        *preview
 	popupLeaving *preview
 	popupOpen    bool
+	cardOriginID string
+	cardOrigin   ui.Rect
 	code         *editor.Theme
 	codeFor      *ui.Theme
 	// closeAnyway closes the window over unsaved edits, once asked.

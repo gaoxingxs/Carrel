@@ -2,13 +2,56 @@ package desktop
 
 import (
 	"carrel/internal/conversationsearch"
+	"fmt"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func paletteItemKeys(items []paletteItem) []string {
+	keys := make([]string, len(items))
+	seen := make(map[string]int, len(items))
+	for i, it := range items {
+		base := it.Icon + "\x1f" + it.Label + "\x1f" + it.Title + "\x1f" + it.Hint
+		if it.Hit != nil {
+			base = "hit\x1f" + it.Title + "\x1f" + it.Hint + "\x1f" + it.Hit.Snippet
+		}
+		n := seen[base]
+		seen[base] = n + 1
+		if n == 0 {
+			keys[i] = base
+		} else {
+			keys[i] = fmt.Sprintf("%s#%d", base, n)
+		}
+	}
+	return keys
+}
+
+func searchRowMotion(c *ui.Context) ui.ElementTransition {
+	if c.Preferences().ReduceMotion {
+		return ui.ElementTransition{
+			Colors:       true,
+			Duration:     150 * time.Millisecond,
+			ExitDuration: 150 * time.Millisecond,
+			Enter:        &ui.Motion{},
+			Exit:         &ui.Motion{},
+		}
+	}
+	return ui.ElementTransition{
+		Position:     true,
+		Colors:       true,
+		Duration:     180 * time.Millisecond,
+		Ease:         ui.EaseInOut,
+		ExitDuration: 120 * time.Millisecond,
+		ExitEase:     ui.EaseInOut,
+		Enter:        &ui.Motion{Y: 6},
+		Exit:         &ui.Motion{},
+	}
+}
 
 // The command palette finds an action, a session, a terminal or a project
 // by name and runs it, all from the keyboard.
@@ -211,7 +254,11 @@ func (a *App) paletteView(c *ui.Context) {
 		// not move the field.
 		backdrop.Justify(ui.Start).Padding(96, 0, 0, 0)
 		dialogLook(c, backdrop, panel)
-		panel.Width(620).MaxWidthPercent(90).Clip()
+		panelMotion := ui.ElementTransition{Colors: true, Duration: 200 * time.Millisecond, Ease: easeFluid, Enter: &ui.Motion{Y: -10, Scale: .98}}
+		if c.Preferences().ReduceMotion {
+			panelMotion = ui.ElementTransition{Colors: true, Duration: 150 * time.Millisecond, Enter: &ui.Motion{}}
+		}
+		panel.Width(620).MaxWidthPercent(90).Clip().Transition(panelMotion)
 		move := func(step int) func() {
 			return func() {
 				if n := len(a.paletteRows()); n > 0 {
@@ -250,6 +297,9 @@ func (a *App) paletteView(c *ui.Context) {
 				listHeight += 40
 			}
 		}
+		keys := paletteItemKeys(items)
+		a.paletteList.Key = func(i int) any { return keys[i] }
+		rowMotion := searchRowMotion(c)
 		ui.List(c.Key("palette-items"), &a.paletteList, len(items), func(i int) {
 			item := items[i]
 			if item.Hit != nil && (i == 0 || items[i-1].Hit == nil) {
@@ -259,7 +309,7 @@ func (a *App) paletteView(c *ui.Context) {
 			if item.Hit != nil {
 				height = 76
 			}
-			e := ui.ButtonBase(c.Key(i)).Label(item.Title).Height(height).Padding(0, 10).Gap(12).Radius(radiusControl)
+			e := ui.ButtonBase(c.Key(keys[i])).Label(item.Title).Height(height).Padding(0, 10).Gap(12).Radius(radiusControl).Transition(rowMotion)
 			if i != p.Selected && e.Hovered() {
 				e.Background(fillHover)
 			}

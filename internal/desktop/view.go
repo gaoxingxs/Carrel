@@ -917,9 +917,27 @@ func (a *App) sessionButton(c *ui.Context, s workspace.Session) {
 func (a *App) center(c *ui.Context) {
 	card(ui.Column(c.Key("center")).Fill().MinWidth(0).MinHeight(0), bgCenter).Children(func() {
 		s := a.terminalInfo(a.state.ActiveSession)
-		ui.Box(c.Key("stage")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			page := ui.Column(c.Key(a.stageKey(s))).Absolute().Fill().MinWidth(0).MinHeight(0)
-			move := ui.ElementTransition{Duration: 140 * time.Millisecond, Position: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+		stageBox := ui.Box(c.Key("stage")).Grow(1).FillWidth().MinHeight(0).Clip()
+		stageBox.Children(func() {
+			key := a.stageKey(s)
+			page := ui.Column(c.Key(key)).Absolute().Fill().MinWidth(0).MinHeight(0)
+			move := ui.ElementTransition{Duration: 150 * time.Millisecond, ExitDuration: 150 * time.Millisecond, Position: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+			if !c.Preferences().ReduceMotion && key == "terminal" && s != nil && a.cardOriginID == s.ID && a.cardOrigin.W > 0 && a.cardOrigin.H > 0 {
+				if sb := stageBox.Bounds(); sb.W > 0 && sb.H > 0 {
+					dx := (a.cardOrigin.X + a.cardOrigin.W/2) - (sb.X + sb.W/2)
+					dy := (a.cardOrigin.Y + a.cardOrigin.H/2) - (sb.Y + sb.H/2)
+					s0 := min(0.95, max(0.35, min(a.cardOrigin.W/sb.W, a.cardOrigin.H/sb.H)))
+					move = ui.ElementTransition{
+						Duration:     300 * time.Millisecond,
+						Ease:         easeFluid,
+						ExitDuration: 150 * time.Millisecond,
+						ExitEase:     easeFluid,
+						Position:     true,
+						Enter:        &ui.Motion{X: dx, Y: dy, Scale: s0},
+						Exit:         &ui.Motion{},
+					}
+				}
+			}
 			if a.preview != nil && a.preview.Changes != nil {
 				// A diff leaves at once: MyGo (through v0.11.1) still paints the copy
 				// that fades out with a divider that asks its expired element.

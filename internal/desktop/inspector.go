@@ -21,6 +21,15 @@ const (
 // panelIcons are the inspector's panels, by the icon each shows.
 var panelIcons = []struct{ id, name, icon string }{{panelFiles, "Files", "files"}, {panelChanges, "Changes", "changes"}, {panelGraph, "Graph", "branch"}}
 
+func panelIndex(id string) int {
+	for i, p := range panelIcons {
+		if p.id == id {
+			return i
+		}
+	}
+	return 0
+}
+
 func (a *App) inspector(c *ui.Context) {
 	card(ui.Column(c.Key("inspector")).Fill().MinWidth(0), bgSide).Children(func() {
 		p := a.currentProject()
@@ -71,8 +80,38 @@ func (a *App) inspector(c *ui.Context) {
 		if a.panel != panelFiles && len(a.gitRoots) > 1 {
 			a.repoSelect(c, *p)
 		}
-		ui.Box(c.Key("panel")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			ui.Column(c.Key("panel-" + a.panel)).Absolute().Fill().Transition(paneEnter).Children(func() {
+		host := ui.Box(c.Key("panel")).Grow(1).FillWidth().MinHeight(0).ClipX()
+		type panelTrack struct {
+			id  string
+			dir float32
+		}
+		tr := ui.Local(host, "panel-dir", func() panelTrack { return panelTrack{id: a.panel} })
+		if tr.id != a.panel {
+			if panelIndex(a.panel) >= panelIndex(tr.id) {
+				tr.dir = 1
+			} else {
+				tr.dir = -1
+			}
+			tr.id = a.panel
+		}
+		motion := ui.ElementTransition{
+			Duration:     240 * time.Millisecond,
+			Ease:         easeFluid,
+			ExitDuration: 150 * time.Millisecond,
+			ExitEase:     easeFluid,
+			Enter:        &ui.Motion{X: 18 * tr.dir},
+			Exit:         &ui.Motion{X: -12 * tr.dir},
+		}
+		if c.Preferences().ReduceMotion || tr.dir == 0 {
+			motion = ui.ElementTransition{
+				Duration:     150 * time.Millisecond,
+				ExitDuration: 150 * time.Millisecond,
+				Enter:        &ui.Motion{},
+				Exit:         &ui.Motion{},
+			}
+		}
+		host.Children(func() {
+			ui.Column(c.Key("panel-" + a.panel)).Absolute().Fill().Transition(motion).Children(func() {
 				switch a.panel {
 				case panelChanges:
 					a.changesView(c)

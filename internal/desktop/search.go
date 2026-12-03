@@ -518,6 +518,9 @@ func (a *App) sidebarSearchResults(c *ui.Context) {
 	ui.Row(c).Padding(2, 8).Gap(4).Children(func() { a.searchScope(c, s, a.search, nil) })
 	a.searchStatus(c, s)
 	items := a.sidebarSearchItems()
+	keys := paletteItemKeys(items)
+	a.searchList.Key = func(i int) any { return keys[i] }
+	rowMotion := searchRowMotion(c)
 	ui.List(c.Key("search-results"), &a.searchList, len(items), func(i int) {
 		it := items[i]
 		if i == 0 || sidebarSearchGroup(it) != sidebarSearchGroup(items[i-1]) {
@@ -527,7 +530,7 @@ func (a *App) sidebarSearchResults(c *ui.Context) {
 		if label == "" {
 			label = it.Title
 		}
-		b := ui.ButtonBase(c.Key(i)).Label(label).FillWidth().Padding(7, 9, 7, 9+float32(min(it.Depth, 8)*sessionIndent)).Radius(radiusControl)
+		b := ui.ButtonBase(c.Key(keys[i])).Label(label).FillWidth().Padding(7, 9, 7, 9+float32(min(it.Depth, 8)*sessionIndent)).Radius(radiusControl).Transition(rowMotion)
 		if b.Hovered() {
 			b.Background(fillHover)
 		}

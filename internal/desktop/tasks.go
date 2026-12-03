@@ -477,6 +477,8 @@ func (a *App) taskProjectPicker(c *ui.Context, key, label string, selected *stri
 	return comboOf(c, key, label, selected, ids, func(id string) string { return labels[id] }, T("Choose a project"), nil)
 }
 
+type taskMatch string
+
 func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 	busy := a.taskBusy(t.ID)
 	row := ui.Row(c.Key("card")).FillWidth().MinHeight(40).Padding(8, 6, 8, 10).Gap(10).AlignItems(ui.Start).Radius(radiusControl).
@@ -485,7 +487,27 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 	if hot {
 		row.Border(1, controlBorder)
 	}
-	row.Transition(fade).Children(func() {
+	cardMotion := ui.ElementTransition{
+		Colors:       true,
+		Position:     true,
+		Duration:     240 * time.Millisecond,
+		Ease:         ui.EaseInOut,
+		ExitDuration: 150 * time.Millisecond,
+		ExitEase:     ui.EaseInOut,
+		Match:        taskMatch(t.ID),
+		Enter:        &ui.Motion{Scale: .96},
+		Exit:         &ui.Motion{Scale: .96},
+	}
+	if c.Preferences().ReduceMotion {
+		cardMotion = ui.ElementTransition{
+			Colors:       true,
+			Duration:     150 * time.Millisecond,
+			ExitDuration: 150 * time.Millisecond,
+			Enter:        &ui.Motion{},
+			Exit:         &ui.Motion{},
+		}
+	}
+	row.Transition(cardMotion).Children(func() {
 		done := t.Done
 		label := Tf("Complete %s", t.Title)
 		if done {

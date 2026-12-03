@@ -65,7 +65,8 @@ body {
 .bar select.host option { background: var(--card); color: var(--fg); }
 .add-device { flex: none; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 10px; font-size: 22px; }
 .device-dialog { width: min(440px, calc(100vw - 28px)); padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); color: var(--fg); box-shadow: var(--dialog-shadow); }
-.device-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.device-dialog::backdrop { background: rgb(0 0 0 / 35%); transition: background-color 260ms cubic-bezier(.32, .72, 0, 1); }
+.device-dialog.is-closing::backdrop { background: rgb(0 0 0 / 0%); }
 .device-dialog h2 { font-size: 18px; margin: 0 0 20px; }
 .device-dialog label { display: block; margin-bottom: 6px; }
 .device-dialog input { width: 100%; min-height: 44px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; font: inherit; background: var(--bg); color: var(--fg); }
@@ -548,8 +549,138 @@ pre.tty { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--yellow) 60%, transparent); }
   100% { box-shadow: 0 0 0 7px transparent; }
 }
+@keyframes vt-fade-out-early {
+  0% { opacity: 1; }
+  30%, 100% { opacity: 0; }
+}
+@keyframes vt-fade-in-late {
+  0%, 50% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes vt-fade-in-bg {
+  0%, 45% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes vt-fade-out-simple {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes vt-fade-in-simple {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+:root[data-vt="agent-open"]::view-transition-group(agent-card),
+:root[data-vt="agent-open"]::view-transition-group(agent-title),
+:root[data-vt="agent-open"]::view-transition-group(agent-state),
+:root[data-vt="agent-close"]::view-transition-group(agent-card),
+:root[data-vt="agent-close"]::view-transition-group(agent-title),
+:root[data-vt="agent-close"]::view-transition-group(agent-state) {
+  animation-duration: 480ms;
+  animation-timing-function: cubic-bezier(.32, .72, 0, 1);
+}
+:root[data-vt="agent-open"]::view-transition-group(agent-card),
+:root[data-vt="agent-close"]::view-transition-group(agent-card) {
+  z-index: 2;
+  overflow: clip;
+  border-radius: 14px;
+  background: var(--bg);
+}
+:root[data-vt="agent-open"]::view-transition-group(agent-title),
+:root[data-vt="agent-open"]::view-transition-group(agent-state),
+:root[data-vt="agent-close"]::view-transition-group(agent-title),
+:root[data-vt="agent-close"]::view-transition-group(agent-state) {
+  z-index: 3;
+}
+:root[data-vt="agent-open"]::view-transition-old(agent-card),
+:root[data-vt="agent-open"]::view-transition-new(agent-card),
+:root[data-vt="agent-close"]::view-transition-old(agent-card),
+:root[data-vt="agent-close"]::view-transition-new(agent-card) {
+  height: 100%;
+  object-fit: cover;
+  overflow: clip;
+}
+:root[data-vt="agent-open"]::view-transition-old(agent-card),
+:root[data-vt="agent-close"]::view-transition-old(agent-card) {
+  animation: vt-fade-out-early 480ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="agent-open"]::view-transition-new(agent-card),
+:root[data-vt="agent-close"]::view-transition-new(agent-card) {
+  animation: vt-fade-in-late 480ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="agent-open"]::view-transition-old(root) {
+  animation: vt-fade-out-early 480ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="agent-open"]::view-transition-new(root) {
+  animation: vt-fade-in-late 480ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="agent-close"]::view-transition-old(root) {
+  animation: vt-fade-out-early 480ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="agent-close"]::view-transition-new(root) {
+  animation: vt-fade-in-bg 480ms cubic-bezier(.32, .72, 0, 1) both;
+}
+@keyframes vt-tab-out-left {
+  0% { opacity: 1; transform: translateX(0); }
+  35% { opacity: 0; }
+  100% { opacity: 0; transform: translateX(-20px); }
+}
+@keyframes vt-tab-in-right {
+  0% { opacity: 0; transform: translateX(28px); }
+  45% { opacity: 0; }
+  100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes vt-tab-out-right {
+  0% { opacity: 1; transform: translateX(0); }
+  35% { opacity: 0; }
+  100% { opacity: 0; transform: translateX(20px); }
+}
+@keyframes vt-tab-in-left {
+  0% { opacity: 0; transform: translateX(-28px); }
+  45% { opacity: 0; }
+  100% { opacity: 1; transform: translateX(0); }
+}
+:root[data-vt="tab-forward"]::view-transition-group(tabbar),
+:root[data-vt="tab-backward"]::view-transition-group(tabbar) {
+  animation: none;
+  z-index: 4;
+}
+:root[data-vt="tab-forward"]::view-transition-old(root) {
+  animation: vt-tab-out-left 420ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="tab-forward"]::view-transition-new(root) {
+  animation: vt-tab-in-right 420ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="tab-backward"]::view-transition-old(root) {
+  animation: vt-tab-out-right 420ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="tab-backward"]::view-transition-new(root) {
+  animation: vt-tab-in-left 420ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="project-open"]::view-transition-group(project-title),
+:root[data-vt="project-open"]::view-transition-group(project-where),
+:root[data-vt="project-close"]::view-transition-group(project-title),
+:root[data-vt="project-close"]::view-transition-group(project-where) {
+  animation-duration: 460ms;
+  animation-timing-function: cubic-bezier(.32, .72, 0, 1);
+  z-index: 3;
+}
+:root[data-vt="project-open"]::view-transition-old(root),
+:root[data-vt="project-close"]::view-transition-old(root) {
+  animation: vt-fade-out-early 460ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="project-open"]::view-transition-new(root) {
+  animation: vt-fade-in-late 460ms cubic-bezier(.32, .72, 0, 1) both;
+}
+:root[data-vt="project-close"]::view-transition-new(root) {
+  animation: vt-fade-in-bg 460ms cubic-bezier(.32, .72, 0, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  ::view-transition-group(*) { animation-duration: 150ms !important; }
+  ::view-transition-old(*) { animation: vt-fade-out-simple 150ms ease both !important; }
+  ::view-transition-new(*) { animation: vt-fade-in-simple 150ms ease both !important; }
 }
 
 /* The two lists, at the thumb: agents and projects. */
@@ -570,8 +701,20 @@ body:has(.tabbar:not([hidden])) main { padding-bottom: calc(env(safe-area-inset-
   border-top: 1px solid var(--border);
 }
 .tabbar[hidden] { display: none; }
+.tabbar .tab-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+  transform-origin: left center;
+  will-change: transform;
+}
 .tabbar button {
   position: relative;
+  z-index: 1;
   flex: 1;
   max-width: 200px;
   display: flex;
@@ -586,10 +729,11 @@ body:has(.tabbar:not([hidden])) main { padding-bottom: calc(env(safe-area-inset-
   font-size: 11px;
   font-weight: 600;
   -webkit-tap-highlight-color: transparent;
-  transition: color .14s ease, background-color .14s ease, transform .14s ease;
+  transition: color .14s ease, transform .14s ease;
 }
 .tabbar button:active { transform: scale(.96); }
-.tabbar button.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tabbar button.on { color: var(--accent); }
+.tabbar:not(.has-pill) button.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tabbar .badge {
   position: absolute;
   top: 2px;

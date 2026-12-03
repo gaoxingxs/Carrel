@@ -1,13 +1,17 @@
 package desktop
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/ui"
 )
+
+type changeFileMatch string
 
 const (
 	changesConflict = iota
@@ -181,11 +185,29 @@ func (a *App) groupedChanges(c *ui.Context) {
 		} else if r.group == changesConflict {
 			status = "!"
 		}
-		row := ui.Row(c).Height(heightRow).FillWidth().MinWidth(0).Padding(0, 2).Gap(2)
+		row := ui.Row(c.Key("file")).Height(heightRow).FillWidth().MinWidth(0).Padding(0, 2).Gap(2)
 		if p.tree {
 			row.Height(26)
 		}
-		row.Children(func() {
+		rowMotion := ui.ElementTransition{
+			Position:     true,
+			Duration:     220 * time.Millisecond,
+			Ease:         ui.EaseInOut,
+			ExitDuration: 140 * time.Millisecond,
+			ExitEase:     ui.EaseInOut,
+			Match:        changeFileMatch(fmt.Sprintf("%d:%s", r.group, ch.Path)),
+			Enter:        &ui.Motion{},
+			Exit:         &ui.Motion{},
+		}
+		if c.Preferences().ReduceMotion {
+			rowMotion = ui.ElementTransition{
+				Duration:     150 * time.Millisecond,
+				ExitDuration: 150 * time.Millisecond,
+				Enter:        &ui.Motion{},
+				Exit:         &ui.Motion{},
+			}
+		}
+		row.Transition(rowMotion).Children(func() {
 			var e ui.Element
 			if p.tree {
 				e = a.changeLine(c, ch, status, 6+float32(r.node.Depth)*14)

@@ -183,6 +183,7 @@ export class Detail {
     back.setAttribute("aria-label", w.back);
     back.textContent = "‹";
     back.onclick = onBack;
+    this.backEl = back;
     const title = el("div", "dtitle");
     this.nameEl = el("div", "dname");
     this.statusEl = el("div", "dstatus");
