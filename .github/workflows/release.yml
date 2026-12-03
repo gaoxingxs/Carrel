@@ -132,6 +132,9 @@ jobs:
           go vet ./...
       - name: Build native release packages
         run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            go run ./tools/icon -syso
+          fi
           go tool mygo build -platform "$RELEASE_TARGET"
           case "$RUNNER_OS" in
             Windows) library="dist/$RELEASE_PLATFORM/ghostty-vt.dll" ;;

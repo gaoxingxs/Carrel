@@ -30,6 +30,9 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: Vet
         run: go vet ./...
+      - name: Generate Windows resources
+        if: runner.os == 'Windows'
+        run: go run ./tools/icon -syso
       - name: Build
         run: go tool mygo build -skip-installer
       - name: Test
