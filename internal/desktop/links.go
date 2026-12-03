@@ -20,7 +20,11 @@ var linkPlace = regexp.MustCompile(`:(\d+)(?::(\d+))?$`)
 
 // drivePath finds the paths that start at a drive, as D:\dev\main.go or
 // D:/dev/main.go, which the terminal's links cut down to their end.
-var drivePath = regexp.MustCompile(`[A-Za-z]:[\\/][^\s"'<>|*?:` + "`" + `]*`)
+var drivePath = regexp.MustCompile(`[A-Za-z]:[\\/][^\s"'<>|*?:` + "`" + `]*(?::\d+(?::\d+)?)?`)
+
+// wrappedRelPath finds relative or Unix-style paths that contain at least one
+// separator, optionally ending with :line or :line:col.
+var wrappedRelPath = regexp.MustCompile(`(?:~|\.{1,2})?[\\/]?[^\s"'<>|*?:` + "`" + `()\[\]{},;]+[\\/][^\s"'<>|*?:` + "`" + `()\[\]{},;]+(?::\d+(?::\d+)?)?`)
 
 // systemOpens are the files a link opens with the system's application:
 // pages, and pictures Carrel cannot decode (isPicture shows the rest).
@@ -82,9 +86,26 @@ func linkName(link string) (string, bool) {
 }
 
 // resolveLink finds the file name stands for: itself when absolute, else
-// the first of bases that has it, else, for a path the terminal cut short,
-// the last whole path in text that ends with it. It returns "" for none.
+// the first of bases that has it, else, for a path the terminal cut short or
+// wrapped across lines, the last whole path in text that matches it.
 func resolveLink(name string, bases []string, text func() string) string {
+	p, _, _ := resolveLinkPlace(name, 0, 0, bases, text)
+	return p
+}
+
+// resolveLinkPlace resolves name like resolveLink and, when a wrapped path is
+// reconstructed from text, also recovers a :line:col suffix if line is 0.
+func resolveLinkPlace(name string, line, col int, bases []string, text func() string) (string, int, int) {
+	if p := resolveDirect(name, bases); p != "" {
+		return p, line, col
+	}
+	if text == nil {
+		return "", line, col
+	}
+	return resolveFromText(name, line, col, bases, text())
+}
+
+func resolveDirect(name string, bases []string) string {
 	if rest, ok := strings.CutPrefix(name, "~"); ok && (rest == "" || rest[0] == '/' || rest[0] == '\\') {
 		if home, err := os.UserHomeDir(); err == nil {
 			name = home + rest
@@ -96,34 +117,119 @@ func resolveLink(name string, bases []string, text func() string) string {
 		if exists(name) {
 			return name
 		}
-	} else {
-		for _, base := range bases {
-			if base == "" {
-				continue
-			}
-			if p := filepath.Join(base, name); exists(p) {
-				return p
-			}
-		}
-	}
-	if text == nil || runtime.GOOS != "windows" {
 		return ""
 	}
-	tail := strings.ToLower(strings.TrimLeft(name, `\`))
-	if tail == "" || strings.HasPrefix(tail, ".") {
-		return ""
-	}
-	found := drivePath.FindAllString(text(), -1)
-	for i := len(found) - 1; i >= 0; i-- {
-		p := filepath.Clean(strings.TrimRight(found[i], ".,;)]}"))
-		if lower := strings.ToLower(p); lower != tail && !strings.HasSuffix(lower, `\`+tail) {
+	for _, base := range bases {
+		if base == "" {
 			continue
 		}
-		if exists(p) {
+		if p := filepath.Join(base, name); exists(p) {
 			return p
 		}
 	}
 	return ""
+}
+
+func resolveFromText(name string, line, col int, bases []string, raw string) (string, int, int) {
+	frag := normalizeFragment(name)
+	if frag == "" || frag == "." || frag == ".." {
+		return "", line, col
+	}
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	if len(lines) > 250 {
+		lines = lines[len(lines)-250:]
+	}
+	seen := make(map[string]bool)
+	tryCandidate := func(tok string) (string, int, int, bool) {
+		tok = strings.TrimRight(tok, ".,;)]}")
+		cand, cLine, cCol := splitPlace(tok)
+		if cand == "" {
+			return "", 0, 0, false
+		}
+		candClean := filepath.Clean(filepath.FromSlash(cand))
+		if seen[candClean] {
+			return "", 0, 0, false
+		}
+		seen[candClean] = true
+		if !fragmentMatches(candClean, frag) {
+			return "", 0, 0, false
+		}
+		resolved := resolveDirect(candClean, bases)
+		if resolved == "" {
+			return "", 0, 0, false
+		}
+		if line == 0 && cLine > 0 {
+			return resolved, cLine, cCol, true
+		}
+		return resolved, line, col, true
+	}
+
+	// Scan from the bottom so the most recently printed path wins. For each
+	// line, also join up to 3 continuation lines to reconstruct paths that a
+	// TUI or ConPTY wrapped across hard line breaks.
+	for i := len(lines) - 1; i >= 0; i-- {
+		base := strings.TrimRight(lines[i], " \t\r")
+		if base == "" {
+			continue
+		}
+		joined := base
+		for span := 0; span <= 3 && i+span < len(lines); span++ {
+			if span > 0 {
+				cont := stripContinuation(lines[i+span])
+				if cont == "" {
+					break
+				}
+				joined += cont
+			}
+			if runtime.GOOS == "windows" {
+				found := drivePath.FindAllString(joined, -1)
+				for j := len(found) - 1; j >= 0; j-- {
+					if p, l, c, ok := tryCandidate(found[j]); ok {
+						return p, l, c
+					}
+				}
+			}
+			found := wrappedRelPath.FindAllString(joined, -1)
+			for j := len(found) - 1; j >= 0; j-- {
+				if p, l, c, ok := tryCandidate(found[j]); ok {
+					return p, l, c
+				}
+			}
+		}
+	}
+	return "", line, col
+}
+
+func stripContinuation(line string) string {
+	s := strings.TrimLeft(line, " \t")
+	for _, prefix := range []string{"│", "┃", "|", "┆", "┇", "┊", "┋"} {
+		if rest, ok := strings.CutPrefix(s, prefix); ok {
+			s = strings.TrimLeft(rest, " \t")
+			break
+		}
+	}
+	return strings.TrimRight(s, " \t\r")
+}
+
+func normalizeFragment(s string) string {
+	s = filepath.ToSlash(strings.TrimSpace(s))
+	s = strings.TrimPrefix(s, "./")
+	s = strings.TrimLeft(s, "/")
+	if runtime.GOOS == "windows" {
+		s = strings.ToLower(s)
+	}
+	return s
+}
+
+func fragmentMatches(candidate, frag string) bool {
+	c := filepath.ToSlash(candidate)
+	if runtime.GOOS == "windows" {
+		c = strings.ToLower(c)
+	}
+	if c == frag || strings.HasPrefix(c, frag) || strings.HasSuffix(c, "/"+frag) || strings.HasSuffix(c, frag) {
+		return true
+	}
+	return len(frag) >= 4 && strings.Contains(c, frag)
 }
 
 // targetOf is how a resolved path opens: a folder or a page with the
@@ -194,7 +300,7 @@ func (a *App) openTerminalLink(id, link string) bool {
 		text = l.Term.Text
 	}
 	go func() {
-		path := resolveLink(name, bases, text)
+		path, line, col := resolveLinkPlace(name, line, col, bases, text)
 		if path == "" {
 			a.post(func() { a.notify(Tf("Couldn't find %s", name)) })
 			return

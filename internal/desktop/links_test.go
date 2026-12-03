@@ -89,6 +89,49 @@ func TestResolveLink(t *testing.T) {
 	}
 }
 
+func TestResolveWrappedLink(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "internal", "desktop", "very_long_subdir", "dialogs.go")
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("package desktop\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Relative path hard-wrapped across two lines with TUI indentation and :line:col on the second line.
+	relPrinted := "  ● Edit(internal/desktop/very_long_\n    subdir/dialogs.go:42:7)\n"
+	relText := func() string { return relPrinted }
+	if got, line, col := resolveLinkPlace("internal/desktop/very_long_", 0, 0, []string{root}, relText); got != target || line != 42 || col != 7 {
+		t.Errorf("wrapped relative first half = (%q, %d, %d), want (%q, 42, 7)", got, line, col, target)
+	}
+	if got, line, col := resolveLinkPlace("subdir/dialogs.go", 42, 7, []string{root}, relText); got != target || line != 42 || col != 7 {
+		t.Errorf("wrapped relative second half = (%q, %d, %d), want (%q, 42, 7)", got, line, col, target)
+	}
+
+	// Box-bordered 3-line wrapped path.
+	boxPrinted := "│ internal/desktop/\n│ very_long_sub\n│ dir/dialogs.go:15\n"
+	boxText := func() string { return boxPrinted }
+	if got, line, col := resolveLinkPlace("very_long_sub", 0, 0, []string{root}, boxText); got != target || line != 15 || col != 0 {
+		t.Errorf("wrapped 3-line middle = (%q, %d, %d), want (%q, 15, 0)", got, line, col, target)
+	}
+
+	if runtime.GOOS != "windows" {
+		return
+	}
+	// Windows absolute path hard-wrapped mid-segment across two lines.
+	cut := len(target) - len("subdir\\dialogs.go")
+	firstHalf, secondHalf := target[:cut], target[cut:]
+	winPrinted := "│ " + firstHalf + "\r\n│ " + secondHalf + ":88:3\r\n"
+	winText := func() string { return winPrinted }
+	if got, line, col := resolveLinkPlace(firstHalf, 0, 0, nil, winText); got != target || line != 88 || col != 3 {
+		t.Errorf("wrapped windows first half = (%q, %d, %d), want (%q, 88, 3)", got, line, col, target)
+	}
+	if got, line, col := resolveLinkPlace("dialogs.go", 88, 3, nil, winText); got != target || line != 88 || col != 3 {
+		t.Errorf("wrapped windows filename = (%q, %d, %d), want (%q, 88, 3)", got, line, col, target)
+	}
+}
+
 func TestLinkOpensByKind(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name string, b []byte) string {
