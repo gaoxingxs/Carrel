@@ -18,6 +18,9 @@ import (
 // linkPlace is the place in the file a link ends with, :line or :line:col.
 var linkPlace = regexp.MustCompile(`:(\d+)(?::(\d+))?$`)
 
+// fragmentPlace is a Markdown/GitHub line anchor such as L42, L42-L50, or L42C5.
+var fragmentPlace = regexp.MustCompile(`^L(\d+)(?:C(\d+))?(?:-L\d+(?:C\d+)?)?$`)
+
 // drivePath finds the paths that start at a drive, as D:\dev\main.go or
 // D:/dev/main.go, which the terminal's links cut down to their end.
 var drivePath = regexp.MustCompile(`[A-Za-z]:[\\/][^\s"'<>|*?:` + "`" + `]*(?::\d+(?::\d+)?)?`)
@@ -58,6 +61,18 @@ func splitPlace(link string) (name string, line, col int) {
 	return link[:m[0]], line, col
 }
 
+func parseFragmentPlace(frag string) (line, col int) {
+	m := fragmentPlace.FindStringSubmatch(frag)
+	if m == nil {
+		return 0, 0
+	}
+	line, _ = strconv.Atoi(m[1])
+	if m[2] != "" {
+		col, _ = strconv.Atoi(m[2])
+	}
+	return line, col
+}
+
 // linkName is the path a link names, or false for a link that is not a
 // file's: a web page, a mail.
 func linkName(link string) (string, bool) {
@@ -81,6 +96,12 @@ func linkName(link string) (string, bool) {
 	}
 	if strings.Contains(link, "://") || strings.HasPrefix(lower, "mailto:") {
 		return "", false
+	}
+	if p, err := neturl.PathUnescape(link); err == nil {
+		link = p
+	}
+	if runtime.GOOS == "windows" && len(link) > 2 && link[0] == '/' && link[2] == ':' {
+		link = link[1:]
 	}
 	return link, true
 }

@@ -132,6 +132,68 @@ func TestResolveWrappedLink(t *testing.T) {
 	}
 }
 
+func TestFollowLinkChatPaths(t *testing.T) {
+	a := testApp(t)
+	root := t.TempDir()
+	p := workspace.Project{ID: workspace.ID(), Name: "proj", Root: root}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	file := filepath.Join(root, "notes", "sample.go")
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("package notes\n\nfunc hello() {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var sysOpened []string
+	defer func(f func(string) error) { openSystem = f }(openSystem)
+	openSystem = func(path string) error { sysOpened = append(sysOpened, path); return nil }
+
+	tt := ui.NewTester(a.view, 900, 600)
+	doc := &document{Path: filepath.Join(root, "conversation.md")}
+
+	cases := []struct {
+		name string
+		url  string
+		line int
+	}{
+		{"relative-line", "notes/sample.go:3", 3},
+		{"relative-anchor", "notes/sample.go#L3-L4", 3},
+		{"file-url-anchor", "file:///" + strings.TrimPrefix(filepath.ToSlash(file), "/") + "#L3", 3},
+	}
+	if runtime.GOOS == "windows" {
+		cases = append(cases,
+			struct {
+				name string
+				url  string
+				line int
+			}{"leading-slash-drive", "/" + filepath.ToSlash(file) + ":3", 3},
+		)
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			delete(a.docs, file)
+			a.preview = nil
+			a.followLink(doc, tc.url)
+			waitUI(t, tt, func() bool { return a.docs[file] != nil })
+			if len(sysOpened) != 0 {
+				t.Fatalf("unexpected system open: %v", sysOpened)
+			}
+			if got := a.docs[file].state.Selection().Head; got != len("package notes\n\n") {
+				t.Errorf("caret at %d, want line 3 (%d)", got, len("package notes\n\n"))
+			}
+		})
+	}
+
+	// Missing file notifies instead of opening Explorer / a directory.
+	a.message = ""
+	a.followLink(doc, "notes/does-not-exist.go:9")
+	waitUI(t, tt, func() bool { return a.message != "" })
+	if len(sysOpened) != 0 {
+		t.Fatalf("missing file triggered system open: %v", sysOpened)
+	}
+}
+
 func TestLinkOpensByKind(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name string, b []byte) string {

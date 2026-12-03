@@ -461,14 +461,26 @@ func (a *App) chatCode(c *ui.Context, v *chatView, text string, ready bool, resu
 // openChatFile opens a file a call named, found from the conversation's
 // folder, off the window's thread.
 func (a *App) openChatFile(v *chatView, name string) {
+	raw, frag, _ := strings.Cut(name, "#")
+	if parsed, ok := linkName(raw); ok {
+		raw = parsed
+	}
+	clean, line, col := splitPlace(raw)
+	if line == 0 && frag != "" {
+		line, col = parseFragmentPlace(frag)
+	}
 	bases := []string{v.cwd}
+	if p := a.state.Project(a.state.ActiveProject); p != nil {
+		bases = append(bases, p.Root)
+		bases = append(bases, p.Extra...)
+	}
 	go func() {
-		path := resolveLink(name, bases, nil)
+		path := resolveLink(clean, bases, nil)
 		if path == "" {
-			a.post(func() { a.notify(Tf("Couldn't find %s", name)) })
+			a.post(func() { a.notify(Tf("Couldn't find %s", clean)) })
 			return
 		}
-		t := targetOf(path, 0, 0)
+		t := targetOf(path, line, col)
 		a.post(func() { a.openTarget(t) })
 	}()
 }

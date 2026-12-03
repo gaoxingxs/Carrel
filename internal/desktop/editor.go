@@ -3,8 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	neturl "net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -101,28 +99,35 @@ func (a *App) markdownView(c *ui.Context, d *document) {
 // followLink opens a link of a Markdown file: a heading of it, a page in
 // the browser, or a file beside it here.
 func (a *App) followLink(d *document, url string) {
-	switch {
-	case strings.HasPrefix(url, "#"):
+	if strings.HasPrefix(url, "#") {
 		d.md.Anchor = url
 		d.md.AnchorVersion++
-	case strings.Contains(url, "://") || strings.HasPrefix(url, "mailto:"):
-		go func() { _ = mygo.Shell.OpenExternal(url) }()
-	default:
-		path, _, _ := strings.Cut(url, "#")
-		if p, err := neturl.PathUnescape(path); err == nil {
-			path = p
-		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(filepath.Dir(d.Path), filepath.FromSlash(path))
-		}
-		go func(target string) {
-			if info, err := os.Stat(target); err != nil || info.IsDir() {
-				revealFile(target)
-				return
-			}
-			a.post(func() { a.openDocument(target, filepath.Base(target), nil) })
-		}(path)
+		return
 	}
+	raw, frag, _ := strings.Cut(url, "#")
+	name, ok := linkName(raw)
+	if !ok {
+		go func() { _ = mygo.Shell.OpenExternal(url) }()
+		return
+	}
+	name, line, col := splitPlace(name)
+	if line == 0 && frag != "" {
+		line, col = parseFragmentPlace(frag)
+	}
+	bases := []string{filepath.Dir(d.Path)}
+	if p := a.state.Project(a.state.ActiveProject); p != nil {
+		bases = append(bases, p.Root)
+		bases = append(bases, p.Extra...)
+	}
+	go func() {
+		path := resolveDirect(name, bases)
+		if path == "" {
+			a.post(func() { a.notify(Tf("Couldn't find %s", name)) })
+			return
+		}
+		t := targetOf(path, line, col)
+		a.post(func() { a.openTarget(t) })
+	}()
 }
 
 // openDocument shows a file in the editor, or its changes against old when
