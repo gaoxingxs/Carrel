@@ -35,6 +35,16 @@ func (a *App) phoneDirectory() []remote.DirectoryEntry {
 			remote.DirectoryEntry{Kind: "project", ID: p.ID, Name: p.Name, Path: p.Root},
 			remote.DirectoryEntry{Kind: "checkout", ID: workspace.CheckoutKey(p.ID, ""), Project: p.ID, Name: p.Name, Path: p.Root, Branch: a.mainBranches[p.ID], Launch: launch})
 	}
+	hasGeneral := slices.ContainsFunc(a.state.Sessions, func(s workspace.Session) bool { return workspace.IsGeneralProject(s.ProjectID) }) ||
+		slices.ContainsFunc(a.terminals, func(t workspace.Session) bool { return workspace.IsGeneralProject(t.ProjectID) })
+	if hasGeneral {
+		gp := a.generalProject()
+		projects[gp.ID] = gp
+		launch := append([]string{"Shell"}, a.phoneLaunchable()...)
+		entries = append(entries,
+			remote.DirectoryEntry{Kind: "project", ID: gp.ID, Name: gp.Name, Path: gp.Root},
+			remote.DirectoryEntry{Kind: "checkout", ID: workspace.CheckoutKey(gp.ID, ""), Project: gp.ID, Name: gp.Name, Path: gp.Root, Launch: launch})
+	}
 	for _, w := range a.state.Worktrees {
 		if _, ok := projects[w.ProjectID]; !ok {
 			continue
@@ -142,7 +152,7 @@ func (h phoneHost) History(ctx context.Context, id string) ([]byte, int, int, er
 			return source{}
 		}
 		record := h.a.state.Session(id)
-		if record == nil || h.a.state.Project(record.ProjectID) == nil {
+		if record == nil || h.a.sessionProject(record.ProjectID) == nil {
 			return source{}
 		}
 		return source{true, slices.Clone(h.a.historyPending[id]), record.Cols, record.Rows}
@@ -182,7 +192,7 @@ func (h phoneHost) Conversation(ctx context.Context, id string) (remote.Conversa
 				s = h.a.state.Session(l.SessionID)
 			}
 		}
-		if s == nil || h.a.state.Project(s.ProjectID) == nil {
+		if s == nil || h.a.sessionProject(s.ProjectID) == nil {
 			return result{}
 		}
 		_, l := h.a.sessionTerminal(s.ID)

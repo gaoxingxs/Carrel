@@ -285,7 +285,8 @@ export class Detail {
     });
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
-      if (!this.canAnswer || this.closed || document.hidden || this.draft.pending || !this.input.value.trim() || this.agent?.lifecycle && this.agent.lifecycle !== "running") return;
+      const missingRun = this.protocol?.includes("chat-stream/1") && !this.agent?.runId;
+      if (!this.canAnswer || this.closed || document.hidden || this.draft.pending || !this.input.value.trim() || missingRun || this.agent?.lifecycle && this.agent.lifecycle !== "running") return;
       this.draft.text = this.input.value;
       if (this.linkState !== "on") this.draft.error = w.offline;
       else if (!submitDraft(this.draft, this.send, this.id, () => this.state?.saveDraft(this.id, this.draft)) && !this.draft.error) this.draft.error = w.offline;
@@ -441,7 +442,7 @@ export class Detail {
   // before a terminal just started reaches it.
   update(agent, linkState) {
     const w = this.words;
-    const changedRun = this.agent && (this.agent.runId !== agent?.runId || this.agent.lifecycle !== agent?.lifecycle);
+    const changedRun = Boolean((this.agent || agent) && (this.agent?.runId !== agent?.runId || this.agent?.lifecycle !== agent?.lifecycle));
     this.agent = agent;
     this.linkState = linkState;
     this.renderSubmission();
@@ -529,7 +530,8 @@ export class Detail {
     if (!this.sendButton) return;
     const d = this.draft, pending = d.pending;
     this.input.readOnly = !!pending;
-    this.sendButton.disabled = !!pending || !d.text.trim() || this.linkState !== "on" || !this.canAnswer || !!this.agent?.lifecycle && this.agent.lifecycle !== "running";
+    const missingRun = this.protocol?.includes("chat-stream/1") && !this.agent?.runId;
+    this.sendButton.disabled = !!pending || !d.text.trim() || this.linkState !== "on" || !this.canAnswer || missingRun || !!this.agent?.lifecycle && this.agent.lifecycle !== "running";
     this.sendNote.replaceChildren();
     const text = pending ? this.linkState !== "on" ? this.words.sendDisconnected : pending.state === "unknown" ? this.words.sendUnknown : this.words.sending : this.words[d.error] || d.error;
     this.sendNote.hidden = !text;
@@ -548,10 +550,23 @@ export class Detail {
     if (this.draft.pending.state !== "unknown") this.submissionTimer = setTimeout(() => this.pollSubmission(), 2000);
   }
 
+  rebind(id, agent, linkState) {
+    if (!id || id === this.id) return;
+    this.suspend();
+    this.id = id;
+    this.draft.id = id;
+    this.saveDraft();
+    this.update(agent, linkState);
+    if (linkState === "on") this.reopen();
+  }
+
   resumeTerm() {
     if (this.tab !== "term" || document.hidden || this.closed) return;
     if (this.agent?.lifecycle === "stopped" && !this.protocol?.includes("history/1")) {
       this.termNote(this.words.termEnded);
+      return;
+    }
+    if (this.agent?.lifecycle !== "stopped" && this.protocol?.includes("terminal-stream/1") && !this.agent?.runId) {
       return;
     }
     // Fetch and parse the renderer while the encrypted subscription is opening.

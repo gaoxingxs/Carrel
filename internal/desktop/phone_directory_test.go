@@ -153,3 +153,76 @@ func TestPhoneDirectoryDoesNotReadUnopenedBodies(t *testing.T) {
 		t.Fatal("removed project remained accessible")
 	}
 }
+
+func TestPhoneDirectoryIncludesGeneralChatSessions(t *testing.T) {
+	a := testApp(t)
+	gp := a.generalProject()
+	tid := workspace.ID()
+	sid := "Codex:general-1"
+	a.terminals = append(a.terminals, workspace.Session{
+		ID:        tid,
+		ProjectID: workspace.GeneralProjectID,
+		Agent:     "Codex",
+		Name:      "General Codex",
+		Cwd:       gp.Root,
+	})
+	a.live[tid] = &liveSession{
+		Running:   true,
+		RunID:     "run-general-codex",
+		SessionID: sid,
+	}
+	defer delete(a.live, tid)
+	a.state.Sessions = append(a.state.Sessions, workspace.Session{
+		ID:         sid,
+		ProjectID:  workspace.GeneralProjectID,
+		Agent:      "Codex",
+		Name:       "General Codex",
+		Cwd:        gp.Root,
+		ExternalID: "general-1",
+	})
+
+	entries := a.phoneDirectory()
+	var foundProject, foundSession bool
+	for _, e := range entries {
+		if e.Kind == "project" && e.ID == workspace.GeneralProjectID {
+			foundProject = true
+		}
+		if e.Kind == "session" && e.ID == sid {
+			foundSession = true
+			if e.RunID != "run-general-codex" || e.TerminalID != tid || e.State != "running" {
+				t.Fatalf("unexpected general session directory entry: %+v", e)
+			}
+		}
+	}
+	if !foundProject || !foundSession {
+		t.Fatalf("expected general project and session in phoneDirectory, got %+v", entries)
+	}
+
+	tt := ui.NewTester(func(c *ui.Context) { a.drainUpdates() }, 100, 100)
+	type convResult struct {
+		src remote.ConversationSource
+		err error
+	}
+	done := make(chan convResult, 1)
+	go func() {
+		src, err := (phoneHost{a}).Conversation(context.Background(), sid)
+		done <- convResult{src, err}
+	}()
+	var got convResult
+	finished := false
+	waitUI(t, tt, func() bool {
+		if finished {
+			return true
+		}
+		select {
+		case got = <-done:
+			finished = true
+			return true
+		default:
+			return false
+		}
+	})
+	if got.err != nil || got.src.Agent != "Codex" || !got.src.Running {
+		t.Fatalf("Conversation(general) = %+v, %v", got.src, got.err)
+	}
+}
