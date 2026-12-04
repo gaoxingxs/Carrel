@@ -98,10 +98,10 @@ type liveSession struct {
 	phoneRun          string
 }
 type projectForm struct {
-	TaskID                       string // return to this task after adding its first project
-	Open                         bool
-	ID, Name, Root, Extra, Error string
-	Saving                       bool
+	TaskID                                string // return to this task after adding its first project
+	Open                                  bool
+	ID, Name, Root, Extra, GroupID, Error string
+	Saving                                bool
 }
 type sessionForm struct {
 	Open                              bool
@@ -254,13 +254,17 @@ type App struct {
 	fsearch fileSearch
 	// overview shows every running agent in the center, over the
 	// terminal; agentFilter narrows it to a group (0 all).
-	overview    bool
-	agentFilter int
-	watch       *fsnotify.Watcher
-	watchCancel context.CancelFunc
-	watchReady  bool
-	gitCancel   context.CancelFunc
-	lastRefresh time.Time
+	overview         bool
+	agentFilter      int
+	newChat          newChatState
+	groupForm        groupForm
+	runningCollapsed bool
+	generalCollapsed bool
+	watch            *fsnotify.Watcher
+	watchCancel      context.CancelFunc
+	watchReady       bool
+	gitCancel        context.CancelFunc
+	lastRefresh      time.Time
 	// worktreesChecked: when a refresh last read the project's worktrees;
 	// file changes refresh often, and Git's list seldom changes.
 	worktreesChecked time.Time
@@ -800,6 +804,7 @@ func (a *App) selectProject(id string) {
 	a.files = map[string][]workspace.Entry{}
 	a.resetWatch(*p)
 	a.overview = false
+	a.newChat.Open = false
 	a.preview = nil
 	if file != nil && slices.Contains(a.fileTabs, file) {
 		a.preview = file
@@ -1027,13 +1032,14 @@ func (a *App) editProject(id string) {
 		a.projectForm.Name = p.Name
 		a.projectForm.Root = p.Root
 		a.projectForm.Extra = strings.Join(p.Extra, "\n")
+		a.projectForm.GroupID = p.GroupID
 	}
 }
 func (a *App) saveProject() {
 	f := a.projectForm
 	a.projectForm.Saving = true
 	go func() {
-		p, err := workspace.NormalizeProject(workspace.Project{ID: f.ID, Name: f.Name, Root: f.Root, Extra: strings.Split(f.Extra, "\n")})
+		p, err := workspace.NormalizeProject(workspace.Project{ID: f.ID, Name: f.Name, Root: f.Root, Extra: strings.Split(f.Extra, "\n"), GroupID: f.GroupID})
 		a.post(func() {
 			a.projectForm.Saving = false
 			if err != nil {

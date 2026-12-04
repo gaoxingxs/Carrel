@@ -98,8 +98,8 @@ func commandWithPrompt(agent, program, args string, p workspace.Project, prompt 
 }
 
 func (a *App) newSessionForm() {
-	if a.state.Project(a.state.ActiveProject) == nil {
-		a.editProject("")
+	if a.sessionProject(a.state.ActiveProject) == nil {
+		a.openNewChat()
 		return
 	}
 	agent := a.state.LastAgent
@@ -146,6 +146,7 @@ func (a *App) startAgentIn(p *workspace.Project, agent, name, program, args stri
 		return err
 	}
 	a.state.ActiveSession = s.ID
+	a.newChat.Open = false
 	a.overview = false
 	a.hideUsage()
 	a.tasks.Open = false
@@ -410,6 +411,7 @@ func (a *App) selectSession(id string) {
 		a.state.ActiveSession = tid
 	}
 	a.releaseHistories()
+	a.newChat.Open = false
 	a.overview = false
 	a.preview = nil
 	a.previewRequest++
@@ -450,13 +452,14 @@ func (a *App) restartSession(id string) {
 	if s == nil {
 		return
 	}
-	p := a.state.Project(s.ProjectID)
+	p := a.sessionProject(s.ProjectID)
 	if p == nil {
 		return
 	}
 	if tid, l := a.sessionTerminal(id); l != nil && l.Running {
 		a.followWorktree(s.ProjectID, s.Cwd)
 		a.state.ActiveSession = tid
+		a.newChat.Open = false
 		return
 	}
 	copy, err := a.resumeSessionProcess(id)
@@ -466,6 +469,7 @@ func (a *App) restartSession(id string) {
 	}
 	a.followWorktree(copy.ProjectID, copy.Cwd)
 	a.state.ActiveSession = copy.ID
+	a.newChat.Open = false
 	a.overview = false
 	a.save()
 }
@@ -477,7 +481,7 @@ func (a *App) resumeSessionProcess(id string, prepared ...workspace.Session) (wo
 	if s == nil {
 		return workspace.Session{}, errors.New("session_gone")
 	}
-	p := a.state.Project(s.ProjectID)
+	p := a.sessionProject(s.ProjectID)
 	if p == nil {
 		return workspace.Session{}, errors.New("project_gone")
 	}

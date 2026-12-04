@@ -73,6 +73,7 @@ func (a *App) selectTab(id string) {
 		a.splitID = a.state.ActiveSession
 	}
 	a.state.ActiveSession = id
+	a.newChat.Open = false
 	a.overview = false
 	a.preview = nil
 	a.previewRequest++

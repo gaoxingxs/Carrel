@@ -170,7 +170,7 @@ func (a *App) chatFor(id string) *chatView {
 		}
 	}
 	if v.cwd == "" {
-		if p := a.state.Project(s.ProjectID); p != nil {
+		if p := a.sessionProject(s.ProjectID); p != nil {
 			v.cwd = p.Root
 		}
 	}
@@ -207,7 +207,7 @@ func (a *App) syncChatViews() {
 			delete(a.chats, id)
 			continue
 		}
-		shown := a.devices.selected == "" && !a.usage.Open && !a.tasks.Open && !a.overview && a.preview == nil && (id == a.state.ActiveSession || id == a.splitID)
+		shown := a.devices.selected == "" && !a.usage.Open && !a.tasks.Open && !a.overview && !a.newChat.Open && a.preview == nil && (id == a.state.ActiveSession || id == a.splitID)
 		active := shown && !v.terminal
 		if active != v.active {
 			v.active = active
@@ -247,7 +247,7 @@ func (a *App) syncChatViews() {
 // its project's.
 func (a *App) chatBases(s *workspace.Session) []string {
 	bases := []string{s.Cwd}
-	if p := a.state.Project(s.ProjectID); p != nil {
+	if p := a.sessionProject(s.ProjectID); p != nil {
 		bases = append(bases, p.Roots()...)
 	}
 	return bases

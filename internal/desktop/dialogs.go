@@ -72,6 +72,7 @@ func (a *App) dialogs(c *ui.Context) {
 	a.pushDialog(c)
 	a.usageDialogs(c)
 	a.taskDialogs(c)
+	a.groupDialog(c)
 	modal(c, "project-dialog", &a.projectForm.Open, 590, func() {
 		f := &a.projectForm
 		title := T("Add project")
@@ -97,6 +98,24 @@ func (a *App) dialogs(c *ui.Context) {
 			ui.TextArea(c.Key("extra-roots"), &f.Extra).Label(T("Extra folders")).Placeholder(T("One per line: a parent folder, or another project's")).Height(96).FontSize(textBody)
 			button(c, "choose-extra", T("Add folders…")).OnClick(func() { a.pickDirectory(true) })
 		})
+		if len(a.state.ProjectGroups) > 0 {
+			field(c, T("Group"), func() {
+				ids := make([]string, 0, len(a.state.ProjectGroups)+1)
+				ids = append(ids, "")
+				for _, g := range a.state.ProjectGroups {
+					ids = append(ids, g.ID)
+				}
+				dropdownOf(c, "project-group", &f.GroupID, ids, func(id string) string {
+					if id == "" {
+						return T("Ungrouped")
+					}
+					if g := a.state.ProjectGroup(id); g != nil {
+						return g.Name
+					}
+					return id
+				}, T("Ungrouped")).Label(T("Group")).FillWidth()
+			})
+		}
 		if f.Error != "" {
 			ui.Text(c, f.Error).TextColor(red).FontSize(textBody)
 		}

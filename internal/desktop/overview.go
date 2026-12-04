@@ -64,7 +64,9 @@ func (a *App) agentCards() []agentCard {
 			card.Name = agent
 		}
 		cwd := a.terminalCwd(id, l)
-		if p := a.state.Project(t.ProjectID); p != nil {
+		if workspace.IsGeneralProject(t.ProjectID) {
+			card.Project = T("General")
+		} else if p := a.state.Project(t.ProjectID); p != nil {
 			card.Project = p.Name
 			// Use this terminal's checkout, even when the project navigator
 			// has selected another one. Branches are already cached off-thread.
@@ -100,6 +102,7 @@ func (a *App) agentCards() []agentCard {
 func (a *App) showOverview() {
 	a.hideUsage()
 	a.tasks.Open = false
+	a.newChat.Open = false
 	a.overview = true
 	a.focusMode = false
 	a.preview = nil
@@ -117,7 +120,7 @@ func (a *App) toggleOverview() {
 
 // overviewShown: the board is in front.
 func (a *App) overviewShown() bool {
-	return !a.usage.Open && !a.tasks.Open && a.overview && a.preview == nil
+	return !a.usage.Open && !a.tasks.Open && !a.newChat.Open && a.overview && a.preview == nil
 }
 
 // overviewTab is the first tab of the title bar, which shows the board,

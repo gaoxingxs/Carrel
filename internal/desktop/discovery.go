@@ -184,6 +184,9 @@ func (a *App) projectForCwd(cwd string) string {
 			}
 		}
 	}
+	if id == "" && a.store != nil && workspace.Within(a.generalChatDir(), cwd) {
+		return workspace.GeneralProjectID
+	}
 	return id
 }
 
