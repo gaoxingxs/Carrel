@@ -288,7 +288,7 @@ func (a *App) runningAgentsSection(c *ui.Context) {
 			row.Background(fillHover)
 		}
 		row.Transition(fade).Children(func() {
-			btn := ui.ButtonBase(c.Key("running-agents-board")).Label(T("Agents")).Tooltip(T("Agents") + " · " + shortcut("A")).
+			btn := ui.ButtonBase(c.Key("running-agents-board")).Label(T("Agents")).Tooltip(T("Agents")+" · "+shortcut("A")).
 				Height(heightRow).Grow(1).MinWidth(0).Justify(ui.Start).Padding(0, 8).Gap(8).TextColor(muted)
 			if front {
 				btn.TextColor(accentInk)

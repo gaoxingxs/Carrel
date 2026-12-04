@@ -61,17 +61,17 @@ type Session struct {
 type State struct {
 	Tasks []Task `json:"tasks,omitempty"`
 	// CoreKey follows the workspace when its data directory changes.
-	CoreKey       string     `json:"coreKey,omitempty"`
-	Worktrees     []Worktree `json:"worktrees,omitempty"`
+	CoreKey       string         `json:"coreKey,omitempty"`
+	Worktrees     []Worktree     `json:"worktrees,omitempty"`
 	Version       int            `json:"version"`
 	ProjectGroups []ProjectGroup `json:"projectGroups,omitempty"`
 	Projects      []Project      `json:"projects"`
-	Sessions      []Session  `json:"sessions"`
-	ActiveProject string     `json:"activeProject,omitempty"`
-	ActiveSession string     `json:"activeSession,omitempty"`
-	SidebarWidth  float32    `json:"sidebarWidth"`
-	CenterPercent float32    `json:"centerPercent"`
-	FontSize      float32    `json:"fontSize"`
+	Sessions      []Session      `json:"sessions"`
+	ActiveProject string         `json:"activeProject,omitempty"`
+	ActiveSession string         `json:"activeSession,omitempty"`
+	SidebarWidth  float32        `json:"sidebarWidth"`
+	CenterPercent float32        `json:"centerPercent"`
+	FontSize      float32        `json:"fontSize"`
 	// UIFontSize is the interface's text size, a baseline of 12 to 16;
 	// the terminal keeps FontSize.
 	UIFontSize float32 `json:"uiFontSize,omitempty"`

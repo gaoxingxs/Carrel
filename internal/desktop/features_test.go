@@ -3,6 +3,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -191,7 +192,10 @@ func TestGeneralChatInDataDirAndNewChatPage(t *testing.T) {
 
 	// Starting a conversation with no project runs in Carrel's data directory.
 	a.state.LocalTerminals = true
-	a.state.Shell = []string{"/bin/sh", "-c", "sleep 2"}
+	a.state.Shell = []string{"powershell.exe", "-NoLogo", "-NoProfile"}
+	if runtime.GOOS != "windows" {
+		a.state.Shell = []string{"/bin/sh"}
+	}
 	if err := a.startNewConversation("", "Shell", ""); err != nil {
 		t.Fatalf("startNewConversation without project failed: %v", err)
 	}
