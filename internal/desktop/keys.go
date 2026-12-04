@@ -59,6 +59,7 @@ func (a *App) keyBindings() []keyBinding {
 		{"General", "Command palette", appMod, ui.KeyK, "K", a.openPalette},
 		{"General", "Settings", ui.Cmd, ui.KeyComma, ",", a.openSettings},
 		{"General", "Keyboard shortcuts", appMod, ui.KeySlash, "/", a.toggleKeysDialog},
+		{"General", "New conversation", appMod, ui.KeyL, "L", a.openNewChat},
 		{"General", "Add project", appMod, ui.KeyO, "O", func() { a.editProject("") }},
 		{"General", "Refresh files and Git", appMod, ui.KeyR, "R", func() { a.refreshCatalog(); a.fsearch.stale = true; a.refresh() }},
 		{"Tabs", "New terminal", appMod, ui.KeyT, "T", a.createTerminal},

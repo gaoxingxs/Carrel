@@ -14,12 +14,23 @@ import (
 	"time"
 )
 
+// GeneralProjectID is the virtual project ID for conversations started without
+// selecting a user project; their working directory lives under Carrel's data directory.
+const GeneralProjectID = "__carrel_general__"
+
+type ProjectGroup struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Collapsed bool   `json:"collapsed,omitempty"`
+}
+
 type Project struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Root     string   `json:"root"`
 	Extra    []string `json:"extra,omitempty"`
 	Worktree string   `json:"worktree,omitempty"`
+	GroupID  string   `json:"groupId,omitempty"`
 }
 
 func (p Project) Roots() []string { return append([]string{p.Root}, p.Extra...) }
@@ -52,8 +63,9 @@ type State struct {
 	// CoreKey follows the workspace when its data directory changes.
 	CoreKey       string     `json:"coreKey,omitempty"`
 	Worktrees     []Worktree `json:"worktrees,omitempty"`
-	Version       int        `json:"version"`
-	Projects      []Project  `json:"projects"`
+	Version       int            `json:"version"`
+	ProjectGroups []ProjectGroup `json:"projectGroups,omitempty"`
+	Projects      []Project      `json:"projects"`
 	Sessions      []Session  `json:"sessions"`
 	ActiveProject string     `json:"activeProject,omitempty"`
 	ActiveSession string     `json:"activeSession,omitempty"`
@@ -268,6 +280,19 @@ func Resolve(p Project, root, relative string) (string, error) {
 		return "", errors.New(i18n.T("The path leads outside the project"))
 	}
 	return full, nil
+}
+
+func (s *State) ProjectGroup(id string) *ProjectGroup {
+	for i := range s.ProjectGroups {
+		if s.ProjectGroups[i].ID == id {
+			return &s.ProjectGroups[i]
+		}
+	}
+	return nil
+}
+
+func IsGeneralProject(id string) bool {
+	return id == GeneralProjectID
 }
 
 func (s *State) Project(id string) *Project {
