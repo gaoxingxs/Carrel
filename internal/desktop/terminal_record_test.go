@@ -162,8 +162,10 @@ func TestActiveShellSnapshotStaysInTabsUntilStopped(t *testing.T) {
 	tt.Frame()
 	for _, row := range a.sidebarRows() {
 		if row.Session != nil && row.Session.ID == id {
-			return
+			t.Fatal("stopped shell snapshot should remain hidden from sidebar")
 		}
 	}
-	t.Fatal("stopped shell history disappeared")
+	if entry := directorySession(t, a, id); entry.State != "stopped" {
+		t.Fatal("hiding stopped shell from sidebar lost remote directory history", entry)
+	}
 }

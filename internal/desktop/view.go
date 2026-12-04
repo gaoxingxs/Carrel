@@ -516,13 +516,11 @@ func (a *App) sidebarRows() []sidebarRow {
 		buckets[i] = buckets[i][:0]
 	}
 	for _, j := range order {
-		// A live shell belongs to the terminal tabs. Older snapshots (or a
-		// restored stopped shell) remain durable for remote access, but must
-		// not appear as another conversation while the shell is running.
+		// Plain terminal snapshots remain durable in state for remote access,
+		// but should not clutter the desktop sidebar conversation list
+		// (whether running or stopped).
 		if s := &sessions[j]; s.Origin == "terminal" && s.Agent == "Shell" {
-			if l := a.live[s.ID]; l != nil && l.Running && !l.History && (l.SessionID == "" || l.SessionID == s.ID) {
-				continue
-			}
+			continue
 		}
 		if k, ok := a.slots[sessions[j].ProjectID]; ok {
 			buckets[k] = append(buckets[k], j)
