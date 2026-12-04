@@ -453,8 +453,8 @@ type sidebarRow struct {
 	Scope     *checkoutGroup
 	Depth     int
 	Project   *workspace.Project
-	Session  *workspace.Session
-	Count    int
+	Session   *workspace.Session
+	Count     int
 	// Nth is a session's place under its project, from 0.
 	Nth int
 	// More counts a project's sessions folded away, or Less folds them

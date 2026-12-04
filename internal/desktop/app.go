@@ -260,11 +260,11 @@ type App struct {
 	groupForm        groupForm
 	runningCollapsed bool
 	generalCollapsed bool
-	watch       *fsnotify.Watcher
-	watchCancel context.CancelFunc
-	watchReady  bool
-	gitCancel   context.CancelFunc
-	lastRefresh time.Time
+	watch            *fsnotify.Watcher
+	watchCancel      context.CancelFunc
+	watchReady       bool
+	gitCancel        context.CancelFunc
+	lastRefresh      time.Time
 	// worktreesChecked: when a refresh last read the project's worktrees;
 	// file changes refresh often, and Git's list seldom changes.
 	worktreesChecked time.Time
