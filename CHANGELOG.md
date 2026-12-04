@@ -1,5 +1,23 @@
 # 更新记录
 
+## 0.8.0 · 2026-12-04
+
+### 中文
+
+- 项目列表新增分组功能，支持创建/编辑/删除分组、折叠展开、拖拽归组与排序，以及通过右键菜单或项目弹窗管理分组。
+- 将运行中的 Agent 从顶栏标签左侧移至侧边栏项目上方独立区块，支持折叠、展示运行与等待计数，并可一键进入 Agent 总览看板。
+- 新增无项目通用聊天，工作目录位于 Carrel 数据目录下的 `chats` 文件夹，支持自动发现对话记录、恢复历史会话与独立侧栏区块展示。
+- 侧边栏左上角搜索上方新增「开始会话」入口与独立新对话页面，支持可选项目（默认无项目）、Agent 快捷选择与多行初始提示词输入。
+- 修复普通终端快照在关闭或停止后出现在左侧消息列表的问题，同时保留远程端终端历史访问能力。
+
+### English
+
+- Added collapsible project groups in the sidebar with drag-and-drop assignment and reordering, context-menu actions, and group selection in the project dialog.
+- Moved running agents out of the tab bar into a dedicated collapsible section above Projects in the sidebar, with status badges and quick access to the Agents overview board.
+- Added projectless general chats stored in Carrel's data directory (`chats`), complete with automatic transcript discovery, history resumption, and a dedicated sidebar section.
+- Added a top-left "New conversation" entry above Search that opens a dedicated new-conversation page with optional project selection, quick agent chips, and a multi-line prompt composer.
+- Hid plain terminal snapshots from the desktop sidebar conversation list whether running or stopped, while keeping remote directory history intact.
+
 ## 0.7.1 · 2026-12-03
 
 ### 中文
