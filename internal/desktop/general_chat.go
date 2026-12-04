@@ -192,7 +192,15 @@ func (a *App) newChatButton(c *ui.Context) {
 // generalSessions returns all conversations under Carrel's data directory,
 // newest first.
 func (a *App) generalSessions() []workspace.Session {
-	return a.state.ProjectSessions(workspace.GeneralProjectID)
+	all := a.state.ProjectSessions(workspace.GeneralProjectID)
+	out := make([]workspace.Session, 0, len(all))
+	for _, s := range all {
+		if s.Origin == "terminal" && s.Agent == "Shell" {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // generalChatsSection renders projectless chats in the sidebar above Projects
