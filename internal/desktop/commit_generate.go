@@ -32,11 +32,13 @@ func (a *App) commitGenerationControls(c *ui.Context, d *commitDraft, staged int
 		if d.Generating {
 			iconButtonWith(c, "commit-generate-cancel", T("Cancel"), func() { spinner(c, 14) }).Size(26, 26).OnClick(d.cancelGeneration)
 		} else {
+			// Do not disable on a.loading: background watcher refreshes are read-only
+			// and generateCommitMessage reads and verifies its own index snapshot.
 			iconButtonWith(c, "commit-generate", T("Generate commit message"), func() {
 				mark, col := brand(selected)
 				ui.Icon(c, mark).Size(18, 18).TextColor(col)
 			}).Size(26, 26).Tooltip(selected + " · " + T("Generate commit message")).
-				Disabled(a.gitWriting() || a.loading || staged == 0 || conflicts).OnClick(a.generateCommitMessage)
+				Disabled(a.gitWriting() || staged == 0 || conflicts).OnClick(a.generateCommitMessage)
 		}
 		iconButton(c, "commit-agent", "down", T("Commit message agent")).Size(20, 26).Disabled(d.Generating || d.Busy).
 			PopoverMenuButton(func(m *ui.Menu) {

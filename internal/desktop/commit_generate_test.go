@@ -74,11 +74,15 @@ func TestCommitGenerationUI(t *testing.T) {
 			return "", ctx.Err()
 		}
 	}
+	// Simulate a background watcher refresh overlapping the click: generation
+	// reads its own index snapshot and must not be blocked by read-only loading.
+	a.loading = true
 	clickCommitGenerate(t, tt)
 	d := a.currentCommitDraft()
 	if !d.Generating {
 		t.Fatalf("Generate did not start: %+v", d)
 	}
+	a.loading = false
 	waitCommitUI(t, tt, func() bool { return len(started) > 0 })
 	input := <-started
 	if !strings.HasPrefix(input, "Pi\n") || !strings.Contains(input, "STAGED_GENERATION") {
