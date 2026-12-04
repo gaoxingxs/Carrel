@@ -125,6 +125,8 @@ func (a *App) paletteItems() []paletteItem {
 	action(T("Start agent…"), "", "spark", a.newSessionForm)
 	action(T("Worktrees"), shortcut("N"), "branch", a.openWorktrees)
 	action(T("Add project"), shortcut("O"), "folder", func() { a.editProject("") })
+	action(T("New conversation"), shortcut("L"), "new-chat", a.openNewChat)
+	action(T("New group"), "", "folder-plus", func() { a.openGroupForm("") })
 	action(T("All agents"), shortcut("A"), "grid", a.showOverview)
 	action(T("Tasks"), shortcut("D"), "check", a.showTasks)
 	action(T("Usage"), "", "usage", a.showUsage)

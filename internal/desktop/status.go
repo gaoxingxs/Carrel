@@ -449,6 +449,7 @@ func (a *App) reveal(id string) {
 		a.snapshotTerminal(a.state.ActiveSession, old)
 	}
 	a.state.ActiveSession = id
+	a.newChat.Open = false
 	a.overview = false
 	a.preview = nil
 	a.previewRequest++
