@@ -257,6 +257,19 @@ function sessionsChanged() {
         title: e.state === "stopped" ? words.sessionStopped : old.title };
     });
     board = { ...legacyBoard, projects, agents };
+    if (detail && !agents.some(a => a.id === detail.id)) {
+      const rebound = agents.find(a =>
+        a.lifecycle === "running" && (
+          a.terminalId && (a.terminalId === detail.id || detail.agent?.terminalId && a.terminalId === detail.agent.terminalId) ||
+          detail.agent?.runId && a.runId === detail.agent.runId
+        )
+      );
+      if (rebound) {
+        detail.rebind(rebound.id, rebound, linkEl.dataset.state);
+        if (history.state?.agent) history.replaceState({ agent: rebound.id, project }, "");
+        saveView();
+      }
+    }
   }
   renderOperation();
   render();
@@ -427,10 +440,12 @@ function answer(id, key, fp) {
 }
 
 function openAgent(id, { tab, fresh, replace = false, animate = true } = {}) {
+  const matched = board && (board.agents.find((x) => x.id === id) || board.agents.find((x) => x.terminalId === id));
+  if (matched && matched.id !== id) id = matched.id;
   let kept;
   try { kept = viewState?.session(id); }
   catch (error) { toast(words.deviceStateFailed); return; }
-  const a = board && board.agents.find((x) => x.id === id);
+  const a = matched;
   if (a && a.shell) tab = "term";
   let nextDetail;
   try {
@@ -990,9 +1005,9 @@ function onMessage(m) {
   switch (m.t) {
     case "board":
       legacyBoard = m;
-      board = m;
+      if (!sessions?.supports("directory/1")) board = m;
       sessionsChanged();
-      askPrompts();
+      if (board) askPrompts();
       return;
     case "prompt":
       if (m.prompt) prompts.set(m.id, m.prompt);
