@@ -154,7 +154,7 @@ func (a *App) titleBar(c *ui.Context) {
 		ui.ScrollHorizontal(c.Key("tabs")).Shrink(1).MinWidth(0).Height(titleBarHeight).Children(func() {
 			ui.Row(c).Height(titleBarHeight).Gap(2).Children(func() { a.tabs(c) })
 		})
-		if a.state.Project(a.state.ActiveProject) != nil {
+		if a.sessionProject(a.state.ActiveProject) != nil {
 			iconButton(c, "new", "plus", T("New terminal")+" · "+shortcut("T")).OnClick(a.createTerminal)
 			iconButton(c, "agent", "spark", T("Start agent…")).OnClick(a.newSessionForm)
 		}
@@ -211,6 +211,7 @@ func (a *App) sidebar(c *ui.Context) {
 			if a.deviceView() != nil {
 				return
 			}
+			a.newChatButton(c)
 			a.searchEntry(c)
 			a.tasksButton(c)
 		})
@@ -223,6 +224,8 @@ func (a *App) sidebar(c *ui.Context) {
 			a.sidebarFoot(c)
 			return
 		}
+		a.runningAgentsSection(c)
+		a.generalChatsSection(c)
 		a.projectsHeading(c)
 		rows := a.sidebarRows()
 		if cap(a.sideItems) < len(rows) {
@@ -235,6 +238,12 @@ func (a *App) sidebar(c *ui.Context) {
 		for i, r := range rows {
 			id := ""
 			switch {
+			case r.Group != nil:
+				id = "g-" + r.Group.ID
+				parent = id
+			case r.Ungrouped:
+				id = "g-ungrouped"
+				parent = id
 			case r.Project != nil:
 				id = "p-" + r.Project.ID
 				parent = id
@@ -256,6 +265,11 @@ func (a *App) sidebar(c *ui.Context) {
 		front := a.frontSession()
 		foldingList(c, "projects:"+a.search, &a.sideList, items, func(it sidebarItem) any { return it.key }, func(it sidebarItem) float32 {
 			switch {
+			case it.row.Group != nil, it.row.Ungrouped:
+				if it.spaced {
+					return groupHeaderHeight + 6
+				}
+				return groupHeaderHeight
 			case it.row.Project != nil:
 				if it.spaced {
 					return projectHeight + projectSpacing
@@ -272,7 +286,11 @@ func (a *App) sidebar(c *ui.Context) {
 			}
 		}, func(it sidebarItem) {
 			r := it.row
-			if r.Project != nil {
+			if r.Group != nil {
+				a.groupHeader(c, *r.Group, r.Count, it.spaced)
+			} else if r.Ungrouped {
+				a.ungroupedHeader(c, r.Count, it.spaced)
+			} else if r.Project != nil {
 				a.projectHeader(c, *r.Project, r.Count, it.spaced, front)
 			} else if r.Checkout != nil {
 				a.checkoutHeader(c, r.Checkout, r.Count)
@@ -372,11 +390,12 @@ func (a *App) projectsHeading(c *ui.Context) {
 				icon(c, name).Size(14, 14).ContentTransition(ui.ContentTransition{})
 			}).Size(24, 24).OnClick(func() { a.foldAll(name == "fold") })
 		}
+		toneButton(c, "add-group", T("New group"), tone, func() { icon(c, "folder-plus").Size(14, 14) }).Size(24, 24).OnClick(func() { a.openGroupForm("") })
 		toneButton(c, "add-project", T("Add project"), tone, func() { icon(c, "plus").Size(14, 14) }).Size(24, 24).OnClick(func() { a.editProject("") })
 	})
 }
 
-// anyOpen: some project lists its sessions.
+// anyOpen: some project lists its sessions, or some group is expanded.
 func (a *App) anyOpen() bool {
 	for _, p := range a.state.Projects {
 		if a.open[p.ID] {
@@ -386,14 +405,26 @@ func (a *App) anyOpen() bool {
 	return false
 }
 
-// foldAll folds every project, or unfolds them all.
+// foldAll folds every project, or unfolds them all (expanding groups too).
 func (a *App) foldAll(fold bool) {
+	groupChanged := false
+	if !fold {
+		for i := range a.state.ProjectGroups {
+			if a.state.ProjectGroups[i].Collapsed {
+				a.state.ProjectGroups[i].Collapsed = false
+				groupChanged = true
+			}
+		}
+	}
 	for _, p := range a.state.Projects {
 		if fold {
 			delete(a.open, p.ID)
 		} else if !a.open[p.ID] {
 			a.unfold(p.ID)
 		}
+	}
+	if groupChanged {
+		a.save()
 	}
 }
 
@@ -416,10 +447,12 @@ func (a *App) toggleOpen(id string) {
 const sessionIndent = 18
 
 type sidebarRow struct {
-	Checkout *checkoutGroup
-	Scope    *checkoutGroup
-	Depth    int
-	Project  *workspace.Project
+	Group     *workspace.ProjectGroup
+	Ungrouped bool
+	Checkout  *checkoutGroup
+	Scope     *checkoutGroup
+	Depth     int
+	Project   *workspace.Project
 	Session  *workspace.Session
 	Count    int
 	// Nth is a session's place under its project, from 0.
@@ -497,7 +530,7 @@ func (a *App) sidebarRows() []sidebarRow {
 	}
 	a.buckets = buckets
 	rows := a.rows[:0]
-	for i := range projects {
+	appendProject := func(i int) bool {
 		p := &projects[i]
 		all := query == "" || strings.Contains(strings.ToLower(p.Name), query)
 		// A search lists every match, folded or not.
@@ -509,17 +542,17 @@ func (a *App) sidebarRows() []sidebarRow {
 			rows, count = a.checkoutRows(rows, p, buckets[i], query, all, open)
 			if count == 0 && !all && len(rows) == header+1 {
 				rows = rows[:header]
-				continue
+				return false
 			}
 			rows[header].Count = count
-			continue
+			return true
 		}
 		count, hidden := 0, 0
 		fold := query == "" && !a.showAll[p.ID]
 		rows, count, hidden = a.sessionTreeRows(rows, buckets[i], query, all, open, fold, 0)
 		if count == 0 && !all {
 			rows = rows[:header]
-			continue
+			return false
 		}
 		rows[header].Count = count
 		switch {
@@ -530,6 +563,60 @@ func (a *App) sidebarRows() []sidebarRow {
 			rows = append(rows, sidebarRow{More: hidden, Of: p})
 		case query == "" && a.showAll[p.ID] && count > sessionsShown:
 			rows = append(rows, sidebarRow{Less: true, Of: p})
+		}
+		return true
+	}
+	if len(a.state.ProjectGroups) == 0 {
+		for i := range projects {
+			appendProject(i)
+		}
+	} else {
+		validGroups := make(map[string]bool, len(a.state.ProjectGroups))
+		for gi := range a.state.ProjectGroups {
+			g := &a.state.ProjectGroups[gi]
+			validGroups[g.ID] = true
+			var members []int
+			for i := range projects {
+				if projects[i].GroupID == g.ID {
+					members = append(members, i)
+				}
+			}
+			if query != "" && len(members) == 0 {
+				continue
+			}
+			gHeader := len(rows)
+			rows = append(rows, sidebarRow{Group: g, Count: len(members)})
+			if g.Collapsed && query == "" {
+				continue
+			}
+			shown := 0
+			for _, idx := range members {
+				if appendProject(idx) {
+					shown++
+				}
+			}
+			if query != "" && shown == 0 {
+				rows = rows[:gHeader]
+			}
+		}
+		var ungrouped []int
+		for i := range projects {
+			if projects[i].GroupID == "" || !validGroups[projects[i].GroupID] {
+				ungrouped = append(ungrouped, i)
+			}
+		}
+		if len(ungrouped) > 0 {
+			uHeader := len(rows)
+			rows = append(rows, sidebarRow{Ungrouped: true, Count: len(ungrouped)})
+			shown := 0
+			for _, idx := range ungrouped {
+				if appendProject(idx) {
+					shown++
+				}
+			}
+			if query != "" && shown == 0 {
+				rows = rows[:uHeader]
+			}
 		}
 	}
 	a.rows = rows
@@ -650,6 +737,7 @@ func (a *App) projectHeader(c *ui.Context, p workspace.Project, count int, space
 			if files := fileManager(); m.Item(openLabel(files)).Icon(menuIcon("folder")).Chosen() {
 				a.openProjectIn(p, files)
 			}
+			a.groupMenuItems(m, p)
 			m.Separator()
 			if m.Item(T("Edit project")).Icon(menuIcon("settings")).Chosen() {
 				a.editProject(p.ID)
@@ -789,6 +877,7 @@ func (a *App) moveProject(id, to string) {
 		return
 	}
 	p := a.state.Projects[i]
+	p.GroupID = a.state.Projects[j].GroupID
 	a.state.Projects = slices.Insert(slices.Delete(a.state.Projects, i, i+1), j, p)
 	a.save()
 }
@@ -955,6 +1044,8 @@ func (a *App) stageKey(s *workspace.Session) string {
 	switch {
 	case a.preview != nil:
 		return "preview:" + a.preview.Title
+	case a.newChat.Open:
+		return "new-chat"
 	case a.overview:
 		return "overview"
 	case s == nil:
@@ -966,6 +1057,10 @@ func (a *App) stageKey(s *workspace.Session) string {
 func (a *App) stage(c *ui.Context, s *workspace.Session) {
 	if a.preview != nil {
 		a.previewView(c)
+		return
+	}
+	if a.newChat.Open {
+		a.newChatView(c)
 		return
 	}
 	if a.overview {
