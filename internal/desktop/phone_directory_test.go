@@ -153,3 +153,41 @@ func TestPhoneDirectoryDoesNotReadUnopenedBodies(t *testing.T) {
 		t.Fatal("removed project remained accessible")
 	}
 }
+
+func TestPhoneDirectoryIncludesGeneralChatSessions(t *testing.T) {
+	a := testApp(t)
+	gp := a.generalProject()
+	tid := fixtureTerminal(t, a, gp)
+	a.terminals[0].Agent = "Codex"
+	a.live[tid].RunID = "run-general-codex"
+	sid := "Codex:general-1"
+	a.state.Sessions = append(a.state.Sessions, workspace.Session{
+		ID:         sid,
+		ProjectID:  workspace.GeneralProjectID,
+		Agent:      "Codex",
+		Name:       "General Codex",
+		Cwd:        gp.Root,
+		ExternalID: "general-1",
+	})
+	a.live[tid].SessionID = sid
+
+	entries := a.phoneDirectory()
+	var foundProject, foundSession bool
+	for _, e := range entries {
+		if e.Kind == "project" && e.ID == workspace.GeneralProjectID {
+			foundProject = true
+		}
+		if e.Kind == "session" && e.ID == sid {
+			foundSession = true
+			if e.RunID != "run-general-codex" || e.TerminalID != tid || e.State != "running" {
+				t.Fatalf("unexpected general session directory entry: %+v", e)
+			}
+		}
+	}
+	if !foundProject || !foundSession {
+		t.Fatalf("expected general project and session in phoneDirectory, got %+v", entries)
+	}
+	if src, err := (phoneHost{a}).Conversation(t.Context(), sid); err != nil || src.Agent != "Codex" || !src.Running {
+		t.Fatalf("Conversation(general) = %+v, %v", src, err)
+	}
+}
