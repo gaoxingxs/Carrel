@@ -35,7 +35,7 @@ func (a *App) currentProject() *workspace.Project {
 	if a.worktreeProject != nil && a.worktreeProject.ID == a.state.ActiveProject {
 		return a.worktreeProject
 	}
-	return a.state.Project(a.state.ActiveProject)
+	return a.sessionProject(a.state.ActiveProject)
 }
 
 func (a *App) setWorktreeProject() {
@@ -236,6 +236,10 @@ func (a *App) chooseWorktree(project, path string) {
 // followWorktree changes the file/Git context when a session is selected,
 // keeping its original checkout even after another workspace was selected.
 func (a *App) followWorktree(project, cwd string) {
+	if workspace.IsGeneralProject(project) {
+		a.selectGeneralProject()
+		return
+	}
 	p := a.state.Project(project)
 	if p == nil {
 		return
@@ -788,6 +792,9 @@ func (a *App) worktreeLaunchBlocked() bool {
 }
 
 func (a *App) inCurrentWorktree(s workspace.Session) bool {
+	if workspace.IsGeneralProject(a.state.ActiveProject) {
+		return workspace.IsGeneralProject(s.ProjectID)
+	}
 	p := a.state.Project(a.state.ActiveProject)
 	if p == nil || p.ID != s.ProjectID {
 		return false
