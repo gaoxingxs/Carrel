@@ -49,6 +49,7 @@ type phoneState struct {
 	// Tests replace the external client, keeping the actual UI lifecycle.
 	tunnelRun           func(context.Context, tunnel.Provider, int, func(string)) error
 	cloudflareRun       func(context.Context, int, tunnel.CloudflareOptions, string, func(string)) error
+	relayRun            func(context.Context, int, tunnel.RelayOptions, string, func(string)) error
 	cloudflareLogin     func(context.Context, func(string)) error
 	cloudflareConfigure func(context.Context, tunnel.CloudflareOptions, bool) error
 	cloudflareBusy      bool

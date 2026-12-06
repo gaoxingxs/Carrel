@@ -23,16 +23,19 @@ type Provider string
 const (
 	Cloudflare Provider = "cloudflare"
 	DevTunnel  Provider = "devtunnel"
+	Relay      Provider = "relay"
 )
 
-func (p Provider) Valid() bool { return p == Cloudflare || p == DevTunnel }
+func (p Provider) Valid() bool { return p == Cloudflare || p == DevTunnel || p == Relay }
 
 func (p Provider) Name() string {
-	if p == Cloudflare {
+	switch p {
+	case Cloudflare:
 		return "Cloudflare Tunnel"
-	}
-	if p == DevTunnel {
+	case DevTunnel:
 		return "Microsoft Dev Tunnels"
+	case Relay:
+		return "Custom Relay"
 	}
 	return string(p)
 }
