@@ -387,6 +387,7 @@ func (a *App) followTheme(c *ui.Context) {
 	case "light":
 		want = false
 	}
+	a.syncAppIcon(want)
 	preset := presetFor(a.state.Palette)
 	size := snapTextSize(a.state.UIFontSize)
 	if want == dark && a.theme != nil && preset.ID == paletteID && size == textBase {

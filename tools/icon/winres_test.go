@@ -18,7 +18,7 @@ func TestResourcesAreCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rendered, err := sysoFiles(root, "fold")
+	rendered, err := sysoFiles(root, "workbench")
 	if err != nil {
 		t.Fatal(err)
 	}

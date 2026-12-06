@@ -11,6 +11,9 @@ import (
 // Draw at the larger vector size before cropping; no bitmap upscaling blurs
 // the small, pixel-snapped marks. Colors, corners and shadows stay the same.
 func windowsIcon(size int, variant string) *image.RGBA {
+	if isBitmapVariant(variant) {
+		return drawBitmap(size, variant, true)
+	}
 	padding := int(math.Round(float64(size) * inset / (grid - 2*inset)))
 	padded := size + 2*padding
 	var source *image.RGBA

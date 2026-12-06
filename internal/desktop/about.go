@@ -71,7 +71,7 @@ func (s aboutState) status() (string, ui.Color) {
 func (a *App) aboutSettings(c *ui.Context) {
 	if a.settingShown(T("Version")) {
 		ui.Row(c.Key("about-app")).Gap(16).Padding(8, 0, 24, 0).Children(func() {
-			ui.Image(c, carrelMark).Size(52, 52).Shrink(0)
+			ui.Image(c, carrelMarkImage()).Size(52, 52).Shrink(0)
 			ui.Column(c).Gap(4).Children(func() {
 				ui.Text(c, "Carrel").FontSize(textDisplay).FontWeight(700)
 				version := T("Development build")

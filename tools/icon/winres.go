@@ -102,8 +102,8 @@ func sysoFiles(root, variant string) (map[string][]byte, error) {
 		return nil, err
 	}
 	_, ok := layered[variant]
-	if !ok {
-		return nil, fmt.Errorf("no layered mark %q", variant)
+	if !ok && !isBitmapVariant(variant) {
+		return nil, fmt.Errorf("no layered or bitmap mark %q", variant)
 	}
 	var images [][]byte
 	for _, size := range iconSizes {

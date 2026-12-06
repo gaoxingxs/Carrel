@@ -118,6 +118,9 @@ type historyWrite struct {
 }
 
 type App struct {
+	iconSynced      bool
+	iconDark        bool
+	iconApply       func(isDark bool, payload []byte)
 	searchIndex     *conversationsearch.Index
 	contentRevision uint64
 	sideSearch      contentSearch
@@ -536,11 +539,13 @@ func Run(data, legacy, project, smoke string) error {
 	mygo.App.WhenReady(func() {
 		// The ground the first frame paints, so that opening and resizing
 		// show no flash of the other theme.
+		startDark := a.state.Theme == "dark" || a.state.Theme == "" && mygo.Theme.IsDark()
 		ground := "#e9ebef"
-		if a.state.Theme == "dark" || a.state.Theme == "" && mygo.Theme.IsDark() {
+		if startDark {
 			ground = "#0b0e16"
 		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Carrel", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: ground, StateKey: "workspace", Content: ui.View(a.view)})
+		a.syncAppIcon(startDark)
 		a.win.OnClose(a.beforeClose)
 		a.win.OnClosed(a.shutdown)
 		a.focused = a.win.IsFocused()

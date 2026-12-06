@@ -286,7 +286,7 @@ func (a *App) newChatView(c *ui.Context) {
 			ui.Column(c.Key("new-chat-container")).FillWidth().MaxWidth(680).Gap(16).Children(func() {
 				// Header
 				ui.Column(c.Key("new-chat-header")).FillWidth().Center().Gap(8).Margin(0, 0, 4, 0).Children(func() {
-					ui.Image(c, carrelMark).Size(40, 40).Shrink(0)
+					ui.Image(c, carrelMarkImage()).Size(40, 40).Shrink(0)
 					ui.Text(c, T("Start a new conversation")).FontSize(textDisplay).FontWeight(700)
 				})
 

@@ -2,8 +2,8 @@
 // one is tapped. An alert's buttons answer the agent's menu: the page opens
 // and answers, only while the agent still shows that menu.
 
-const SHELL_CACHE = "carrel-shell-v1";
-const SHELL_FILES = ["/", "/index.html", "/style.css", "/manifest.json", "/icon.png", "/icon-192.png", "/dom.js", "/app.js"];
+const SHELL_CACHE = "carrel-shell-v2";
+const SHELL_FILES = ["/", "/index.html", "/style.css", "/manifest.json", "/icon.png", "/icon-dark.png", "/icon-192.png", "/icon-192-dark.png", "/dom.js", "/app.js"];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
