@@ -20,6 +20,9 @@ try {
     $setupName = "carrel-setup-$version-amd64.exe"
     $setup = Get-Item -LiteralPath (Join-Path $buildRoot $setupName)
     if ($setup.Length -eq 0) { throw 'Empty installer.' }
+    $relayName = "carrel-relay-$version-windows-amd64.exe"
+    $relay = Get-Item -LiteralPath (Join-Path $buildRoot $relayName)
+    if ($relay.Length -eq 0) { throw 'Empty carrel-relay binary.' }
 
     # Use MyGo's inventory, so the ZIP includes all runtime resources, but never
     # an installer, build bookkeeping, or stale files from another build.
@@ -50,6 +53,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($portable, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $false)
     Copy-Item -LiteralPath $setup.FullName -Destination (Join-Path $output $setupName)
+    Copy-Item -LiteralPath $relay.FullName -Destination (Join-Path $output $relayName)
 
     # Verify every archived file by digest, including the native terminal DLL.
     $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
@@ -72,7 +76,7 @@ try {
     }
     finally { $archive.Dispose() }
 
-    $assets = @(Get-Item -LiteralPath (Join-Path $output $setupName), $zipPath)
+    $assets = @(Get-Item -LiteralPath (Join-Path $output $setupName), $zipPath, (Join-Path $output $relayName))
     $sums = @($assets | ForEach-Object {
         '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
     })

@@ -28,14 +28,16 @@ class ReleaseAssetsTest(unittest.TestCase):
                 assets.collect(version, root / "in", root / "out")
                 sums = (root / "out/SHA256SUMS.txt").read_bytes()
                 self.assertNotIn(b"\r", sums)
-                self.assertEqual(len(sums.splitlines()), 10)
-                self.assertEqual(len(list((root / "out").iterdir())), 11)
+                self.assertEqual(len(sums.splitlines()), 15)
+                self.assertEqual(len(list((root / "out").iterdir())), 16)
                 for line in sums.decode().splitlines():
                     digest, name = line.split("  ")
                     self.assertEqual(digest, assets.file_digest(root / "out" / name))
                 if "rc" in version:
                     self.assertTrue((root / "out/carrel_0.3.0~rc.1_arm64.deb").exists())
                     self.assertTrue((root / "out/carrel-0.3.0~rc.1-1.aarch64.rpm").exists())
+                    self.assertTrue((root / "out/carrel-relay-0.3.0-rc.1-linux-amd64.tar.gz").exists())
+                    self.assertTrue((root / "out/carrel-relay-0.3.0-rc.1-windows-amd64.exe").exists())
 
     def test_refuses_missing_corrupt_extra_and_unsafe_assets(self):
         for mutation in ("missing_platform", "missing_asset", "corrupt", "extra", "duplicate", "traversal"):
@@ -60,11 +62,13 @@ class ReleaseAssetsTest(unittest.TestCase):
             root = Path(temp)
             build = root / "build"
             build.mkdir()
-            name = assets.asset_names("darwin-arm64", "0.3.0")[0]
-            (build / name).write_bytes(b"fixture disk image: hdiutil verifies the real DMG in CI")
+            names = assets.asset_names("darwin-arm64", "0.3.0")
+            for name in names:
+                (build / name).write_bytes(f"fixture {name}".encode())
             with patch.object(assets, "Path", side_effect=lambda value: root / value), patch.dict(assets.os.environ, {"GITHUB_STEP_SUMMARY": ""}):
                 assets.stage("darwin-arm64", "0.3.0", build, root / "out")
-                self.assertEqual((build / name).read_bytes(), (root / "out" / name).read_bytes())
+                for name in names:
+                    self.assertEqual((build / name).read_bytes(), (root / "out" / name).read_bytes())
                 with self.assertRaises(FileExistsError):
                     assets.stage("darwin-arm64", "0.3.0", build, root / "out")
 

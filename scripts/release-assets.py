@@ -19,13 +19,24 @@ def asset_names(platform, version):
         raise ValueError("Unknown release platform")
     arch = platform.split("-")[1]
     if platform == "windows-amd64":
-        return [f"carrel-setup-{version}-amd64.exe", f"Carrel-{version}-windows-amd64.zip"]
+        return [
+            f"carrel-setup-{version}-amd64.exe",
+            f"Carrel-{version}-windows-amd64.zip",
+            f"carrel-relay-{version}-windows-amd64.exe",
+        ]
     if platform.startswith("darwin-"):
-        return [f"carrel-{version}-{arch}.dmg"]
+        return [
+            f"carrel-{version}-{arch}.dmg",
+            f"carrel-relay-{version}-{platform}.tar.gz",
+        ]
     package_version = version.replace("-", "~", 1)
     rpm_arch = "x86_64" if arch == "amd64" else "aarch64"
-    return [f"carrel-{version}-linux-{arch}.tar.gz", f"carrel_{package_version}_{arch}.deb",
-            f"carrel-{package_version}-1.{rpm_arch}.rpm"]
+    return [
+        f"carrel-{version}-linux-{arch}.tar.gz",
+        f"carrel_{package_version}_{arch}.deb",
+        f"carrel-{package_version}-1.{rpm_arch}.rpm",
+        f"carrel-relay-{version}-{platform}.tar.gz",
+    ]
 
 
 def digest(stream):

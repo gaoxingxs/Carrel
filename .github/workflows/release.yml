@@ -144,6 +144,14 @@ jobs:
           test -s "$library"
           if [[ "$RUNNER_OS" == Windows ]]; then library=$(cygpath -am "$library"); else library="$PWD/$library"; fi
           echo "MYGO_GHOSTTY_VT=$library" >> "$GITHUB_ENV"
+      - name: Build carrel-relay
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            go build -trimpath -ldflags="-s -w" -o "dist/$RELEASE_PLATFORM/carrel-relay-$RELEASE_VERSION-$RELEASE_PLATFORM.exe" ./cmd/carrel-relay
+          else
+            go build -trimpath -ldflags="-s -w" -o "dist/$RELEASE_PLATFORM/carrel-relay" ./cmd/carrel-relay
+            tar -C "dist/$RELEASE_PLATFORM" -czf "dist/$RELEASE_PLATFORM/carrel-relay-$RELEASE_VERSION-$RELEASE_PLATFORM.tar.gz" carrel-relay
+          fi
       - name: Test with the packaged terminal library
         run: |
           test_runner=()
