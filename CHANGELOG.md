@@ -1,5 +1,17 @@
 # 更新记录
 
+## 0.9.1 · 2026-12-06
+
+### 中文
+
+- 替换应用图标为新版深浅色图标：macOS 支持静态 `Assets.car` 与运行时 Dock 深浅色图标切换，Windows / Linux 支持任务栏与标题栏随主题自动切换图标，桌面端应用内品牌图标与手机端 PWA 图标同步适配深浅色模式。
+- 修复自定义 WSS 中继客户端在服务端完成会话注册前提前回调就绪导致的竞态问题，在报告就绪前先完成一次 WebSocket `Ping/Pong` 握手确认。
+
+### English
+
+- Replaced app icons with new light and dark workbench artwork, adding macOS static `Assets.car` and runtime Dock light/dark switching, Windows/Linux theme-aware taskbar and title bar icons, theme-aware in-app marks, and mobile PWA light/dark icon support.
+- Fixed a startup race in the custom WSS relay client by waiting for an initial WebSocket ping/pong round-trip before reporting ready.
+
 ## 0.9.0 · 2026-12-06
 
 ### 中文
