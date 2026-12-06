@@ -1,5 +1,19 @@
 # 更新记录
 
+## 0.9.0 · 2026-12-06
+
+### 中文
+
+- 新增自建轻量级零信任 WSS 中继服务（`carrel-relay`），通过单条出站 WebSocket 控制连接同时复用手机端 HTTP 页面与端到端加密的 `/ws` 流量，解决国内环境下 Tailscale / Cloudflare Tunnel 延迟高的问题。
+- 在桌面端 **设置 → 设备访问** 中集成「自定义中继（Custom Relay）」隧道选项，支持配置中继地址、系统加密保存访问令牌及断线自动重连，并随 Release 自动产出全平台（Windows / macOS / Linux）预编译的 `carrel-relay` 二进制。
+- 修复手机端 Codex 会话发送消息偶发 `stale_or_unsupported_target` 以及终端视图无法加载的问题：将无项目通用聊天纳入手机目录、等待目录就绪后再替换看板、自动跟随会话 ID 重绑并拦截缺失 `runId` 的请求。
+
+### English
+
+- Added a lightweight, zero-trust self-hosted WSS relay (`carrel-relay`) that multiplexes mobile HTTP assets and end-to-end encrypted `/ws` traffic over a single outbound WebSocket control connection for low-latency remote access.
+- Integrated "Custom Relay" into desktop Settings → Phone Access with OS-protected token storage and automatic reconnection, and included prebuilt `carrel-relay` binaries for Windows, macOS, and Linux in Release artifacts.
+- Fixed mobile Codex `stale_or_unsupported_target` errors and blank terminal views by exposing general chat sessions in the phone directory, waiting for directory readiness before replacing the board, following rebound session IDs, and guarding requests missing `runId`.
+
 ## 0.8.0 · 2026-12-04
 
 ### 中文
