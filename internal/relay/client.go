@@ -157,9 +157,26 @@ func runOnce(ctx context.Context, endpoint, base, token string, localPort int, o
 		_ = conn.Close(websocket.StatusNormalClosure, "")
 	}()
 
-	onReady()
+	// Confirm one ping/pong round-trip so the server has registered this host
+	// session and entered its read loop before reporting ready.
+	readyDone := make(chan struct{})
+	go func() {
+		defer close(readyDone)
+		pctx, pcancel := context.WithTimeout(sctx, 5*time.Second)
+		defer pcancel()
+		if err := conn.Ping(pctx); err != nil {
+			scancel()
+			return
+		}
+		if sctx.Err() == nil {
+			onReady()
+		}
+	}()
 	go cs.pingLoop()
-	return cs.readLoop()
+	err = cs.readLoop()
+	scancel()
+	<-readyDone
+	return err
 }
 
 func (cs *clientSession) closeAllWS() {
