@@ -9,8 +9,20 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Carrel">
 <title>Carrel</title>
+<link rel="icon" href="icon.png" media="(prefers-color-scheme: light)">
+<link rel="icon" href="icon-dark.png" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.png">
-<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="apple-touch-icon" id="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<script>
+(() => {
+  const m = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+  const el = document.getElementById("apple-touch-icon");
+  if (!m || !el) return;
+  const sync = () => { el.href = m.matches ? "apple-touch-icon-dark.png" : "apple-touch-icon.png"; };
+  sync();
+  if (m.addEventListener) m.addEventListener("change", sync);
+})();
+</script>
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="style.css">
 <link rel="modulepreload" href="dom.js">
@@ -28,7 +40,7 @@
 </head>
 <body>
 <header class="bar">
-  <img class="mark" src="icon.png" alt="">
+  <picture><source srcset="icon-dark.png" media="(prefers-color-scheme: dark)"><img class="mark" src="icon.png" alt=""></picture>
   <select class="host" id="host" aria-label="Device"><option>Carrel</option></select>
   <button class="add-device" id="add-device" type="button" aria-label="Add device">+</button>
   <button class="add-device" id="save-device" type="button" aria-label="Save device link" hidden>↗</button>

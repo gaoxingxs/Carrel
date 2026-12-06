@@ -36,7 +36,7 @@ const (
 
 func main() {
 	out := flag.String("out", "resources/icon.png", "the PNG written")
-	variant := flag.String("variant", "fold", "the mark: fold, fold-dark, niche, c, bird, owl or cat")
+	variant := flag.String("variant", "workbench", "the mark: workbench, workbench-dark, fold, fold-dark, niche, c, bird, owl or cat")
 	size := flag.Int("size", grid, "its width and height in pixels")
 	syso := flag.Bool("syso", false, "write the executable's Windows resources, the icon at each size among them, beside main.go")
 	windows := flag.Bool("windows", false, "use the Windows icon's full tile footprint")
@@ -72,6 +72,9 @@ func main() {
 
 // draw renders the icon at size pixels square, at any size from its vectors.
 func draw(size int, variant string) *image.RGBA {
+	if isBitmapVariant(variant) {
+		return drawBitmap(size, variant, false)
+	}
 	paint, ok := marks[variant]
 	if _, l := layered[variant]; !ok && !l {
 		log.Fatalf("no mark %q", variant)

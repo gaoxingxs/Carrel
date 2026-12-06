@@ -158,7 +158,7 @@ func (a *App) deviceSidebar(c *ui.Context, v *deviceView) {
 func (a *App) deviceTitle(c *ui.Context, v *deviceView) {
 	bar := c.TitleBar()
 	ui.Row(c.Key("device-titlebar")).Height(max(bar.Height, titleBarHeight)).Padding(0, bar.Right+8, 0, bar.Left+14).Gap(10).AlignItems(ui.Center).DragWindow().Children(func() {
-		ui.Image(c, carrelMark).Size(18, 18).Shrink(0)
+		ui.Image(c, carrelMarkImage()).Size(18, 18).Shrink(0)
 		ui.Text(c, cmp.Or(v.target.Name, v.target.Endpoint)).FontSize(textLabel).SingleLine().Grow(1).MinWidth(0)
 		button(c, "local-device", T("This computer")).OnClick(func() { a.selectDevice("") })
 	})

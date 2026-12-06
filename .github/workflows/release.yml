@@ -135,6 +135,16 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             go run ./tools/icon -syso
           fi
+          if [[ "$RUNNER_OS" == macOS ]] && xcrun --find actool >/dev/null 2>&1; then
+            mkdir -p artifacts/macos-icon
+            if xcrun actool tools/icon/macos/AppIcon.xcassets --compile artifacts/macos-icon \
+              --output-format human-readable-text --platform macosx --target-device mac \
+              --minimum-deployment-target 13.0 --app-icon AppIcon \
+              --output-partial-info-plist artifacts/macos-icon/partial.plist && test -s artifacts/macos-icon/Assets.car; then
+              cp artifacts/macos-icon/Assets.car resources/Assets.car
+              python3 -c 'import json; p="mygo.json"; d=json.load(open(p)); d.setdefault("macos",{})["icon"]="resources/Assets.car"; json.dump(d,open(p,"w"),indent=2)'
+            fi
+          fi
           go tool mygo build -platform "$RELEASE_TARGET"
           case "$RUNNER_OS" in
             Windows) library="dist/$RELEASE_PLATFORM/ghostty-vt.dll" ;;

@@ -150,7 +150,7 @@ func (a *App) titleBar(c *ui.Context) {
 	// field's edge, a card's hairline, inset and padding in from the ground.
 	left := bar.Left + gutter + 1 + cardInset + 6
 	ui.Row(c.Key("titlebar")).Height(max(bar.Height, titleBarHeight)).Shrink(0).Padding(0, bar.Right+8, 0, left).Gap(2).AlignItems(ui.Center).Background(bg).DragWindow().Children(func() {
-		ui.Image(c, carrelMark).Size(18, 18).Shrink(0).Margin(0, 10, 0, 0)
+		ui.Image(c, carrelMarkImage()).Size(18, 18).Shrink(0).Margin(0, 10, 0, 0)
 		ui.ScrollHorizontal(c.Key("tabs")).Shrink(1).MinWidth(0).Height(titleBarHeight).Children(func() {
 			ui.Row(c).Height(titleBarHeight).Gap(2).Children(func() { a.tabs(c) })
 		})
@@ -1104,7 +1104,7 @@ func (a *App) welcome(c *ui.Context) {
 	col := ui.Column(c.Key("welcome")).Grow(1).FillWidth().Center().Padding(24, 16).Gap(14)
 	appear(c, col, ui.Pose{Y: 10, Fade: 1})
 	col.Children(func() {
-		ui.Image(c, carrelMark).Size(52, 52).Shrink(0)
+		ui.Image(c, carrelMarkImage()).Size(52, 52).Shrink(0)
 		ui.Text(c, T("Every agent in its place.")).FontSize(textDisplay).FontWeight(700).Margin(4, 0, 10, 0)
 		a.launcher(c)
 		ui.Row(c).Gap(24).Margin(14, 0, 0, 0).Children(func() {
