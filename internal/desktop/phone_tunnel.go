@@ -9,20 +9,26 @@ import (
 	"strconv"
 	"strings"
 
+	"carrel/internal/relay"
 	"carrel/internal/tunnel"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 func phoneTunnelProviders() []string {
-	return []string{tunnel.Cloudflare.Name(), tunnel.DevTunnel.Name()}
+	return []string{tunnel.Cloudflare.Name(), tunnel.DevTunnel.Name(), phoneTunnelName(string(tunnel.Relay))}
 }
 
-func phoneTunnelName(provider string) string { return tunnel.Provider(provider).Name() }
+func phoneTunnelName(provider string) string {
+	if tunnel.Provider(provider) == tunnel.Relay {
+		return T(tunnel.Relay.Name())
+	}
+	return tunnel.Provider(provider).Name()
+}
 
 func phoneTunnelProvider(name string) string {
-	for _, p := range []tunnel.Provider{tunnel.Cloudflare, tunnel.DevTunnel} {
-		if p.Name() == name {
+	for _, p := range []tunnel.Provider{tunnel.Cloudflare, tunnel.DevTunnel, tunnel.Relay} {
+		if p.Name() == name || phoneTunnelName(string(p)) == name {
 			return string(p)
 		}
 	}
@@ -81,7 +87,12 @@ func (a *App) startPhoneTunnel(login, github bool) {
 	if cfLogin == nil {
 		cfLogin = tunnel.LoginCloudflare
 	}
-	token, tokenDir := a.settings.cloudflareToken, filepath.Join(a.store.Dir, "phone")
+	relayOpts := a.phoneRelayOptions()
+	relayRun := p.relayRun
+	if relayRun == nil {
+		relayRun = tunnel.RunRelay
+	}
+	token, relayToken, tokenDir := a.settings.cloudflareToken, a.settings.relayToken, filepath.Join(a.store.Dir, "phone")
 	go func() {
 		defer close(done)
 		defer cancel()
@@ -141,7 +152,29 @@ func (a *App) startPhoneTunnel(login, github bool) {
 					p.srv.SetHosts(a.phoneHosts())
 				})
 			}
-			if provider == tunnel.Cloudflare && cf.Mode != tunnel.CloudflareQuick {
+			if provider == tunnel.Relay {
+				_, err = tunnel.RelayURL(relayOpts.URL)
+				if err == nil {
+					if relayToken != "" {
+						err = tunnel.SaveRelayToken(tokenDir, relayToken)
+						if err == nil {
+							a.post(func() {
+								if p.tunnelGeneration == generation {
+									a.settings.relayToken = ""
+								}
+							})
+						}
+					} else {
+						relayToken, err = tunnel.LoadRelayToken(tokenDir)
+						if errors.Is(err, os.ErrNotExist) {
+							err = errors.New(T("Enter a relay token"))
+						}
+					}
+				}
+				if err == nil {
+					err = relayRun(ctx, port, relayOpts, relayToken, ready)
+				}
+			} else if provider == tunnel.Cloudflare && cf.Mode != tunnel.CloudflareQuick {
 				_, err = tunnel.CloudflareURL(cf.URL)
 				if err == nil && cf.Mode == tunnel.CloudflareToken {
 					if token != "" {
@@ -190,6 +223,8 @@ func (a *App) phoneTunnelSettings(c *ui.Context) {
 	p := &a.phone
 	if provider == tunnel.Cloudflare {
 		a.cloudflareSettings(c)
+	} else if provider == tunnel.Relay {
+		a.relaySettings(c)
 	}
 	a.settingBlock(c, T("Tunnel connection"), heightControl, func() {
 		ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
@@ -231,6 +266,12 @@ func (a *App) phoneTunnelSettings(c *ui.Context) {
 					}
 					if errors.Is(p.tunnelErr, tunnel.ErrStartupTimeout) {
 						message = T("Tunnel connection timed out")
+					}
+					if errors.Is(p.tunnelErr, relay.ErrUnauthorized) {
+						message = T("Relay rejected the token")
+					}
+					if errors.Is(p.tunnelErr, relay.ErrInvalidRelay) {
+						message = T("Enter a valid relay URL")
 					}
 					ui.Text(c, message).FontSize(textBody).TextColor(red).Wrap().FillWidth().Tooltip(p.tunnelErr.Error())
 				}

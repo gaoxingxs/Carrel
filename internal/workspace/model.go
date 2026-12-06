@@ -147,6 +147,7 @@ type PhoneAccess struct {
 	CloudflareMode   string `json:"cloudflareMode,omitempty"`
 	CloudflareTunnel string `json:"cloudflareTunnel,omitempty"`
 	CloudflareURL    string `json:"cloudflareURL,omitempty"`
+	RelayURL         string `json:"relayURL,omitempty"`
 }
 
 // Tool is an app added to open the project in: Command, from PATH or a
