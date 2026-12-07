@@ -744,6 +744,7 @@ func (a *App) createTerminalIn(p *workspace.Project) {
 		return
 	}
 	a.state.ActiveSession = s.ID
+	a.newChat.Open = false
 	a.overview = false
 	a.preview = nil
 	a.previewRequest++

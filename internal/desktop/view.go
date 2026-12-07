@@ -225,7 +225,6 @@ func (a *App) sidebar(c *ui.Context) {
 			return
 		}
 		a.runningAgentsSection(c)
-		a.generalChatsSection(c)
 		a.projectsHeading(c)
 		rows := a.sidebarRows()
 		if cap(a.sideItems) < len(rows) {
@@ -306,6 +305,7 @@ func (a *App) sidebar(c *ui.Context) {
 				ui.Text(c, T("No matching projects or sessions")).FontSize(textBody).TextColor(muted).Padding(14, 8)
 			}
 		})
+		a.generalChatsSection(c)
 		a.sidebarFoot(c)
 	})
 }

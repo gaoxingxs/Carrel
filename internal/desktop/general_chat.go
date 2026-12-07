@@ -203,71 +203,90 @@ func (a *App) generalSessions() []workspace.Session {
 	return out
 }
 
-// generalChatsSection renders projectless chats in the sidebar above Projects
-// whenever at least one general conversation exists.
+// generalChatsSection renders projectless chats in the sidebar below Projects,
+// sharing the Projects heading typography and project add-button behavior.
 func (a *App) generalChatsSection(c *ui.Context) {
 	items := a.generalSessions()
-	if len(items) == 0 {
-		return
-	}
-	ui.Column(c.Key("general-chats")).Shrink(0).Padding(0, 4, 4, 4).Gap(1).Children(func() {
-		row := ui.Row(c.Key("general-chats-heading")).Height(heightRow).Shrink(0).Padding(0, 2, 0, 10).Gap(4)
+	ui.Column(c.Key("general-chats")).Shrink(0).Padding(4, 0, 4, 0).Gap(1).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
+		row := ui.Row(c.Key("general-chats-heading")).Height(heightRow).Shrink(0).Padding(0, 6, 0, 14).Gap(2)
 		row.Children(func() {
-			turn := float32(90)
-			if a.generalCollapsed {
-				turn = 0
+			title := ui.ButtonBase(c.Key("general-title")).Label(T("Chats")).Height(heightRow).Grow(1).MinWidth(0).Justify(ui.Start).Gap(0).TextColor(muted)
+			if len(items) > 0 && title.Hovered() {
+				title.TextColor(fg)
 			}
-			fold := ui.ButtonBase(c.Key("general-fold")).Label(T("Chats")).Height(heightRow).Grow(1).MinWidth(0).Justify(ui.Start).Gap(6).TextColor(muted)
-			if fold.Hovered() {
-				fold.TextColor(fg)
-			}
-			fold.Children(func() {
-				ic := icon(c, "chevron").Size(12, 12).TextColor(faint)
-				ic.Rotate(ic.AnimateTo("turn", turn, ui.Snappy))
+			title.Children(func() {
 				ui.Text(c, T("Chats")).FontSize(textBody).FontWeight(600).SingleLine()
-				ui.Box(c).Height(16).Padding(0, 5).Radius(8).Background(fg.Alpha(.06)).Center().Children(func() {
-					ui.Textf(c, "%d", len(items)).FontSize(textMicro).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
-				})
+				if n := len(items); n > 0 {
+					ui.Box(c).Height(16).Padding(0, 5).Radius(8).Background(fg.Alpha(.06)).Center().Margin(0, 0, 0, 4).Children(func() {
+						ui.Textf(c, "%d", n).FontSize(textMicro).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
+					})
+				}
 				ui.Box(c).Grow(1)
-				if a.generalCollapsed {
+				if a.generalCollapsed && len(items) > 0 {
 					a.projectActivity(c, workspace.GeneralProjectID)
 				}
-			}).OnClick(func() { a.generalCollapsed = !a.generalCollapsed })
+			})
+			if len(items) > 0 {
+				title.OnClick(func() { a.generalCollapsed = !a.generalCollapsed })
+			}
+
 			tone := faint
 			if row.Hovered() {
 				tone = muted
 			}
-			toneButton(c, "new-general-chat", T("New conversation"), tone, func() {
-				icon(c, "plus").Size(14, 14)
-			}).Size(24, 24).OnClick(a.openNewGeneralChat)
+			if len(items) > 0 {
+				turn := float32(90)
+				foldLabel := T("Collapse chats")
+				if a.generalCollapsed {
+					turn = 0
+					foldLabel = T("Expand chats")
+				}
+				toneButton(c, "general-fold", foldLabel, tone, func() {
+					ic := icon(c, "chevron").Size(12, 12)
+					ic.Rotate(ic.AnimateTo("turn", turn, ui.Snappy))
+				}).Size(24, 24).OnClick(func() { a.generalCollapsed = !a.generalCollapsed })
+			}
+			a.addButton(c, "new-general-chat", T("Chats"), 24, func() bool {
+				a.selectGeneralProject()
+				return workspace.IsGeneralProject(a.state.ActiveProject)
+			})
 		})
-		if a.generalCollapsed {
+		if len(items) == 0 || a.generalCollapsed {
 			return
 		}
 		limit := len(items)
 		if !a.showAll[workspace.GeneralProjectID] && limit > sessionsShown {
 			limit = sessionsShown
 		}
-		for i := 0; i < limit; i++ {
-			a.sessionRow(c, items[i], i, 0)
+		listContent := func() {
+			ui.Column(c.Key("general-chats-items")).FillWidth().Padding(0, 4, 0, 4).Gap(1).Children(func() {
+				for i := 0; i < limit; i++ {
+					a.sessionButton(c, items[i])
+				}
+				if len(items) > sessionsShown {
+					if !a.showAll[workspace.GeneralProjectID] {
+						rem := len(items) - limit
+						label := Tf("Show more · %d", rem)
+						e := ui.ButtonBase(c.Key("general-more")).Label(label).Height(heightSmall).Padding(0, 8).Radius(radiusControl).TextColor(faint)
+						if e.Hovered() {
+							e.Background(fillHover).TextColor(muted)
+						}
+						e.Children(func() { ui.Text(c, label).FontSize(textSmall) }).OnClick(func() { a.showAll[workspace.GeneralProjectID] = true })
+					} else {
+						label := T("Show less")
+						e := ui.ButtonBase(c.Key("general-less")).Label(label).Height(heightSmall).Padding(0, 8).Radius(radiusControl).TextColor(faint)
+						if e.Hovered() {
+							e.Background(fillHover).TextColor(muted)
+						}
+						e.Children(func() { ui.Text(c, label).FontSize(textSmall) }).OnClick(func() { a.showAll[workspace.GeneralProjectID] = false })
+					}
+				}
+			})
 		}
-		if len(items) > sessionsShown {
-			if !a.showAll[workspace.GeneralProjectID] {
-				rem := len(items) - limit
-				label := Tf("Show more · %d", rem)
-				e := ui.ButtonBase(c.Key("general-more")).Label(label).Height(heightSmall).Padding(0, 8).Margin(0, 0, 0, sessionIndent).Radius(radiusControl).TextColor(faint)
-				if e.Hovered() {
-					e.Background(fillHover).TextColor(muted)
-				}
-				e.Children(func() { ui.Text(c, label).FontSize(textSmall) }).OnClick(func() { a.showAll[workspace.GeneralProjectID] = true })
-			} else {
-				label := T("Show less")
-				e := ui.ButtonBase(c.Key("general-less")).Label(label).Height(heightSmall).Padding(0, 8).Margin(0, 0, 0, sessionIndent).Radius(radiusControl).TextColor(faint)
-				if e.Hovered() {
-					e.Background(fillHover).TextColor(muted)
-				}
-				e.Children(func() { ui.Text(c, label).FontSize(textSmall) }).OnClick(func() { a.showAll[workspace.GeneralProjectID] = false })
-			}
+		if limit > sessionsShown {
+			ui.Scroll(c.Key("general-chats-scroll")).MaxHeight(180).FillWidth().Children(listContent)
+		} else {
+			listContent()
 		}
 	})
 }

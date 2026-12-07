@@ -217,4 +217,59 @@ func TestGeneralChatInDataDirAndNewChatPage(t *testing.T) {
 	if s == nil || s.ProjectID != workspace.GeneralProjectID || !workspace.SamePath(s.Cwd, chatDir) {
 		t.Fatalf("general session invalid: %+v (want cwd %q)", s, chatDir)
 	}
+
+	// Add a non-shell general chat session so the Chats section shows its list and fold button.
+	a.state.Sessions = append(a.state.Sessions, workspace.Session{
+		ID:        "gen-chat-1",
+		ProjectID: workspace.GeneralProjectID,
+		Agent:     "Claude Code",
+		Name:      "Quick question",
+		Cwd:       chatDir,
+		Updated:   time.Now(),
+	})
+
+	tt = ui.NewTester(a.view, 1280, 800)
+	projHead, okProj := tt.Find("Projects")
+	chatsHead, okChats := tt.Find("Chats")
+	foldBtn, okFold := tt.Find("Collapse chats")
+	addBtn, okAdd := tt.Find("New terminal in Chats")
+	if !okProj || !okChats || !okFold || !okAdd {
+		t.Fatalf("missing chats section controls: proj=%v chats=%v fold=%v add=%v", okProj, okChats, okFold, okAdd)
+	}
+	if chatsHead.Y <= projHead.Y {
+		t.Fatalf("Chats (%v) should be below Projects (%v)", chatsHead, projHead)
+	}
+	if foldBtn.X <= chatsHead.X {
+		t.Fatalf("Collapse chats (%v) should sit to the right of Chats heading (%v)", foldBtn, chatsHead)
+	}
+	if addBtn.X <= foldBtn.X {
+		t.Fatalf("Chats add button (%v) should sit to the right of fold button (%v)", addBtn, foldBtn)
+	}
+	if !tt.HasText("Quick question") {
+		t.Fatal("general chat session not rendered under Chats")
+	}
+
+	// Clicking the right-side fold button collapses the Chats list.
+	click(t, tt, "Collapse chats")
+	if !a.generalCollapsed {
+		t.Fatal("clicking Collapse chats did not collapse chats section")
+	}
+	if tt.HasText("Quick question") {
+		t.Fatal("general chat session still shown after collapsing Chats")
+	}
+
+	// Clicking the Chats + button starts a session in the general chat directory (same as a project's + button).
+	a.state.ActiveProject = p.ID
+	prevActive := a.state.ActiveSession
+	click(t, tt, "New terminal in Chats")
+	if a.state.ActiveProject != workspace.GeneralProjectID {
+		t.Fatalf("ActiveProject after Chats + click = %q, want %q", a.state.ActiveProject, workspace.GeneralProjectID)
+	}
+	if a.state.ActiveSession == prevActive {
+		t.Fatal("clicking Chats + button did not start a new session")
+	}
+	s2 := a.terminalInfo(a.state.ActiveSession)
+	if s2 == nil || s2.ProjectID != workspace.GeneralProjectID || !workspace.SamePath(s2.Cwd, chatDir) {
+		t.Fatalf("session from Chats + invalid: %+v (want cwd %q)", s2, chatDir)
+	}
 }
