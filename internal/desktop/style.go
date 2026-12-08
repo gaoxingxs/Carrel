@@ -252,6 +252,8 @@ var icons = map[string]*ui.SVG{
 	"new-chat":        svg(`<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>`),
 	"plus":            svg(`<path d="M5 12h14M12 5v14"/>`),
 	"terminal":        svg(`<path d="m4 17 6-6-6-6M12 19h8"/>`),
+	"monitor":         svg(`<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>`),
+	"server":          svg(`<rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/>`),
 	"chevron":         svg(`<path d="m9 18 6-6-6-6"/>`),
 	"minus":           svg(`<path d="M5 12h14"/>`),
 	"fit":             svg(`<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>`),

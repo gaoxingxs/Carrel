@@ -88,15 +88,46 @@ func (a *App) devicePicker() {
 			}
 			return id
 		}
-		ui.Row().Key("device-picker").Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Row().Key("device-picker").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+			look := s.Of(s.Height(heightRow), s.Padding(0, 9), s.Gap(8), s.Align(s.Center),
+				s.Radius(radiusControl), s.Grow(1), s.MinWidth(0), themeStyle(func() s.Attr {
+					return s.TextColor(muted)
+				}))
+			content := func() {
+				modelDynamic(func() bool { return d.selected == "" }, func(local bool) {
+					glyph := "server"
+					if local {
+						glyph = "monitor"
+					}
+					icon(glyph).Style(s.Width(15), s.Height(15))
+				})
+				ui.Text(modelValue(func() string { return name(d.selected) })).Style(
+					themeStyle(func() s.Attr { return s.FontSize(textLabel) }),
+					s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				if len(d.targets) > 0 {
+					icon("down").Style(s.Width(12), s.Height(12))
+				}
+			}
 			if len(d.targets) == 0 {
 				// There is nothing to switch until the first target is saved.
 				// Avoid building and painting a dropdown on every local frame.
-				ui.Text(T("This computer")).Style(themeStyle(func() s.Attr {
-					return s.TextColor(muted)
-				}), s.Grow(1))
+				ui.Row().Style(look).Children(content)
 			} else {
-				dropdownOf("selected-device", &d.choice, values, name, "").Label(T("Devices")).Style(s.Grow(1)).OnChange(modelAction(func() { a.selectDevice(d.choice) }))
+				sel := ui.SelectBase(bindField(&d.choice))
+				sel.Trigger.Key("selected-device").Label(T("Devices")).Style(look,
+					themeStyle(func() s.Attr {
+						return s.Hover(s.Background(fillHover), s.TextColor(fg))
+					}), themeStyle(func() s.Attr {
+						return s.Focused(s.Background(fillHover), s.TextColor(fg))
+					}), s.Dynamic(func() s.Attr {
+						if sel.Open() {
+							return s.Of(s.Background(fillHover), s.TextColor(fg))
+						}
+						return s.Attr{}
+					}), fade).Children(content).
+					Tooltip(modelValue(func() string { return name(d.selected) })).
+					OnChange(modelAction(func() { a.selectDevice(d.choice) }))
+				selectOptions(sel, d.choice, values, name)
 			}
 			iconButton("add-device", "plus", T("Add device")).Disabled(modelValue(func() bool {
 				return !d.loaded || d.store == nil || d.busy
