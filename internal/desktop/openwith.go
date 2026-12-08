@@ -12,6 +12,7 @@ import (
 	"carrel/internal/procjob"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -200,21 +201,31 @@ var fileIcon = mygo.Shell.FileIcon
 
 // openerIcon shows o's picture: the one chosen for it, else its own icon,
 // else its program's.
-func (a *App) openerIcon(c *ui.Context, o opener, size float32) ui.Element {
-	path := a.state.OpenerIcons[o.ID]
-	if path == "" && o.Icon == "" {
-		path = o.Image
-	}
-	if path != "" {
-		if src := a.picture(path); src != nil {
-			return ui.Image(c, src).Size(size, size).Shrink(0)
-		}
-	}
-	name := o.Icon
-	if name == "" {
-		name = "app"
-	}
-	return icon(c, name).Size(size, size)
+func (a *App) openerIcon(o opener, size float32) ui.Element {
+	host := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true))
+	host.Children(func() {
+		modelDynamic(func() string {
+			path := a.state.OpenerIcons[o.ID]
+			if path == "" && o.Icon == "" {
+				path = o.Image
+			}
+			return path
+		}, func(path string) {
+			if path != "" {
+				a.picture(path)
+				modelShow(func() bool { return a.pictures[path] != nil }, func() {
+					ui.Image(modelValue(func() ui.ImageSource { return a.pictures[path] })).Style(s.Width(size), s.Height(size))
+				}, func() { icon("app").Style(s.Width(size), s.Height(size)) })
+			} else {
+				name := o.Icon
+				if name == "" {
+					name = "app"
+				}
+				icon(name).Style(s.Width(size), s.Height(size))
+			}
+		})
+	})
+	return host
 }
 
 // picture is the picture at path once read, which the first ask starts.
@@ -288,29 +299,33 @@ func openerMenuIcon(o opener) *mygo.MenuIcon {
 	return menuIcon("app")
 }
 
-func (a *App) openButton(c *ui.Context, list []opener) {
+func (a *App) openButton(list []opener) {
 	first := list[0]
-	ui.Row(c.Key("open-in")).Height(28).Radius(radiusControl).Children(func() {
-		iconButtonWith(c, "open-first", openLabel(first), func() { a.openerIcon(c, first, 16) }).Width(26).OnClick(func() { a.openIn(first) })
-		more := iconButton(c, "open-more", "down", T("Open with")).Width(16)
+	ui.Row().Key("open-in").Style(s.Height(28), s.Radius(radiusControl)).Children(func() {
+		iconButtonWith("open-first", openLabel(first), func() { a.openerIcon(first, 16) }).Style(s.Width(26)).OnClick(modelAction(func() { a.openIn(first) }))
+		more := iconButton("open-more", "down", T("Open with")).Style(s.Width(16))
 		more.PopoverMenuButton(func(m *ui.Menu) {
 			for _, o := range list {
-				if m.Item(o.label()).Icon(openerMenuIcon(o)).Chosen() {
+				m.Item(o.label()).Icon(openerMenuIcon(o)).OnClick(modelAction(func() {
 					a.openIn(o)
-				}
+				}))
 			}
 			m.Separator()
-			if m.Item(T("Choose apps…")).Icon(menuIcon("settings")).Chosen() {
+			m.Item(T("Choose apps…")).Icon(menuIcon("settings")).OnClick(modelAction(func() {
 				a.openSettingsAt(settingsEditor)
-			}
-		}, menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
+			}))
+		}, menuLook(ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: s.End}}))
 	})
 }
 
 // openerSetting lists the apps: those switched on show in the title bar's
 // menu, in this order, the first on the button. Each takes a picture of
 // the person's; those added are edited here.
-func (a *App) openerSetting(c *ui.Context) {
+func (a *App) openerSetting() {
+	modelSection(func() any { return []any{slices.Clone(a.openers), a.chosenIDs()} }, a.openerRows)
+}
+
+func (a *App) openerRows() {
 	chosen := a.chosenIDs()
 	var rows []opener
 	for _, id := range chosen {
@@ -332,61 +347,69 @@ func (a *App) openerSetting(c *ui.Context) {
 		a.state.Openers = list
 		a.save()
 	}
-	a.settingBlock(c, T("Open with"), 30, func() {
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
+	a.settingBlock(T("Open with"), 30, func() {
+		ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 			for i, o := range rows {
 				shown := i < on
 				name := o.label()
-				ui.Row(c.Key("opener-" + o.ID)).Height(30).Gap(8).Children(func() {
-					iconButtonWith(c, "icon", Tf("Choose an icon for %s", name), func() { a.openerIcon(c, o, 15) }).Size(24, 24).Margin(0, -4, 0, -4).OnClick(func() { a.pickOpenerIcon(o.ID) })
-					ui.Text(c, name).FontSize(textBody).Grow(1).SingleLine()
+				ui.Row().Key("opener-"+o.ID).Style(s.Height(30), s.Gap(8)).Children(func() {
+					iconButtonWith("icon", Tf("Choose an icon for %s", name), func() { a.openerIcon(o, 15) }).Style(s.Width(24), s.Height(24), s.Margin(0, -4, 0, -4)).OnClick(modelAction(func() { a.pickOpenerIcon(o.ID) }))
+					ui.Text(name).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textBody)
+					}), s.Grow(1), s.SingleLine(true))
 					if o.Argv == nil {
-						ui.Text(c, T("Not installed")).FontSize(textSmall).TextColor(faint)
+						ui.Text(T("Not installed")).Style(themeStyle(func() s.Attr {
+							return s.FontSize(textSmall)
+						}), themeStyle(func() s.Attr {
+							return s.TextColor(faint)
+						}))
 					}
 					if shown && on > 1 {
 						// The ends keep the room of the arrow they lack, so the
 						// arrows line up.
 						if i == 0 {
-							ui.Box(c).Size(24, 24)
+							ui.Box().Style(s.Width(24), s.Height(24))
 						} else {
-							iconButton(c, "up", "up", Tf("Move %s up", name)).Size(24, 24).OnClick(func() { swap(o.ID, rows[i-1].ID) })
+							iconButton("up", "up", Tf("Move %s up", name)).Style(s.Width(24), s.Height(24)).OnClick(modelAction(func() { swap(o.ID, rows[i-1].ID) }))
 						}
 						if i == on-1 {
-							ui.Box(c).Size(24, 24)
+							ui.Box().Style(s.Width(24), s.Height(24))
 						} else {
-							iconButton(c, "down", "down", Tf("Move %s down", name)).Size(24, 24).OnClick(func() { swap(o.ID, rows[i+1].ID) })
+							iconButton("down", "down", Tf("Move %s down", name)).Style(s.Width(24), s.Height(24)).OnClick(modelAction(func() { swap(o.ID, rows[i+1].ID) }))
 						}
 					}
-					more := iconButton(c, "more", "more", Tf("More for %s", name)).Size(24, 24)
+					more := iconButton("more", "more", Tf("More for %s", name)).Style(s.Width(24), s.Height(24))
 					more.PopoverMenuButton(func(m *ui.Menu) {
-						if m.Item(T("Choose icon…")).Icon(menuIcon("image")).Chosen() {
+						m.Item(T("Choose icon…")).Icon(menuIcon("image")).OnClick(modelAction(func() {
 							a.pickOpenerIcon(o.ID)
-						}
-						if a.state.OpenerIcons[o.ID] != "" && m.Item(T("Default icon")).Icon(menuIcon("refresh")).Chosen() {
-							a.setOpenerIcon(o.ID, "")
+						}))
+						if a.state.OpenerIcons[o.ID] != "" {
+							m.Item(T("Default icon")).Icon(menuIcon("refresh")).OnClick(modelAction(func() {
+								a.setOpenerIcon(o.ID, "")
+							}))
 						}
 						if o.Tool {
 							m.Separator()
-							if m.Item(T("Edit…")).Icon(menuIcon("edit")).Chosen() {
+							m.Item(T("Edit…")).Icon(menuIcon("edit")).OnClick(modelAction(func() {
 								a.editTool(o.ID)
-							}
-							if m.Item(T("Remove")).Icon(menuIcon("trash")).Chosen() {
+							}))
+							m.Item(T("Remove")).Icon(menuIcon("trash")).OnClick(modelAction(func() {
 								a.removeTool(o.ID)
-							}
+							}))
 						}
-					}, menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}))
+					}, menuLook(ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: s.End}}))
 					enabled := shown
-					ui.Switch(c.Key("on"), &enabled).Label(Tf("Show %s", name)).OnChange(func() {
+					ui.Switch(bindField(&enabled), "").Key("on").Label(Tf("Show %s", name)).OnChange(modelAction(func() {
 						list := slices.DeleteFunc(a.chosenIDs(), func(id string) bool { return id == o.ID })
 						if enabled {
 							list = append(list, o.ID)
 						}
 						a.state.Openers = list
 						a.save()
-					})
+					}))
 				})
 			}
-			button(c, "add-tool", T("Add app…")).Height(heightSmall).Margin(4, 0, 0, 0).AlignSelf(ui.Start).OnClick(func() { a.editTool("") })
+			button("add-tool", T("Add app…")).Style(s.Height(heightSmall), s.Margin(4, 0, 0, 0), s.AlignSelf(s.Start)).OnClick(modelAction(func() { a.editTool("") }))
 		})
 	})
 }
@@ -481,33 +504,46 @@ func joinArgs(args []string) string {
 	return strings.Join(out, " ")
 }
 
-func (a *App) toolDialog(c *ui.Context) {
-	modal(c, "tool-dialog", &a.toolForm.Open, 500, func() {
+func (a *App) toolDialog() {
+	modal("tool-dialog", &a.toolForm.Open, 500, func() {
 		f := &a.toolForm
 		title := T("Add app")
 		if f.ID != "" {
 			title = T("Edit app")
 		}
-		dialogTitle(c, title)
-		field(c, T("Name"), func() {
-			ui.TextInput(c.Key("tool-name"), &f.Name).Label(T("Name")).Height(heightControl).AutoFocus()
+		dialogTitle(title)
+		field(T("Name"), func() {
+			ui.TextInput(bindField(&f.Name)).Key("tool-name").Label(T("Name")).Style(s.Height(heightControl)).AutoFocus()
 		})
-		field(c, T("Program"), func() {
-			ui.Row(c).Gap(8).Children(func() {
-				ui.TextInput(c.Key("tool-command"), &f.Command).Label(T("Program")).Placeholder("winc").Height(heightControl).Grow(1)
-				button(c, "choose-program", T("Choose…")).OnClick(a.pickToolProgram)
+		field(T("Program"), func() {
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.TextInput(bindField(&f.Command)).Placeholder("winc").Key("tool-command").Label(T("Program")).Style(s.Height(heightControl), s.Grow(1))
+				button("choose-program", T("Choose…")).OnClick(modelAction(a.pickToolProgram))
 			})
 		})
-		field(c, T("Arguments"), func() {
-			ui.TextInput(c.Key("tool-args"), &f.Args).Label(T("Arguments")).Height(heightControl).Font(a.monoFont()).FontSize(textBody)
+		field(T("Arguments"), func() {
+			ui.TextInput(bindField(&f.Args)).Key("tool-args").Label(T("Arguments")).Style(s.Height(heightControl), s.Font(modelValue(a.monoFont)), themeStyle(func() s.Attr {
+				return s.FontSize(textBody)
+			}))
 		})
-		ui.Checkbox(c.Key("tool-one"), &f.One, T("Main folder only")).FontSize(textBody)
-		if f.Error != "" {
-			ui.Text(c, f.Error).TextColor(red).FontSize(textBody)
-		}
-		ui.Row(c).Gap(10).Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
-			button(c, "tool-cancel", T("Cancel")).OnClick(func() { f.Open = false })
-			primaryButton(c, "tool-save", T("Save")).OnClick(a.saveTool)
+		ui.Checkbox(bindField(&f.One), T("Main folder only")).Key("tool-one").Style(themeStyle(func() s.Attr {
+			return s.FontSize(textBody)
+		}))
+		modelShow(
+			func() bool {
+				return f.Error != ""
+			}, func() {
+				ui.Text(modelValue(func() string {
+					return f.Error
+				})).Style(themeStyle(func() s.Attr {
+					return s.TextColor(red)
+				}), themeStyle(func() s.Attr {
+					return s.FontSize(textBody)
+				}))
+			})
+		ui.Row().Style(s.Gap(10), s.Justify(s.End), s.Margin(8, 0, 0, 0)).Children(func() {
+			button("tool-cancel", T("Cancel")).OnClick(modelAction(func() { f.Open = false }))
+			primaryButton("tool-save", T("Save")).OnClick(modelAction(a.saveTool))
 		})
 	})
 }

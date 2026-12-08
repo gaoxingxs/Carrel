@@ -135,8 +135,9 @@ func (h *legacyDeviceTerminalHost) Watch(id string) (remote.Watcher, error) {
 }
 
 func TestDeviceTerminalUnavailableDoesNotSubscribe(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	s, _ := testDeviceServer(t, "No history", 1)
 	pairDeviceUI(t, a, tt, s)
 	click(t, tt, "No history session 0000")
@@ -148,11 +149,12 @@ func TestDeviceTerminalUnavailableDoesNotSubscribe(t *testing.T) {
 }
 
 func TestDeviceTerminalLegacyReopenIsolatesLateOutput(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	s, base := testDeviceServer(t, "Legacy", 1)
 	base.entries[2].State, base.entries[2].Terminal, base.entries[2].TerminalID = "running", "stream", "terminal"
 	h := &deviceTerminalTestHost{deviceTestHost: base}
@@ -182,6 +184,7 @@ func TestDeviceTerminalLegacyReopenIsolatesLateOutput(t *testing.T) {
 }
 
 func TestDeviceTerminalNativeModesAndNoAutomaticReplies(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -190,7 +193,7 @@ func TestDeviceTerminalNativeModesAndNoAutomaticReplies(t *testing.T) {
 	base.entries[2].State, base.entries[2].RunID, base.entries[2].Terminal = "running", "run", "stream"
 	h := &deviceTerminalTestHost{deviceTestHost: base}
 	s.SetHost(h)
-	tt := ui.NewTester(a.view, 1100, 780)
+	tt := newTester(t, a.view, 1100, 780)
 	pairDeviceUI(t, a, tt, s)
 	click(t, tt, "Display session 0000")
 	v := a.deviceView()
@@ -206,7 +209,7 @@ func TestDeviceTerminalNativeModesAndNoAutomaticReplies(t *testing.T) {
 	}()
 	for range 10 {
 		time.Sleep(10 * time.Millisecond)
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if h.text() != "" || tt.Clipboard() != "" {
 		t.Fatalf("automatic reply or clipboard side effect: %q / %q", h.text(), tt.Clipboard())
@@ -215,10 +218,10 @@ func TestDeviceTerminalNativeModesAndNoAutomaticReplies(t *testing.T) {
 	if !ok {
 		t.Fatal("native terminal missing")
 	}
-	tt.ClickAt(e.X+40, e.Y+40)
+	tt.ClickAt(ui.Point{X: e.X + 40, Y: e.Y + 40})
 	tt.Compose("中文输入", 4)
 	for range 3 {
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if h.text() != "" {
 		t.Fatal("IME composition was sent before commit")
@@ -232,9 +235,9 @@ func TestDeviceTerminalNativeModesAndNoAutomaticReplies(t *testing.T) {
 	h.output("\x1b[?1000h\x1b[?1006h")
 	for range 10 {
 		time.Sleep(10 * time.Millisecond)
-		tt.Frame()
+		publishFrame(tt)
 	}
-	tt.ClickAt(e.X+60, e.Y+60)
+	tt.ClickAt(ui.Point{X: e.X + 60, Y: e.Y + 60})
 	waitUI(t, tt, func() bool { return strings.Contains(h.text(), "\x1b[<0;") })
 	// A stale subscription cannot draw into this terminal or re-enable input.
 	stale, _ := json.Marshal(map[string]any{"t": "out", "id": dt.id, "runId": dt.run, "token": "old", "data": []byte("WRONG")})
@@ -250,7 +253,7 @@ func TestDeviceTerminalNativeModesAndNoAutomaticReplies(t *testing.T) {
 	dt.display.Send([]byte("FORBIDDEN"))
 	for range 10 {
 		time.Sleep(10 * time.Millisecond)
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if h.text() != before {
 		t.Fatal("watch-only input sent")
@@ -263,6 +266,7 @@ func TestDeviceTerminalNativeModesAndNoAutomaticReplies(t *testing.T) {
 }
 
 func TestDeviceTerminalControlledWindowsShellDetach(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" || os.Getenv("CARREL_TEST_HC") != "1" {
 		t.Skip("requires native terminal and controlled core")
 	}
@@ -288,7 +292,7 @@ func TestDeviceTerminalControlledWindowsShellDetach(t *testing.T) {
 	}
 	defer s.Stop()
 	a := testApp(t)
-	tt := ui.NewTester(func(c *ui.Context) { target.drain(); a.view(c) }, 1100, 780)
+	tt := newTester(t, func() { mountTestApp(target); a.view() }, 1100, 780)
 	waitUI(t, tt, func() bool { return target.live[session.ID].Address != "" })
 	address := target.live[session.ID].Address
 	pairDeviceUI(t, a, tt, s)
@@ -300,7 +304,7 @@ func TestDeviceTerminalControlledWindowsShellDetach(t *testing.T) {
 	if !ok {
 		t.Fatal("terminal missing")
 	}
-	tt.ClickAt(e.X+40, e.Y+40)
+	tt.ClickAt(ui.Point{X: e.X + 40, Y: e.Y + 40})
 	tt.Compose("中文测试", 4)
 	tt.Compose("", 0)
 	tt.Type("echo REMOTE_中文测试")

@@ -292,6 +292,7 @@ func validateLaunchPaths(s workspace.Session, p workspace.Project) error {
 
 // newTerminal makes a view of live: its program (Command) or core stream (Conn).
 func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (*terminal.Terminal, error) {
+	previousKey := opts.OnKey
 	if live.Conn != nil {
 		opts.ResizeByConn = true
 	}
@@ -355,11 +356,14 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 		return a.pasteFiles(live, d)
 	}
 	opts.OnKey = func(mods ui.Modifiers, key ui.Key) bool {
+		if a.terminalKey(mods, key) {
+			return true
+		}
 		live.lastInput = time.Now()
 		if key == ui.KeyEnter && mods == 0 {
 			live.lastSubmit = live.lastInput
 		}
-		return false
+		return previousKey != nil && previousKey(mods, key)
 	}
 	t, err := terminal.New(opts)
 	if err == nil && live.Conn != nil {
@@ -593,7 +597,7 @@ func (a *App) restoreSnapshot(id string, b []byte) {
 	if s == nil {
 		return
 	}
-	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), MinimumContrast: minContrast(), Font: a.terminalFont(), Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true,
+	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), MinimumContrast: minContrast(), Font: a.terminalFont(), Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true, OnKey: a.terminalKey,
 		OpenLink: func(link string) bool { return a.openTerminalLink(id, link) }})
 	if err != nil {
 		a.notify(err.Error())

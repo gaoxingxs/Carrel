@@ -14,6 +14,7 @@ import (
 )
 
 func TestPhoneCustomRelayEndToEnd(t *testing.T) {
+	ui.TakeTurn(t)
 	const secret = "my-custom-relay-secret-2026"
 	relayHandler, err := relay.NewServer(secret)
 	if err != nil {
@@ -32,7 +33,7 @@ func TestPhoneCustomRelayEndToEnd(t *testing.T) {
 	a.startPhone()
 	defer a.stopPhone()
 
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	waitUI(t, tt, func() bool {
 		return a.phone.tunnelURL == relaySrv.URL && !a.phone.tunnelStarting
 	})

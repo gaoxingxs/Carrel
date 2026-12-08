@@ -32,6 +32,7 @@ func writeSearchMessage(t testing.TB, path, id, role, text string) {
 }
 
 func TestChatFullSearchInlineHighlightAndTools(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 2)
 	path := a.state.Sessions[0].SourcePath
 	writeSearchMessage(t, path, "deep", "assistant", strings.Repeat("长正文。", 4000)+"针尖一处，再来针尖二处。")
@@ -41,16 +42,16 @@ func TestChatFullSearchInlineHighlightAndTools(t *testing.T) {
 	}
 	f.WriteString(`{"type":"assistant","uuid":"call","message":{"content":[{"type":"tool_use","id":"tool-id","name":"exec","input":{"cmd":"read"}}]}}` + "\n" + `{"type":"user","uuid":"result","message":{"content":[{"type":"tool_result","tool_use_id":"tool-id","content":"工具针尖结果"}]}}` + "\n")
 	f.Close()
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	v := waitChat(t, a, id, tt, 2)
 	tt.Key(ui.Cmd, ui.KeyF)
-	tt.Frame()
+	publishFrame(tt)
 	field, ok := tt.AccessByRole(ui.RoleTextField, T("Search messages"))
 	if !ok || field.Bounds.Y > 240 {
 		t.Fatalf("search not inline at top: %+v", field)
 	}
 	tt.Type("针尖")
-	tt.Frame()
+	publishFrame(tt)
 	waitUI(t, tt, func() bool {
 		return !v.find.search.busy && len(v.find.search.result.Hits) == 3 && v.find.focusHit != nil
 	})
@@ -74,7 +75,7 @@ func TestChatFullSearchInlineHighlightAndTools(t *testing.T) {
 	}
 	saveShot(t, tt, "search-chat.png")
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	publishFrame(tt)
 	if v.find.selected != 1 {
 		t.Fatal("Enter did not move to next occurrence")
 	}
@@ -93,31 +94,32 @@ func TestChatFullSearchInlineHighlightAndTools(t *testing.T) {
 		t.Fatal("search sent bytes to agent")
 	}
 	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
+	publishFrame(tt)
 	if v.outline || v.find.search.busy {
 		t.Fatal("search did not close")
 	}
 }
 
 func TestGlobalContentSearchScopeAndJump(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
 	p := workspace.Project{ID: "other", Name: "另一个项目", Root: t.TempDir()}
 	a.state.Projects = append(a.state.Projects, p)
 	path := filepath.Join(p.Root, "history.jsonl")
 	writeSearchMessage(t, path, "historical", "assistant", strings.Repeat("上下文", 700)+"跨项目唯一内容")
 	a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: "other-session", ProjectID: p.ID, Name: "历史记录", Agent: "Claude Code", SourcePath: path, Cwd: p.Root})
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitChat(t, a, id, tt, 1)
 	a.searchOpen = true
 	a.search = "跨项目唯一内容"
-	tt.Frame()
+	publishFrame(tt)
 	waitUI(t, tt, func() bool { return !a.sideSearch.busy && len(a.sideSearch.result.Hits) == 1 })
 	saveShot(t, tt, "search-sidebar.png")
 	click(t, tt, T("Current project"))
-	tt.Frame()
+	publishFrame(tt)
 	waitUI(t, tt, func() bool { return !a.sideSearch.busy && len(a.sideSearch.result.Hits) == 0 })
 	click(t, tt, T("All projects"))
-	tt.Frame()
+	publishFrame(tt)
 	waitUI(t, tt, func() bool { return !a.sideSearch.busy && len(a.sideSearch.result.Hits) == 1 })
 	click(t, tt, "历史记录")
 	waitUI(t, tt, func() bool {
@@ -135,10 +137,10 @@ func TestGlobalContentSearchScopeAndJump(t *testing.T) {
 		}
 	}
 	a.search = ""
-	tt.Frame()
+	publishFrame(tt)
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Type("跨项目唯一内容")
-	tt.Frame()
+	publishFrame(tt)
 	waitUI(t, tt, func() bool { return !a.palette.search.busy && len(a.palette.search.result.Hits) == 1 })
 	if len(a.paletteRows()) != 1 || a.paletteRows()[0].Hit == nil {
 		t.Fatal("palette omitted content")
@@ -146,23 +148,24 @@ func TestGlobalContentSearchScopeAndJump(t *testing.T) {
 	tt.Advance(6 * time.Second)
 	saveShot(t, tt, "search-palette.png")
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	publishFrame(tt)
 	if a.palette.Open || a.state.ActiveSession != "other-session" {
 		t.Fatal("palette failed to open match")
 	}
 }
 
 func TestSearchCancelsStaleQueriesAndRefreshes(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	v.showAnchors()
 	v.query = "Navigation"
-	tt.Frame()
+	publishFrame(tt)
 	for _, q := range []string{"stale", "不存在", "position"} {
 		v.query = q
 		v.find.dirty = true
-		tt.Frame()
+		publishFrame(tt)
 	}
 	waitUI(t, tt, func() bool { return !v.find.search.busy && len(v.find.search.result.Hits) == 1 })
 	if v.find.search.query != "position" {
@@ -175,7 +178,7 @@ func TestSearchCancelsStaleQueriesAndRefreshes(t *testing.T) {
 		t.Fatal("append reread history")
 	}
 	v.closeSearch()
-	tt.Frame()
+	publishFrame(tt)
 	serial := v.find.search.serial
 	writeSearchMessage(t, v.path, "idle-search", "assistant", "position after close")
 	waitUI(t, tt, func() bool { return len(v.refs) == 4 })
@@ -185,6 +188,7 @@ func TestSearchCancelsStaleQueriesAndRefreshes(t *testing.T) {
 }
 
 func TestSidebarSearchProjectsFirstAndBrowse(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.Projects = []workspace.Project{
 		{ID: "first", Name: "Carrel 主项目", Root: t.TempDir()},
@@ -197,11 +201,11 @@ func TestSidebarSearchProjectsFirstAndBrowse(t *testing.T) {
 	}
 	a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: "other-session", ProjectID: "other", Name: "检查 Carrel", Agent: "Codex"})
 	a.search, a.searchOpen = "carrel", true
-	tt := ui.NewTester(a.view, 1440, 900)
-	tt.Frame()
+	tt := newTester(t, a.view, 1440, 900)
+	publishFrame(tt)
 	a.sideSearch.result.Hits = []conversationsearch.Hit{{Source: "0", Snippet: "正文中提到了 Carrel"}}
 	a.sideSearch.version++
-	tt.Frame()
+	publishFrame(tt)
 	items := a.sidebarSearchItems()
 	if len(items) != 10 || items[0].Title != "Carrel 主项目" || items[1].Title != "Carrel 空项目" || items[8].Icon != "down" || items[9].Hit == nil {
 		t.Fatalf("projects must precede bounded sessions and content: %+v", items)
@@ -222,7 +226,7 @@ func TestSidebarSearchProjectsFirstAndBrowse(t *testing.T) {
 		t.Fatal("expanding sessions lost or mixed result groups")
 	}
 	click(t, tt, T("Current project"))
-	tt.Frame()
+	publishFrame(tt)
 	if !a.sideSearch.currentProject || a.sidebarSearchItems()[0].Title != "Carrel 主项目" {
 		t.Fatal("current-project scope not applied")
 	}
@@ -232,21 +236,21 @@ func TestSidebarSearchProjectsFirstAndBrowse(t *testing.T) {
 		}
 	}
 	click(t, tt, T("All projects"))
-	tt.Frame()
+	publishFrame(tt)
 	if a.sideSearch.currentProject || a.sideSearch.showNames {
 		t.Fatal("scope switch did not reset bounded results")
 	}
 	click(t, tt, Tf("Project %s", "Carrel 空项目"))
-	tt.Frame()
+	publishFrame(tt)
 	if a.state.ActiveProject != "second" || a.search != "" || a.searchOpen || !a.open["second"] {
 		t.Fatal("choosing a project did not return to its normal navigation")
 	}
 	// Keyboard selection uses the same project-first order and browse action.
 	click(t, tt, T("Search projects and conversations"))
 	tt.Type("carrel")
-	tt.Frame()
+	publishFrame(tt)
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
+	publishFrame(tt)
 	if a.state.ActiveProject != "first" || a.search != "" || a.searchOpen {
 		t.Fatal("Enter did not open the first matching project")
 	}
@@ -264,7 +268,7 @@ func BenchmarkSidebarSearchFrame(b *testing.B) {
 		}
 	}
 	a.search, a.searchOpen = "carrel", true
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(b, a.view, 1440, 900)
 	tt.Advance(time.Second)
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -275,7 +279,7 @@ func BenchmarkSidebarSearchFrame(b *testing.B) {
 
 func BenchmarkSearchResultsFrame(b *testing.B) {
 	a, id, _ := chatFixture(b, 10000)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(b, a.view, 1440, 900)
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Frame()

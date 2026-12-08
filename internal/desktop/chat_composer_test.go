@@ -14,8 +14,9 @@ import (
 )
 
 func TestChatComposerPasteAndLocation(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	v.status = agents.ChatStatus{Model: "test-model", Effort: "high", Used: 40000, Capacity: 200000, HasUsage: true}
 	a.state.Worktrees = []workspace.Worktree{{ProjectID: "p", Path: filepath.Join(v.cwd, "linked"), Branch: "feat/chat"}}
@@ -75,9 +76,10 @@ func outgoing(t *testing.T, v *chatView) *chatOutgoing {
 }
 
 func TestChatSendFreesComposerAndStopsOnTerminalInput(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
 	conn.onWrite = nil
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	v.draft = "free the composer"
 	if !a.sendChat(id, v, v.draft) {
@@ -88,7 +90,7 @@ func TestChatSendFreesComposerAndStopsOnTerminalInput(t *testing.T) {
 	if v.draft != "" || o.state != outSending || o.draft != "free the composer" {
 		t.Fatalf("draft=%q state=%v", v.draft, o.state)
 	}
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find(T("Sending…")); !ok {
 		t.Fatal("no sending state shown")
 	}
@@ -107,7 +109,7 @@ func TestChatSendFreesComposerAndStopsOnTerminalInput(t *testing.T) {
 		t.Fatal("composer locked after a failure")
 	}
 	for range 5 {
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if len(v.outbox) != 2 || v.outbox[1].state != outWaiting || typedInput(conn) != typed {
 		t.Fatalf("queued message went ahead: %q", typedInput(conn))
@@ -120,9 +122,10 @@ func TestChatSendFreesComposerAndStopsOnTerminalInput(t *testing.T) {
 }
 
 func TestChatSendUnconfirmedDoesNotLock(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
 	conn.onWrite = nil
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	if !a.sendChat(id, v, "entered without a receipt") {
 		t.Fatal("send refused")
@@ -135,13 +138,13 @@ func TestChatSendUnconfirmedDoesNotLock(t *testing.T) {
 	}
 	deadline := time.Now().Add(15 * time.Second)
 	for o.state == outEntered && time.Now().Before(deadline) {
-		tt.Frame()
+		publishFrame(tt)
 		time.Sleep(50 * time.Millisecond)
 	}
 	if o.state != outUnconfirmed || v.paste != nil || !a.canChatSend(id, v) {
 		t.Fatalf("state=%v", o.state)
 	}
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find(T("Not confirmed by the CLI")); !ok {
 		t.Fatal("unconfirmed state not shown")
 	}
@@ -162,6 +165,7 @@ func waitRecorded(t *testing.T, tt *ui.Tester, v *chatView) {
 }
 
 func TestChatSendNumberedListWhileHidden(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
 	// The CLI records the message a moment after Enter.
 	record := conn.onWrite
@@ -172,7 +176,7 @@ func TestChatSendNumberedListWhileHidden(t *testing.T) {
 		}
 		record(data)
 	}
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	// Once pasted, the list sits in the CLI's input box and looks like a menu.
 	if !a.sendChat(id, v, "Please do:\n1. Fix X\n2. Add tests") {
@@ -192,8 +196,9 @@ func TestChatSendNumberedListWhileHidden(t *testing.T) {
 }
 
 func TestChatSendFirstMessageCreatesTranscript(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	if err := os.Remove(v.path); err != nil {
 		t.Fatal(err)
@@ -208,8 +213,9 @@ func TestChatSendFirstMessageCreatesTranscript(t *testing.T) {
 }
 
 func TestChatSendWhileScreenRedraws(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	// A working CLI's spinner never leaves the screen quiet for 250 ms.
 	stop := make(chan struct{})
@@ -235,8 +241,9 @@ func TestChatSendWhileScreenRedraws(t *testing.T) {
 }
 
 func TestChatSendQueuesInOrder(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	for _, m := range []string{"first", "second"} {
 		if !a.sendChat(id, v, m) {
@@ -255,8 +262,9 @@ func TestChatSendQueuesInOrder(t *testing.T) {
 }
 
 func TestChatSendTerminalTakeoverAndRebuiltView(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	if !a.sendChat(id, v, "taken over") {
 		t.Fatal("send refused")
@@ -300,15 +308,16 @@ func TestChatSendTerminalTakeoverAndRebuiltView(t *testing.T) {
 }
 
 func TestChatAttachmentOnlySend(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	path := filepath.Join(t.TempDir(), "image with spaces.png")
 	if err := os.WriteFile(path, []byte("image"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	v.attachFiles([]string{path})
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, T("Send message"))
 	waitUI(t, tt, func() bool { return !v.sending })
 	conn.mu.Lock()

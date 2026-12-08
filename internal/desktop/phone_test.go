@@ -29,7 +29,7 @@ func togglePhoneAccess(t *testing.T, tt *ui.Tester) {
 	if !ok {
 		t.Fatal("device access switch missing")
 	}
-	tt.ClickAt(switchEl.Bounds.X+switchEl.Bounds.W/2, switchEl.Bounds.Y+switchEl.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: switchEl.Bounds.X + switchEl.Bounds.W/2, Y: switchEl.Bounds.Y + switchEl.Bounds.H/2})
 }
 
 type testPhone struct {
@@ -90,6 +90,7 @@ func (p *testPhone) next(t *testing.T) (remote.Board, error) {
 }
 
 func TestPhoneAccess(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.phone.listen = "127.0.0.1:0"
 	a.alertDelay = 0
@@ -109,7 +110,7 @@ func TestPhoneAccess(t *testing.T) {
 		_ = term.Close()
 	})
 
-	tt := ui.NewTester(a.view, 1300, 1000)
+	tt := newTester(t, a.view, 1300, 1000)
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Advance(time.Second)
 	click(t, tt, T("Device access"))
@@ -133,7 +134,7 @@ func TestPhoneAccess(t *testing.T) {
 	if srv.PairRole() != remote.RoleWatch {
 		t.Fatal("pairing role not set")
 	}
-	tt.Frame()
+	publishFrame(tt)
 	if again, _ := srv.Code(); again == code {
 		t.Fatal("the code made to answer still pairs")
 	} else {
@@ -148,7 +149,7 @@ func TestPhoneAccess(t *testing.T) {
 	}
 	// The agent asks for approval: the phone hears of it.
 	a.setStatus(id, a.live[id], agentStatus{State: "blocked", Kind: "permission"})
-	tt.Frame()
+	publishFrame(tt)
 	b, err := phone.next(t)
 	if err != nil || len(b.Agents) != 1 || b.Agents[0].Group != groupNeedsYou || b.Agents[0].Status != "等待你的确认" || b.Agents[0].Project != "alpha" {
 		t.Fatalf("board %+v %v", b, err)
@@ -156,7 +157,7 @@ func TestPhoneAccess(t *testing.T) {
 
 	// The device is listed as connected; removing it closes its connection.
 	for end := time.Now().Add(3 * time.Second); !tt.HasText("已连接") && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if !tt.HasText("Test phone") || !tt.HasText("已连接") {
 		t.Fatal("device not listed")
@@ -312,6 +313,7 @@ func (c *echoConn) Close() error {
 // TestPhoneReadsAndAnswersAnAgent: the phone opens an agent's conversation
 // from its transcript, types into its terminal, and reads its screen.
 func TestPhoneReadsAndAnswersAnAgent(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.phone.listen = "127.0.0.1:0"
 	p := workspace.Project{ID: workspace.ID(), Name: "alpha", Root: t.TempDir()}
@@ -335,7 +337,7 @@ func TestPhoneReadsAndAnswersAnAgent(t *testing.T) {
 		clear(a.live)
 		_ = term.Close()
 	})
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	a.state.Phone.On = true
 	a.startPhone()
 	if !a.phoneRunning() {

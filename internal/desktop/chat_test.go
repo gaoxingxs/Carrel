@@ -85,9 +85,10 @@ func waitChat(t *testing.T, a *App, id string, tt *ui.Tester, n int) *chatView {
 }
 
 func TestChatAnchorsSwitchAndFollow(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 80)
 	term := a.live[id].Term
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	v := waitChat(t, a, id, tt, 80)
 	if !v.list.AtEnd() {
 		t.Fatal("chat did not open at latest")
@@ -100,13 +101,13 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	if _, ok := tt.Find(T("Search your messages…")); ok {
 		t.Fatal("the rail's list is open before the pointer comes")
 	}
-	tt.Move(mark.X+mark.W/2, mark.Y+mark.H/2)
+	tt.MoveTo(ui.Point{X: mark.X + mark.W/2, Y: mark.Y + mark.H/2})
 	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	// Pointing at another mark selects its line in the list, no click.
-	tt.Move(mark.X+mark.W/2, mark.Y+mark.H/2-3*railStep)
-	tt.Frame()
+	tt.MoveTo(ui.Point{X: mark.X + mark.W/2, Y: mark.Y + mark.H/2 - 3*railStep})
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	rowAt := func(k int) color.RGBA {
 		r, ok := tt.Find(chatAnchorLabel(v, k))
@@ -125,7 +126,7 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 		return !v.find.search.busy && len(v.find.search.result.Hits) == 1 && v.find.focusHit != nil
 	})
 	click(t, tt, T("Close messages"))
-	tt.Frame()
+	publishFrame(tt)
 	first, last := v.list.Visible()
 	if first > v.users[11] || last < v.users[11] {
 		t.Fatal("anchor not visible", first, last)
@@ -139,7 +140,7 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 	before := first
 	v.append([]agents.ChatRef{{ID: "new", Kind: "agent", Preview: "New reply"}})
 	v.cache("new", "New reply", false)
-	tt.Frame()
+	publishFrame(tt)
 	first, _ = v.list.Visible()
 	if first != before {
 		t.Fatal("new reply moved reading position", before, first)
@@ -162,7 +163,7 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 		t.Fatal("switch changed terminal")
 	}
 	term.Feed([]byte("\x1b[1m● Claude Code\x1b[0m  reading internal/desktop/chat_ui.go\r\n"))
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Advance(time.Second)
 	saveShot(t, tt, "terminal-switch.png")
 	checkSwitchBounds()
@@ -182,15 +183,16 @@ func TestChatAnchorsSwitchAndFollow(t *testing.T) {
 }
 
 func TestChatPausesWhileUsageIsOpen(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 2)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 2)
 	v.draft = "Keep my conversation draft"
 	v.jumpUser(0)
 	highlight := v.highlight
 	// Avoid scanning real logs; this check concerns the panel lifecycle.
 	a.usage.Open = true
-	tt.Frame()
+	publishFrame(tt)
 	if v.active || len(v.bodies) != 0 {
 		t.Fatal("hidden chat kept polling or cached bodies")
 	}
@@ -206,8 +208,9 @@ func TestChatPausesWhileUsageIsOpen(t *testing.T) {
 }
 
 func TestChatSendAndStaleProcess(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	// A second message waits for the first to be entered.
 	if !a.sendChat(id, v, "中文第一行\nsecond line") || !a.sendChat(id, v, "queued") || v.outbox[1].state != outWaiting {
@@ -239,6 +242,7 @@ func TestChatSendAndStaleProcess(t *testing.T) {
 }
 
 func TestChatVirtualRowsAndToolResult(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 0)
 	v := a.chatFor(id)
 	if v.cancel != nil {
@@ -253,9 +257,9 @@ func TestChatVirtualRowsAndToolResult(t *testing.T) {
 	if len(v.refs) != 10001 || v.results["call-1"].ID != "result" {
 		t.Fatal("tool association")
 	}
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	for range 3 {
-		tt.Frame()
+		publishFrame(tt)
 	}
 	first, last := v.list.Visible()
 	if last-first > 30 || len(v.pending) > 35 {
@@ -275,7 +279,7 @@ func TestChatVirtualRowsAndToolResult(t *testing.T) {
 		t.Fatal("tool result did not expand")
 	}
 	v.jumpUser(500)
-	tt.Frame()
+	publishFrame(tt)
 	first, last = v.list.Visible()
 	if first > 500 || last < 500 {
 		t.Fatal("unmeasured anchor failed", first, last)
@@ -283,6 +287,7 @@ func TestChatVirtualRowsAndToolResult(t *testing.T) {
 }
 
 func TestChatScreenshot(t *testing.T) {
+	ui.TakeTurn(t)
 	out := os.Getenv("CARREL_SCREENSHOT_CHAT")
 	if out == "" {
 		t.Skip()
@@ -294,7 +299,7 @@ func TestChatScreenshot(t *testing.T) {
 	if w, err := strconv.Atoi(os.Getenv("CARREL_SCREENSHOT_WIDTH")); err == nil {
 		width = w
 	}
-	tt := ui.NewTester(a.view, width, 900)
+	tt := newTester(t, a.view, float32(width), 900)
 	v := waitChat(t, a, id, tt, 5)
 	v.draft = "Keep the current CLI session and add user-message anchors."
 	v.status = agents.ChatStatus{Model: "claude-sonnet-4-6", Effort: "high", Used: 45600, Capacity: 200000, HasUsage: true}
@@ -325,12 +330,12 @@ func TestChatScreenshot(t *testing.T) {
 	if os.Getenv("CARREL_SCREENSHOT_CHAT_TERMINAL") == "1" {
 		v.terminal = true
 	}
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	if os.Getenv("CARREL_SCREENSHOT_CHAT_ANCHORS") == "1" {
 		v.outline = true
 		v.find.dirty = true
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 	}
 	f, err := os.Create(out)
@@ -344,8 +349,9 @@ func TestChatScreenshot(t *testing.T) {
 }
 
 func TestChatKeyboardAndLongMessage(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	typeField(t, tt, T("Message"), "first line")
 	tt.Key(ui.Shift, ui.KeyEnter)
@@ -372,7 +378,7 @@ func TestChatKeyboardAndLongMessage(t *testing.T) {
 	v.append([]agents.ChatRef{r})
 	v.cache(r.ID, long, false)
 	v.list.ScrollToEnd()
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	click(t, tt, T("Read full message"))
 	waitUI(t, tt, func() bool { return v.detailOpen && v.detail != nil })
@@ -382,11 +388,12 @@ func TestChatKeyboardAndLongMessage(t *testing.T) {
 }
 
 func TestChatAppendHiddenAndReplacement(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	click(t, tt, T("Terminal"))
-	tt.Frame()
+	publishFrame(tt)
 	if v.active || len(v.bodies) != 0 {
 		t.Fatal("hidden chat retains bodies")
 	}
@@ -410,7 +417,7 @@ func TestChatAppendHiddenAndReplacement(t *testing.T) {
 	}
 	v.draft = "keep draft"
 	a.state.Session("session").SourcePath = filepath.Join(t.TempDir(), "not-yet-created.jsonl")
-	tt.Frame()
+	publishFrame(tt)
 	newView := a.chats[id]
 	if newView == v || newView.draft != "keep draft" {
 		t.Fatal("source replacement lost draft")
@@ -418,18 +425,22 @@ func TestChatAppendHiddenAndReplacement(t *testing.T) {
 }
 
 func TestChatNativePTYRoundTrip(t *testing.T) {
+	ui.TakeTurn(t)
 	testChatNativePTYRoundTrip(t, false, false, false)
 }
 
 func TestPhoneNativePTYRoundTrip(t *testing.T) {
+	ui.TakeTurn(t)
 	testChatNativePTYRoundTrip(t, false, false, true)
 }
 
 func TestChatNativePTYQuestionnaire(t *testing.T) {
+	ui.TakeTurn(t)
 	testChatNativePTYRoundTrip(t, true, false, false)
 }
 
 func TestChatHerdrCoreQuestionnaire(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" {
 		t.Skip("set CARREL_TEST_HC=1")
 	}
@@ -461,7 +472,7 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore, fromPhone 
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
 	a.state.LocalTerminals = !useCore
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	if useCore {
 		labels := a.coreLabels()
 		labels["carrel.spike"] = "1"
@@ -506,7 +517,7 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore, fromPhone 
 	s.SourcePath = paths[0]
 	v := a.chatFor(id)
 	v.terminal = false
-	tt.Frame()
+	publishFrame(tt)
 	alerts := recordAlerts(a)
 	if useCore {
 		a.live[id].Lost = true
@@ -546,7 +557,7 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore, fromPhone 
 			t.Fatalf("silent question alerts: %v", *alerts)
 		}
 		a.overview, a.focused = false, true
-		tt.Frame()
+		publishFrame(tt)
 	}
 	waitUI(t, tt, func() bool { return v.question != nil })
 	click(t, tt, "Build a new transport")
@@ -636,6 +647,7 @@ func testChatNativePTYRoundTrip(t *testing.T, questionnaire, useCore, fromPhone 
 }
 
 func TestChatSplitKeepsDraftsAndViewsIndependent(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, firstConn := chatFixture(t, 4)
 	s := *a.state.Session("session")
 	s.ID = "second-session"
@@ -649,18 +661,18 @@ func TestChatSplitKeepsDraftsAndViewsIndependent(t *testing.T) {
 	}
 	a.live[s.ID] = &liveSession{Term: term, Running: true, SessionID: "second-session", Detected: agentproc.Agent{PID: 987655, Name: "Claude Code"}}
 	a.splitID = s.ID
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	first := waitChat(t, a, id, tt, 4)
 	second := waitChat(t, a, s.ID, tt, 4)
 	first.draft, second.draft = "first draft", "second draft"
 	first.jumpUser(0)
 	second.terminal = true
-	tt.Frame()
+	publishFrame(tt)
 	if first.terminal || !first.active || second.active || first.draft != "first draft" || second.draft != "second draft" {
 		t.Fatal("split views share state")
 	}
 	second.terminal = false
-	tt.Frame()
+	publishFrame(tt)
 	if !second.active || first.currentUser() != 0 {
 		t.Fatal("split switch moved other conversation")
 	}
@@ -679,7 +691,7 @@ func TestChatSplitKeepsDraftsAndViewsIndependent(t *testing.T) {
 	if fields[1].Bounds.X > right.X {
 		right = fields[1].Bounds
 	}
-	tt.ClickAt(right.X+right.W/2, right.Y+right.H/2)
+	tt.ClickAt(ui.Point{X: right.X + right.W/2, Y: right.Y + right.H/2})
 	tt.Key(0, ui.KeyUp)
 	waitUI(t, tt, func() bool { return second.draft == "second history" })
 	if first.draft != "first draft" {
@@ -706,7 +718,7 @@ func BenchmarkChatFrame10000(b *testing.B) {
 	for i := 9990; i < 10000; i++ {
 		v.cache(fmt.Sprint(i), "A short message with **Markdown**.", false)
 	}
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(b, a.view, 1440, 900)
 	tt.Frame()
 	tt.Advance(time.Second)
 	b.ReportAllocs()

@@ -10,6 +10,7 @@ import (
 )
 
 func TestScreenshotFirstRun(t *testing.T) {
+	ui.TakeTurn(t)
 	out := os.Getenv("CARREL_SCREENSHOT_FIRSTRUN") // a PNG path, for reviewing the layout
 	if out == "" {
 		t.Skip()
@@ -18,8 +19,8 @@ func TestScreenshotFirstRun(t *testing.T) {
 	a := testApp(t)
 	a.state.Theme = "dark"
 	a.agentsFound = map[string]bool{"Claude Code": true, "Codex": true, "Gemini CLI": false, "OpenCode": false}
-	tt := ui.NewTester(a.view, 1440, 860)
-	tt.Frame()
+	tt := newTester(t, a.view, 1440, 860)
+	publishFrame(tt)
 	tt.Advance(time.Second) // past every animation
 	f, err := os.Create(out)
 	if err != nil {

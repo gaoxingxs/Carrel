@@ -14,6 +14,7 @@ import (
 )
 
 func TestTaskMergeGuard(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	t.Cleanup(func() { clear(a.live) })
@@ -55,6 +56,7 @@ func TestTaskMergeGuard(t *testing.T) {
 }
 
 func TestTaskMergeTrackingResumesOnNewTurn(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	t.Cleanup(func() { clear(a.live) })
@@ -123,11 +125,12 @@ func taskMergeFixture(t *testing.T) (*App, string, *ui.Tester) {
 	task.Worktree, task.Agent, task.Started = path, "Codex", time.Now()
 	task.RecordStatus("review", "Ready for inspection", time.Now())
 	a.showTasks()
-	tt.Frame()
+	publishFrame(tt)
 	return a, id, tt
 }
 
 func TestTaskMergePreviewAndComplete(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, tt := taskMergeFixture(t)
 	click(t, tt, "Review & merge")
 	if a.taskMerge == nil {
@@ -171,6 +174,7 @@ func TestTaskMergePreviewAndComplete(t *testing.T) {
 }
 
 func TestTaskMergeConflictsSurviveStatusAndCanAbort(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, tt := taskMergeFixture(t)
 	task := a.state.Task(id)
 	root := a.state.Project(task.ProjectID).Root
@@ -202,7 +206,7 @@ func TestTaskMergeConflictsSurviveStatusAndCanAbort(t *testing.T) {
 	if task.Status != "merge_conflict" {
 		t.Fatal("terminal status erased merge error")
 	}
-	tt.SetSize(1000, 640)
+	tt.Resize(1000, 640)
 	tt.Advance(time.Second)
 	if r, ok := tt.Find("Abort merge"); !ok || r.Y+r.H > 640 {
 		t.Fatalf("merge dialog overflow %+v", r)

@@ -28,6 +28,7 @@ func (h *devicePerfHost) InputRun(ctx context.Context, id, run, data string, pas
 }
 
 func TestDeviceNativePerformance(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_DEVICE_PERF") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("opt-in performance sample")
 	}
@@ -36,7 +37,7 @@ func TestDeviceNativePerformance(t *testing.T) {
 	base.entries[2].State, base.entries[2].RunID, base.entries[2].Terminal = "running", "run", "stream"
 	h := &devicePerfHost{&deviceTerminalTestHost{deviceTestHost: base}}
 	s.SetHost(h)
-	tt := ui.NewTester(a.view, 1100, 780)
+	tt := newTester(t, a.view, 1100, 780)
 	id := pairDeviceUI(t, a, tt, s)
 	v := a.deviceView()
 	v.session = "s-0000"

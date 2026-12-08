@@ -14,6 +14,7 @@ import (
 )
 
 func TestChangesComposerDisclosureAndDraft(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	a.panel = panelChanges
 	if err := os.WriteFile(filepath.Join(p.Root, "a.txt"), []byte("edit\n"), 0600); err != nil {
@@ -56,6 +57,7 @@ func TestChangesComposerDisclosureAndDraft(t *testing.T) {
 }
 
 func TestChangesFolderStagesOnlyItsGroup(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	a.panel, a.state.ChangesTree = panelChanges, true
 	if err := os.Mkdir(filepath.Join(p.Root, "src"), 0700); err != nil {
@@ -71,7 +73,7 @@ func TestChangesFolderStagesOnlyItsGroup(t *testing.T) {
 	if err := tt.RightClick(Tf("Folder %s", "src")); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(T("Stage folder")); err != nil {
+	if err := chooseMenuItem(tt, T("Stage folder")); err != nil {
 		t.Fatal(err)
 	}
 	waitCommitUI(t, tt, func() bool { return !a.gitWriting() && !a.loading })
@@ -83,6 +85,7 @@ func TestChangesFolderStagesOnlyItsGroup(t *testing.T) {
 }
 
 func TestChangesConflictResolvedExplicitly(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	git := func(args ...string) {
 		t.Helper()
@@ -121,7 +124,7 @@ func TestChangesConflictResolvedExplicitly(t *testing.T) {
 	if err := tt.RightClick(Tf("Diff %s", "a.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(Tf("Mark %s as resolved", "a.txt")); err != nil {
+	if err := chooseMenuItem(tt, Tf("Mark %s as resolved", "a.txt")); err != nil {
 		t.Fatal(err)
 	}
 	waitCommitUI(t, tt, func() bool { return !a.gitWriting() && !a.loading })
@@ -131,6 +134,7 @@ func TestChangesConflictResolvedExplicitly(t *testing.T) {
 }
 
 func TestChangesPanelChineseScreenshots(t *testing.T) {
+	ui.TakeTurn(t)
 	dir := os.Getenv("CARREL_GIT_WRITE_SHOTS")
 	if dir == "" {
 		t.Skip("optional screenshots")
@@ -152,7 +156,7 @@ func TestChangesPanelChineseScreenshots(t *testing.T) {
 			{Path: "docs/git-actions.md", Index: " ", Worktree: "M"},
 			{Path: "internal/desktop/changes_panel_test.go", Index: "?", Worktree: "?"},
 		}}
-		tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme); a.inspector(c) }, 360, 740)
+		tt := newTester(t, func() { c := ui.Current(); c.SetTheme(a.theme); a.inspector() }, 360, 740)
 		tt.Advance(time.Second)
 		theme := "light"
 		if darkMode {
@@ -180,6 +184,7 @@ func BenchmarkChangesGroupedRowsIdle(b *testing.B) {
 }
 
 func TestChangesGroupsAndFilterCache(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.git.Changes = []gitrepo.Change{
 		{Path: "src/partial.go", Index: "M", Worktree: "M"},
@@ -210,6 +215,7 @@ func TestChangesGroupsAndFilterCache(t *testing.T) {
 }
 
 func TestChangesPartialDiffAndGroupUnstage(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	a.panel = panelChanges
 	file := filepath.Join(p.Root, "a.txt")
@@ -246,6 +252,7 @@ func TestChangesPartialDiffAndGroupUnstage(t *testing.T) {
 }
 
 func TestChangesFilteredGroupStagesOnlyVisibleFiles(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	a.panel = panelChanges
 	for _, name := range []string{"a.txt", "other.txt"} {
@@ -272,6 +279,7 @@ func TestChangesFilteredGroupStagesOnlyVisibleFiles(t *testing.T) {
 }
 
 func TestChangesInitialAndDeletedStagedDiff(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, mode := range []string{"added", "deleted"} {
 		t.Run(mode, func(t *testing.T) {
 			a, p, tt := worktreeFixture(t)

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -85,8 +86,8 @@ func draw(size int, variant string) *image.RGBA {
 		clip(img, inset*s, radius*s)
 		return img
 	}
-	img := ui.Render(func(c *ui.Context) {
-		ui.Box(c).Fill().Draw(paint)
+	img := ui.Render(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(paint)
 	}, size, size, 1)
 	// The renderer paints a frame's outside white, as a window's shows what is
 	// behind the content: cut the square down to the tile.
@@ -105,7 +106,7 @@ var marks = map[string]func(*ui.Painter, ui.Rect){
 }
 
 // stop is a color of a gradient, at its place along it.
-func stop(c ui.Color, at float32) ui.GradientStop { return ui.GradientStop{Color: c, At: at} }
+func stop(c style.Color, at float32) ui.GradientStop { return ui.GradientStop{Color: c, At: at} }
 
 // ground is the rounded square the mark sits on: the window's dark, a light
 // from above, the theme's cyan in a corner, and corners that fall away.
@@ -114,30 +115,30 @@ func ground(p *ui.Painter, r ui.Rect) {
 	box, rad := tile(r)
 	p.ClipPath(tilePath(box, rad, 0), func() {
 		p.FillGradient(box, ui.LinearGradient{Angle: 168, Oklab: true, Stops: []ui.GradientStop{
-			stop(ui.Hex("#333c5e"), 0),
-			stop(ui.Hex("#1e2334"), .52),
-			stop(ui.Hex("#0d0f16"), 1),
+			stop(style.Hex("#333c5e"), 0),
+			stop(style.Hex("#1e2334"), .52),
+			stop(style.Hex("#0d0f16"), 1),
 		}}, 0)
 		p.FillRadialGradient(box, ui.RadialGradient{
 			Center: ui.Point{X: .5, Y: .02}, Radius: 820 * s,
-			Stops: []ui.GradientStop{stop(ui.Hex("#a9b6ff").Alpha(.26), 0), stop(ui.Hex("#a9b6ff").Alpha(0), .64)},
+			Stops: []ui.GradientStop{stop(style.Hex("#a9b6ff").Alpha(.26), 0), stop(style.Hex("#a9b6ff").Alpha(0), .64)},
 		}, 0)
 		p.FillRadialGradient(box, ui.RadialGradient{
 			Center: ui.Point{X: .86, Y: .92}, Radius: 560 * s,
-			Stops: []ui.GradientStop{stop(ui.Hex("#5fe0ff").Alpha(.14), 0), stop(ui.Hex("#5fe0ff").Alpha(0), .8)},
+			Stops: []ui.GradientStop{stop(style.Hex("#5fe0ff").Alpha(.14), 0), stop(style.Hex("#5fe0ff").Alpha(0), .8)},
 		}, 0)
 		p.FillRadialGradient(box, ui.RadialGradient{
 			Center: ui.Point{X: .5, Y: .46}, Radius: 520 * s,
 			Stops: []ui.GradientStop{
-				stop(ui.Hex("#05060b").Alpha(0), .58),
-				stop(ui.Hex("#05060b").Alpha(.42), 1),
+				stop(style.Hex("#05060b").Alpha(0), .58),
+				stop(style.Hex("#05060b").Alpha(.42), 1),
 			},
 		}, 0)
 	})
 
 	// Lit along its top, so the tile reads as raised.
-	p.StrokePath(tilePath(box, rad, 1.5*s), 3*s, ui.Hex("#ffffff").Alpha(.14))
-	p.StrokePath(tilePath(box, rad, 4*s), 2*s, ui.Hex("#000000").Alpha(.28))
+	p.StrokePath(tilePath(box, rad, 1.5*s), 3*s, style.Hex("#ffffff").Alpha(.14))
+	p.StrokePath(tilePath(box, rad, 4*s), 2*s, style.Hex("#000000").Alpha(.28))
 }
 
 // mark is the C, and the desk it turns around.
@@ -147,19 +148,19 @@ func mark(p *ui.Painter, r ui.Rect) {
 
 	p.FillRadialGradient(ui.Rect{X: cx - 460*s, Y: cy - 460*s, W: 920 * s, H: 920 * s}, ui.RadialGradient{
 		Center: ui.Point{X: .5, Y: .5}, Radius: 430 * s,
-		Stops: []ui.GradientStop{stop(ui.Hex("#7482ff").Alpha(.20), 0), stop(ui.Hex("#7482ff").Alpha(0), 1)},
+		Stops: []ui.GradientStop{stop(style.Hex("#7482ff").Alpha(.20), 0), stop(style.Hex("#7482ff").Alpha(0), 1)},
 	}, 0)
 
 	turn := &ui.Path{}
 	turn.Circle(cx, cy, 318*s).Trim(.055, .845).Cap(ui.RoundCap)
 	p.StrokePathGradient(turn, 106*s, ui.LinearGradient{Angle: 155, Oklab: true, Stops: []ui.GradientStop{
-		stop(ui.Hex("#e2e7ff"), 0), stop(ui.Hex("#a2adff"), .52), stop(ui.Hex("#5fe3ff"), 1),
+		stop(style.Hex("#e2e7ff"), 0), stop(style.Hex("#a2adff"), .52), stop(style.Hex("#5fe3ff"), 1),
 	}})
 
 	desk := 206 * s
 	box := ui.Rect{X: cx - desk/2, Y: cy - desk/2, W: desk, H: desk}
 	p.FillGradient(box, ui.LinearGradient{Angle: 158, Oklab: true, Stops: []ui.GradientStop{
-		stop(ui.Hex("#ffffff"), 0), stop(ui.Hex("#bcc6ff"), 1),
+		stop(style.Hex("#ffffff"), 0), stop(style.Hex("#bcc6ff"), 1),
 	}}, 60*s)
 }
 
@@ -237,10 +238,10 @@ func tilePath(box ui.Rect, r, in float32) *ui.Path {
 // The flat style: a paper tile and one ink silhouette, as the icons the person
 // pointed at.
 var (
-	paperTop  = ui.Hex("#fdfdfc")
-	paperLow  = ui.Hex("#f5f5f3")
-	ink       = ui.Hex("#17181b")
-	paperEdge = ui.Hex("#e9e9e6")
+	paperTop  = style.Hex("#fdfdfc")
+	paperLow  = style.Hex("#f5f5f3")
+	ink       = style.Hex("#17181b")
+	paperEdge = style.Hex("#e9e9e6")
 )
 
 // paper is the tile: near white, all but flat, with an edge that keeps it off
@@ -282,7 +283,7 @@ func (d pen) tri(x0, y0, x1, y1, x2, y2 float32) {
 }
 
 // blob fills an ellipse, in the icon's coordinates.
-func (d pen) blob(cx, cy, rx, ry float32, c ui.Color) {
+func (d pen) blob(cx, cy, rx, ry float32, c style.Color) {
 	path := &ui.Path{}
 	const k = 0.5522847498
 	x0, y0, w, h := d.x(cx-rx), d.y(cy-ry), rx*2*d.s, ry*2*d.s
@@ -392,11 +393,11 @@ func sky(p *ui.Painter, r ui.Rect, stops ...ui.GradientStop) {
 	p.ClipPath(tilePath(box, rad, 0), func() {
 		p.FillGradient(box, ui.LinearGradient{Angle: 180, Oklab: true, Stops: stops}, 0)
 	})
-	p.StrokePath(tilePath(box, rad, 1.5*s), 3*s, ui.Hex("#ffffff").Alpha(.10))
+	p.StrokePath(tilePath(box, rad, 1.5*s), 3*s, style.Hex("#ffffff").Alpha(.10))
 }
 
 // glow is light falling off from a point, in the icon's coordinates.
-func (d pen) glow(cx, cy, reach float32, c ui.Color, strength float32) {
+func (d pen) glow(cx, cy, reach float32, c style.Color, strength float32) {
 	d.p.FillRadialGradient(ui.Rect{X: d.x(cx - reach), Y: d.y(cy - reach), W: 2 * reach * d.s, H: 2 * reach * d.s}, ui.RadialGradient{
 		Center: ui.Point{X: .5, Y: .5}, Radius: reach * d.s,
 		Stops: []ui.GradientStop{stop(c.Alpha(strength), 0), stop(c.Alpha(0), 1)},
@@ -419,14 +420,14 @@ func (d pen) arch(left, right, top, bottom float32) *ui.Path {
 
 // niche is the carrel itself: an alcove lit late, the desk across it.
 func niche(p *ui.Painter, r ui.Rect) {
-	sky(p, r, stop(ui.Hex("#232a52"), 0), stop(ui.Hex("#141833"), .6), stop(ui.Hex("#0c0e1d"), 1))
+	sky(p, r, stop(style.Hex("#232a52"), 0), stop(style.Hex("#141833"), .6), stop(style.Hex("#0c0e1d"), 1))
 	d := newPen(p, r)
-	d.glow(512, 560, 470, ui.Hex("#ffb560"), .30)
+	d.glow(512, 560, 470, style.Hex("#ffb560"), .30)
 	p.FillPathGradient(d.arch(348, 676, 208, 716), ui.LinearGradient{Angle: 180, Oklab: true, Stops: []ui.GradientStop{
-		stop(ui.Hex("#ffe4a8"), 0), stop(ui.Hex("#ffb35f"), .62), stop(ui.Hex("#f2804a"), 1),
+		stop(style.Hex("#ffe4a8"), 0), stop(style.Hex("#ffb35f"), .62), stop(style.Hex("#f2804a"), 1),
 	}})
 	// The desk is the alcove's sill, wider than it, and books stand on it.
-	shade := ui.Hex("#141833")
+	shade := style.Hex("#141833")
 	p.Fill(ui.Rect{X: d.x(286), Y: d.y(706), W: 452 * d.s, H: 40 * d.s}, shade, 20*d.s)
 	p.Fill(ui.Rect{X: d.x(398), Y: d.y(670), W: 150 * d.s, H: 36 * d.s}, shade, 8*d.s)
 	p.Fill(ui.Rect{X: d.x(414), Y: d.y(630), W: 116 * d.s, H: 34 * d.s}, shade, 8*d.s)

@@ -7,6 +7,7 @@ import (
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -49,53 +50,82 @@ func stagedChanges(changes []gitrepo.Change) (count int, conflicts bool) {
 	return
 }
 
-func (a *App) commitComposer(c *ui.Context) {
-	d := a.currentCommitDraft()
-	if !d.Open {
-		return
-	}
-	n, conflicts := stagedChanges(a.git.Changes)
-	busy := a.gitWriting()
-	ui.Column(c.Key("commit-composer")).Shrink(0).FillWidth().Padding(6, 10, 10, 10).Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Height(24).Children(func() {
-			ui.Text(c, T("Commit")).FontSize(textSmall).TextColor(muted)
-			ui.Spacer(c)
-			iconButton(c, "commit-collapse", "close", T("Hide commit message")).Size(24, 24).Disabled(d.Busy).OnClick(func() { d.Open = false })
-		})
-		ui.Box(c.Key("commit-input")).FillWidth().Height(88).Children(func() {
-			input := ui.TextArea(c.Key("commit-message"), &d.Message).Label(T("Commit message")).Placeholder(T("Commit message")).Fill().Padding(8, 56, 8, 10).FontSize(textBody).Disabled(d.Busy).OnChange(func() { d.Revision++ })
-			input.OnShortcut(0, ui.KeyEscape, func() {
-				if !d.Busy {
-					d.Open = false
+func (a *App) commitComposer() {
+	modelSection(func() any { return []any{a.currentCommitDraft(), a.currentCommitDraft().Open} }, func() {
+		d := a.currentCommitDraft()
+		if !d.Open {
+			return
+		}
+		ui.Column().Key("commit-composer").Style(s.NoShrink(true), s.Width(s.Fill), s.Padding(6, 10, 10, 10), s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(24)).Children(func() {
+				ui.Text(T("Commit")).Style(themeStyle(func() s.Attr {
+					return s.FontSize(textSmall)
+				}), themeStyle(func() s.Attr {
+					return s.TextColor(muted)
+				}))
+				ui.Spacer()
+				iconButton("commit-collapse", "close", T("Hide commit message")).Style(s.Width(24), s.Height(24)).Disabled(modelValue(func() bool {
+					return d.Busy
+				})).OnClick(modelAction(func() { d.Open = false }))
+			})
+			ui.Box().Key("commit-input").Style(s.Width(s.Fill), s.Height(88)).Children(func() {
+				input := ui.TextArea(bindField(&d.Message)).Placeholder(T("Commit message")).Key("commit-message").Label(T("Commit message")).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(8, 56, 8, 10), themeStyle(func() s.Attr {
+					return s.FontSize(textBody)
+				})).Disabled(modelValue(func() bool {
+					return d.Busy
+				})).OnChange(modelAction(func() { d.Revision++ }))
+				input.OnShortcut(0, ui.KeyEscape, modelAction(func() {
+					if !d.Busy {
+						d.Open = false
+					}
+				}))
+				input.OnShortcut(ui.Cmd, ui.KeyEnter, modelAction(func() {
+					n, conflicts := stagedChanges(a.git.Changes)
+					if !a.gitWriting() && !d.Generating && !a.loading && n > 0 && !conflicts {
+						a.commitStaged()
+					}
+				}))
+				if d.Focus {
+					input.Focus()
+					d.Focus = false
+				}
+				a.commitGenerationControls(d)
+			})
+			modelSection(func() any { n, conflicts := stagedChanges(a.git.Changes); return []any{n, conflicts, d.Busy} }, func() {
+				n, conflicts := stagedChanges(a.git.Changes)
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					ui.Spacer()
+					label := Tf("Commit staged (%d)", n)
+					if d.Busy {
+						label = T("Committing…")
+					}
+					primaryButton("commit-staged", label).Style(s.Height(heightSmall)).Tooltip(cmdShortcut("Enter")).Disabled(modelValue(func() bool {
+						return a.gitWriting() || d.Generating || a.loading || n == 0 || conflicts || strings.TrimSpace(d.Message) == ""
+					})).OnClick(modelAction(a.commitStaged))
+				})
+				if conflicts {
+					ui.Text(T("Resolve conflicts before committing")).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+
+						return s.TextColor(red)
+					}))
 				}
 			})
-			input.OnShortcut(ui.Cmd, ui.KeyEnter, func() {
-				if !busy && !d.Generating && !a.loading && n > 0 && !conflicts {
-					a.commitStaged()
-				}
+			modelShow(func() bool {
+				return d.Error != ""
+			}, func() {
+				ui.ScrollView().Key("commit-error").Style(s.MaxHeight(96), s.Width(s.Fill)).Children(func() {
+					ui.Text(modelValue(func() string {
+						return d.Error
+					})).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(red)
+					}))
+				})
 			})
-			if d.Focus {
-				input.Focus()
-				d.Focus = false
-			}
-			a.commitGenerationControls(c, d, n, conflicts)
 		})
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Spacer(c)
-			label := Tf("Commit staged (%d)", n)
-			if d.Busy {
-				label = T("Committing…")
-			}
-			primaryButton(c, "commit-staged", label).Height(heightSmall).Tooltip(cmdShortcut("Enter")).Disabled(busy || d.Generating || a.loading || n == 0 || conflicts || strings.TrimSpace(d.Message) == "").OnClick(a.commitStaged)
-		})
-		if conflicts {
-			ui.Text(c, T("Resolve conflicts before committing")).FontSize(textSmall).TextColor(red)
-		}
-		if d.Error != "" {
-			ui.Scroll(c.Key("commit-error")).MaxHeight(96).FillWidth().Children(func() {
-				ui.Text(c, d.Error).FontSize(textSmall).TextColor(red)
-			})
-		}
 	})
 }
 
@@ -200,35 +230,76 @@ func (a *App) pushBranch() {
 	}()
 }
 
-func (a *App) pushDialog(c *ui.Context) {
-	f := a.pushForm
-	if f == nil {
-		return
-	}
-	modal(c, "git-push", &f.Open, 460, func() {
-		dialogTitle(c, T("Push current branch"))
-		ui.Text(c, filepath.Base(f.Root)+" · "+f.Plan.Branch).FontSize(textBody).TextColor(muted).SingleLine().Tooltip(f.Root)
-		if f.Loading {
-			ui.Row(c).Gap(8).Children(func() { spinner(c, 14); ui.Text(c, T("Reading remotes…")).FontSize(textBody) })
-		} else if len(f.Plan.Remotes) > 0 {
-			field(c, T("Remote"), func() {
-				dropdown(c, "push-remote", &f.Plan.Remote, f.Plan.Remotes).Label(T("Remote")).FillWidth().Disabled(f.Busy)
-			})
-			field(c, T("Remote branch"), func() {
-				ui.TextInput(c.Key("push-target"), &f.Plan.Target).Label(T("Remote branch")).Height(heightControl).Disabled(f.Busy)
-			})
-			ui.Checkbox(c.Key("push-upstream"), &f.Plan.SetUpstream, T("Set as upstream")).FontSize(textBody).Disabled(f.Busy)
+func (a *App) pushDialog() {
+	modelSection(func() any { return a.pushForm }, func() {
+		f := a.pushForm
+		if f == nil {
+			return
 		}
-		if f.Error != "" {
-			ui.Scroll(c.Key("push-error")).MaxHeight(160).FillWidth().Children(func() { ui.Text(c, f.Error).FontSize(textSmall).TextColor(red) })
-		}
-		ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
-			button(c, "push-cancel", T("Cancel")).Disabled(f.Busy).OnClick(func() { f.Open = false })
-			label := T("Push branch")
-			if f.Busy {
-				label = T("Pushing…")
-			}
-			primaryButton(c, "push-confirm", label).Disabled(f.Loading || a.gitWriting() || f.Plan.Remote == "" || strings.TrimSpace(f.Plan.Target) == "").OnClick(a.pushBranch)
+		modal("git-push", &f.Open, 460, func() {
+			dialogTitle(T("Push current branch"))
+			ui.Text(modelValue(func() string {
+				return filepath.Base(f.Root) + " · " + f.Plan.Branch
+			})).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textBody)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(muted)
+			}), s.SingleLine(true)).Tooltip(modelValue(func() string {
+				return f.Root
+			}))
+
+			modelSection(func() any { return []any{f.Loading, append([]string(nil), f.Plan.Remotes...)} }, func() {
+				if f.Loading {
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						spinner(14)
+						ui.Text(T("Reading remotes…")).Style(themeStyle(func() s.Attr {
+							return s.FontSize(textBody)
+						}))
+					})
+				} else if len(f.Plan.Remotes) > 0 {
+					field(T("Remote"), func() {
+						dropdown("push-remote", &f.Plan.Remote, f.Plan.Remotes).Label(T("Remote")).Style(s.Width(s.Fill)).Disabled(modelValue(func() bool {
+							return f.Busy
+						}))
+					})
+					field(T("Remote branch"), func() {
+						ui.TextInput(bindField(&f.Plan.Target)).Key("push-target").Label(T("Remote branch")).Style(s.Height(heightControl)).Disabled(modelValue(func() bool {
+							return f.Busy
+						}))
+					})
+					ui.Checkbox(bindField(&f.Plan.SetUpstream), T("Set as upstream")).Key("push-upstream").Style(themeStyle(func() s.Attr {
+						return s.FontSize(textBody)
+					})).Disabled(modelValue(func() bool {
+
+						return f.Busy
+					}))
+				}
+			})
+			modelShow(func() bool {
+				return f.Error != ""
+			}, func() {
+				ui.ScrollView().Key("push-error").Style(s.MaxHeight(160), s.Width(s.Fill)).Children(func() {
+					ui.Text(modelValue(func() string {
+						return f.Error
+					})).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(red)
+					}))
+				})
+			})
+			ui.Row().Style(s.Justify(s.End), s.Gap(10)).Children(func() {
+				button("push-cancel", T("Cancel")).Disabled(modelValue(func() bool {
+					return f.Busy
+				})).OnClick(modelAction(func() { f.Open = false }))
+				label := T("Push branch")
+				if f.Busy {
+					label = T("Pushing…")
+				}
+				primaryButton("push-confirm", label).Disabled(modelValue(func() bool {
+					return f.Loading || a.gitWriting() || f.Plan.Remote == "" || strings.TrimSpace(f.Plan.Target) == ""
+				})).OnClick(modelAction(a.pushBranch))
+			})
 		})
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"carrel/internal/agents"
 	"carrel/internal/hc"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -161,24 +162,24 @@ func (s agentStatus) needsYou() bool {
 	return false
 }
 
-func (s agentStatus) color() (ui.Color, bool) {
+func (s agentStatus) color() (style.Color, bool) {
 	switch s.State {
 	case "working":
 		return accent, true
 	case "blocked", stateAttention:
 		if s.State == stateAttention && s.Seen {
-			return ui.Color{}, false
+			return style.Color{}, false
 		}
 		return lamp, true
 	case "done":
 		if s.Seen {
-			return ui.Color{}, false
+			return style.Color{}, false
 		}
 		return green, true
 	case "error":
 		return red, true
 	}
-	return ui.Color{}, false
+	return style.Color{}, false
 }
 
 func (s agentStatus) describe() string {
@@ -484,7 +485,7 @@ func (s agentStatus) waits() bool {
 }
 
 // statusDot shows a status as a mark a dot wide; nothing for none.
-func statusDot(c *ui.Context, st agentStatus, size float32) {
+func statusDot(st agentStatus, size float32) {
 	col, ok := st.color()
 	if !ok {
 		return
@@ -496,7 +497,7 @@ func statusDot(c *ui.Context, st agentStatus, size float32) {
 	case st.waits():
 		mark = markPulsing
 	}
-	activityMark(c, mark, col, size).Tooltip(st.describe())
+	activityMark(mark, col, size).Tooltip(st.describe())
 }
 
 // How an activity mark moves.
@@ -510,10 +511,10 @@ const (
 // which holds its halo, so that it is centered wherever the box is. A mark
 // that moves paints itself again in steps, about 15 a second, without the
 // view being built, and only while it is in view.
-func activityMark(c *ui.Context, mark int, col ui.Color, size float32) ui.Element {
-	return ui.Box(c).Size(size*2, size*2).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func activityMark(mark int, col style.Color, size float32) ui.Element {
+	return ui.Box().Style(style.Width(size*2), style.Height(size*2), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, size/2
-		dot := func(radius float32, col ui.Color) { p.FillPath((&ui.Path{}).Circle(cx, cy, radius), col) }
+		dot := func(radius float32, col style.Color) { p.FillPath((&ui.Path{}).Circle(cx, cy, radius), col) }
 		switch mark {
 		case markTurning:
 			at := stepped(p, 1100, 18)
@@ -546,15 +547,15 @@ func activityMark(c *ui.Context, mark int, col ui.Color, size float32) ui.Elemen
 func stepped(p *ui.Painter, ms, steps int64) float32 {
 	now := p.Now().UnixMilli() % ms
 	step := ms / steps
-	p.After(time.Duration(step-now%step) * time.Millisecond)
+	p.RepaintAfter(time.Duration(step-now%step) * time.Millisecond)
 	return float32(now/step*step) / float32(ms)
 }
 
 // spinner is the app's busy mark, size wide: an arc turning round a faint
 // ring, as the mark of an agent at work, in muted ink. A spoked wheel's
 // hairline spokes break up at the sizes the app shows it.
-func spinner(c *ui.Context, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func spinner(size float32) ui.Element {
+	return ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		at := stepped(p, 900, 36)
 		w := max(1.5, size*.13)
 		cx, cy := r.X+r.W/2, r.Y+r.H/2

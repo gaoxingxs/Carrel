@@ -1,12 +1,14 @@
 package desktop
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"carrel/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,7 +25,7 @@ type taskBoard struct {
 	tracked          []int
 	statuses         map[string]string
 	progressRows     []taskProgressRow
-	progressList     ui.ListState
+	progressList     listView
 	ready            bool
 	count, remaining int
 	projects         int
@@ -32,7 +34,7 @@ type taskBoard struct {
 	groups           [4][]workspace.Task
 	// rows are each quadrant's cards under their projects' headings.
 	rows  [4][]taskRow
-	lists [4]ui.ListState
+	lists [4]listView
 }
 
 // taskRow is a project's heading (task -1) or a card in a quadrant.
@@ -56,7 +58,7 @@ func quadrantNames() []string {
 
 // taskColor marks a quadrant: red does first, the primary plans, amber
 // hands off, gray waits. It is a mark on the board, never a ground.
-func taskColor(q int) ui.Color { return []ui.Color{red, accentInk, yellow, faint}[max(0, min(q, 3))] }
+func taskColor(q int) s.Color { return []s.Color{red, accentInk, yellow, faint}[max(0, min(q, 3))] }
 
 func (a *App) showTasks() {
 	a.hideUsage()
@@ -78,7 +80,7 @@ func (a *App) taskGroups() {
 		return
 	}
 	if b.query != b.Query || b.filter != b.Filter || b.showDone != b.ShowDone {
-		b.progressList.ScrollTo(0, ui.Start)
+		b.progressList.ScrollTo(0, s.Start)
 	}
 	b.ready, b.count, b.query, b.showDone, b.projects = true, len(a.state.Tasks), b.Query, b.ShowDone, len(a.state.Projects)
 	b.filter = b.Filter
@@ -258,286 +260,402 @@ func (a *App) removeTask(id string) {
 	})
 }
 
-func (a *App) tasksButton(c *ui.Context) {
+func (a *App) tasksButton() {
 	a.taskGroups()
-	navButton(c, "tasks-button", T("Tasks"), a.tasks.Open).Children(func() {
-		icon(c, "todo").Size(15, 15)
-		ui.Text(c, T("Tasks")).FontSize(textLabel)
-		ui.Box(c).Grow(1)
-		if a.tasks.remaining > 0 {
-			ui.Textf(c, "%d", a.tasks.remaining).FontSize(textSmall).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
-		}
-	}).OnClick(a.toggleTasks).Tooltip(shortcut("D"))
+	modelSection(func() bool { return a.tasks.Open }, func() {
+		navButton("tasks-button", T("Tasks"), a.tasks.Open).Children(func() {
+			icon("todo").Style(s.Width(15), s.Height(15))
+			ui.Text(T("Tasks")).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textLabel)
+			}))
+			ui.Box().Style(s.Grow(1))
+			modelShow(
+				func() bool {
+					return a.tasks.remaining > 0
+				}, func() {
+					ui.Text(modelValue(func() string { return fmt.Sprint(a.tasks.remaining) })).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(faint)
+					})).ContentTransition(ui.ContentTransition{Numeric: true})
+				})
+		}).OnClick(modelAction(a.toggleTasks)).Tooltip(shortcut("D"))
+	})
 }
 
-func (a *App) tasksView(c *ui.Context) {
+func (a *App) tasksView() {
 	a.taskGroups()
 	b := &a.tasks
-	body := card(ui.Column(c.Key("task-board")).Fill().MinWidth(0).MinHeight(0), bgCenter).Padding(20, 24, 24, 24).Gap(16)
-	compact := body.Bounds().W < 650
+	body := card(ui.Column().Key("task-board").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0)), &bgCenter).Style(s.Padding(20, 24, 24, 24), s.Gap(16))
+	size := body.Size()
+	compact := func() bool { return size.Get().Width < 650 }
+	modelValueRemaining := modelValue(func() int { return b.remaining })
 	body.Children(func() {
-		ui.Row(c).Height(heightControl).Gap(10).Shrink(0).Children(func() {
-			ui.Text(c, T("Tasks")).FontSize(textDisplay).FontWeight(700)
-			if !compact && b.remaining > 0 {
-				ui.Textf(c, "%d", b.remaining).Label(Tf("%d remaining", b.remaining)).FontSize(textTitle).TextColor(faint).
+		ui.Row().Style(s.Height(heightControl), s.Gap(10), s.NoShrink(true)).Children(func() {
+			ui.Text(T("Tasks")).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textDisplay)
+			}), s.FontWeight(700))
+			ui.Show(func() bool { return !compact() && modelValueRemaining.Get() > 0 }, func() {
+				ui.Text(modelValue(func() string { return fmt.Sprint(b.remaining) })).Label(modelValue(func() string { return Tf("%d remaining", b.remaining) })).Style(themeStyle(func() s.Attr {
+					return s.FontSize(textTitle)
+				}), themeStyle(func() s.Attr {
+					return s.TextColor(faint)
+				})).
 					ContentTransition(ui.ContentTransition{Numeric: true})
-			}
-			ui.Box(c).Grow(1)
-			a.taskSearch(c, compact)
-			done := toneButton(c, "task-show-done", T("Show completed"), muted, func() { icon(c, "check") })
-			if b.ShowDone {
-				done.Background(fillActive).TextColor(accentInk)
-			}
-			done.OnClick(func() {
+			})
+			ui.Box().Style(s.Grow(1))
+			a.taskSearch(compact)
+			done := toneButton("task-show-done", T("Show completed"), muted, func() { icon("check") })
+			done.Style(styleWhen(func() bool { return b.ShowDone }, func() s.Attr { return s.Of(s.Background(fillActive), s.TextColor(accentInk)) }))
+			done.OnClick(modelAction(func() {
 				b.ShowDone = !b.ShowDone
 				if !b.ShowDone && b.Filter == 5 {
 					b.Filter = 0
 				}
-			})
-			iconButton(c, "close-tasks", "close", T("Close tasks")).OnClick(func() { b.Open = false })
+			}))
+			iconButton("close-tasks", "close", T("Close tasks")).OnClick(modelAction(func() { b.Open = false }))
 		})
-		a.taskCapture(c)
-		ui.Row(c.Key("task-views")).FillWidth().Height(32).Gap(12).Children(func() {
+		a.taskCapture()
+		ui.Row().Key("task-views").Style(s.Width(s.Fill), s.Height(32), s.Gap(12)).Children(func() {
 			labels := []string{T("Progress"), T("Priorities")}
-			segments(c.Key("task-view"), &b.View, 2, func(i int, on bool) {
-				ui.Text(c, labels[i]).FontSize(textBody).SingleLine()
+			segments(&b.View, 2, func(i int, on bool) {
+				ui.Text(labels[i]).Style(themeStyle(func() s.Attr {
+					return s.FontSize(textBody)
+				}), s.SingleLine(true))
 			}, labels...).Label(T("Task view"))
-			ui.Box(c).Grow(1)
-			if b.View == 0 {
+			ui.Box().Style(s.Grow(1))
+			modelShow(func() bool { return b.View == 0 }, func() {
 				filters := []string{T("All tasks"), T("Needs you"), T("Ready to review"), T("In progress"), T("To do"), T("Completed")}
 				name := filters[b.Filter]
-				dropdown(c, "task-status-filter", &name, filters).Label(T("Filter task status")).Width(160).OnChange(func() {
+				dropdown("task-status-filter", &name, filters).Label(T("Filter task status")).Style(s.Width(160)).OnChange(modelAction(func() {
 					b.Filter = slices.Index(filters, name)
 					if b.Filter == 5 {
 						b.ShowDone = true
 					}
+				}))
+			})
+		})
+		modelSection(func() int { return b.View }, func() {
+			if b.View == 0 {
+				a.taskProgressView()
+				return
+			}
+			for row := range 2 {
+				ui.Row().Key(row).Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Align(s.Stretch), s.Gap(12)).Children(func() {
+					for col := range 2 {
+						a.taskQuadrant(row*2 + col)
+					}
 				})
 			}
 		})
-		if b.View == 0 {
-			a.taskProgressView(c)
-			return
-		}
-		for row := range 2 {
-			ui.Row(c.Key(row)).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Gap(12).Children(func() {
-				for col := range 2 {
-					a.taskQuadrant(c.Key(row*2+col), row*2+col)
-				}
-			})
-		}
 	})
 }
 
 // taskSearch is a field with its glass inside, the width of a few words.
-func (a *App) taskSearch(c *ui.Context, compact bool) {
+func (a *App) taskSearch(compact func() bool) {
 	b := &a.tasks
-	w := float32(200)
-	if compact {
-		w = 150
-	}
-	box := ui.Row(c.Key("task-search-box")).Width(w).Height(heightControl).Padding(0, 10).Gap(6).Radius(radiusControl).
-		Background(fg.Alpha(.04)).Border(1, ui.Transparent)
-	if box.FocusWithin() {
-		box.Border(1, accent).Background(controlFace)
-	}
-	box.Transition(fade).Children(func() {
-		icon(c, "search").Size(14, 14).TextColor(faint)
-		ui.TextInputBase(c.Key("task-search"), &b.Query).Label(T("Search tasks")).Placeholder(T("Search tasks")).Grow(1).MinWidth(0).FontSize(textBody)
-		if b.Query != "" {
-			toneButton(c, "clear-task-search", T("Clear"), faint, func() { icon(c, "close").Size(12, 12) }).Size(20, 20).OnClick(func() { b.Query = "" })
+	w := func() float32 {
+		if compact() {
+			return 150
 		}
+		return 200
+	}
+	box := ui.Row().Key("task-search-box").Style(s.Width(w), s.Height(heightControl), s.Padding(0, 10), s.Gap(6), s.Radius(radiusControl), themeStyle(func() s.Attr {
+		return s.Background(fg.Alpha(.04))
+	}), s.BorderWidth(1), s.BorderColor(s.Transparent))
+	box.Style(themeStyle(func() s.
+		Attr {
+		return s.FocusWithin(
+
+			s.BorderWidth(1), s.BorderColor(accent), s.Background(controlFace))
+	}))
+
+	box.Style(fade).Children(func() {
+		icon("search").Style(s.Width(14), s.Height(14), themeStyle(func() s.Attr {
+			return s.TextColor(faint)
+		}))
+
+		ui.TextInputBase(bindField(&b.Query)).Placeholder(T("Search tasks")).Key("task-search").Label(T("Search tasks")).Style(s.Grow(1), s.MinWidth(0), themeStyle(func() s.Attr {
+			return s.FontSize(textBody)
+		}))
+		modelShow(func() bool { return b.Query != "" }, func() {
+			toneButton("clear-task-search", T("Clear"), faint, func() { icon("close").Style(s.Width(12), s.Height(12)) }).Style(s.Width(20), s.Height(20)).OnClick(modelAction(func() { b.Query = "" }))
+		})
 	})
 }
 
 // taskCapture takes a task in one line: its title, and the quadrant it
 // goes to, named beside the four marks that choose it.
-func (a *App) taskCapture(c *ui.Context) {
+func (a *App) taskCapture() {
 	b := &a.tasks
-	box := ui.Row(c.Key("task-capture")).FillWidth().Height(44).Shrink(0).Padding(0, 6, 0, 14).Gap(10).Radius(radiusSurface).
-		Background(controlFace).Border(1, controlBorder)
-	if box.FocusWithin() {
-		box.Border(1, accent)
-	} else if box.Hovered() {
-		box.Border(1, controlBorderHover)
-	}
-	box.Transition(fade).Children(func() {
-		icon(c, "plus").Size(16, 16).TextColor(faint)
-		input := ui.TextInputBase(c.Key("quick-task"), &b.Draft).Label(T("New task")).Placeholder(T("Capture a task, press Enter…")).
-			Grow(1).MinWidth(0).FontSize(textLabel).OnSubmit(a.quickTask)
-		if b.focusInput {
-			input.Focus()
-			b.focusInput = false
-		}
-		if len(a.state.Projects) > 0 {
-			a.taskProjectPicker(c, "capture-project", T("Task project"), &b.Project, false).Height(30).Width(160).Shrink(0)
-		}
+	box := ui.Row().Key("task-capture").Style(s.Width(s.Fill), s.Height(44), s.NoShrink(true), s.Padding(0, 6, 0, 14), s.Gap(10), s.Radius(radiusSurface), themeStyle(func() s.Attr {
+		return s.Background(controlFace)
+	}), s.BorderWidth(1), themeStyle(func() s.Attr {
+		return s.BorderColor(controlBorder)
+	}))
+	size := box.Size()
+	box.Style(themeStyle(func() s.Attr {
+		return s.Of(s.Hover(s.BorderColor(controlBorderHover)), s.FocusWithin(s.BorderColor(accent)))
+	}))
+
+	box.Style(fade).Children(func() {
+		icon("plus").Style(s.Width(16), s.Height(16), themeStyle(func() s.Attr {
+			return s.TextColor(faint)
+		}))
+
+		input := ui.TextInputBase(bindField(&b.Draft)).Placeholder(T("Capture a task, press Enter…")).
+			OnSubmit(modelAction(a.quickTask)).Key("quick-task").Label(T("New task")).
+			Style(s.Grow(1), s.MinWidth(0), themeStyle(func() s.Attr {
+				return s.FontSize(textLabel)
+			}))
+		ui.Watch(modelValue(func() bool { return b.focusInput }).Get, func(focus, _ bool) {
+			if focus {
+				input.Focus()
+				b.focusInput = false
+				currentModel().schedule()
+			}
+		})
+		modelShow(func() bool { return len(a.state.Projects) > 0 }, func() {
+			a.taskProjectPicker("capture-project", T("Task project"), &b.Project, false).Style(s.Height(30), s.Width(160), s.NoShrink(true))
+		})
 		names := quadrantNames()
-		if box.Bounds().W > 700 {
-			ui.Text(c, names[b.Quadrant]).FontSize(textSmall).TextColor(muted).SingleLine().Shrink(0)
-		}
-		ui.Row(c.Key("quadrant-marks")).Height(30).Padding(0, 3).Gap(2).Radius(radiusControl).Background(fg.Alpha(.04)).Children(func() {
+		ui.Show(func() bool { return size.Get().Width > 700 }, func() {
+			ui.Text(modelValue(func() string { return names[b.Quadrant] })).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textSmall)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(muted)
+			}), s.SingleLine(true), s.NoShrink(true))
+		})
+		ui.Row().Key("quadrant-marks").Style(s.Height(30), s.Padding(0, 3), s.Gap(2), s.Radius(radiusControl), themeStyle(func() s.Attr {
+			return s.Background(fg.Alpha(.04))
+		})).Children(func() {
 			for q, name := range names {
-				dot := ui.ButtonBase(c.Key(q)).Label(name).Tooltip(name).Size(24, 24).Center().Radius(radiusControl - 2)
-				on := b.Quadrant == q
-				if on {
-					dot.Background(controlFace).Border(1, edge)
-				} else if dot.Hovered() {
-					dot.Background(fillHover)
-				}
-				dot.Transition(fade).Children(func() {
-					mark := ui.Box(c).Size(8, 8).Radius(4).Background(taskColor(q))
-					if !on {
-						mark.Opacity(.55)
-					}
-				}).OnClick(func() { b.Quadrant = q; b.focusInput = true })
+				dot := ui.ButtonBase().Key(q).Label(name).Tooltip(name).Style(s.Width(24), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Radius(radiusControl-2))
+				dot.Style(themeStyle(func() s.Attr { return s.Hover(s.Background(fillHover)) }), styleWhen(func() bool { return b.Quadrant == q }, func() s.Attr { return s.Of(s.Background(controlFace), s.BorderWidth(1), s.BorderColor(edge)) }))
+
+				dot.Style(fade).Children(func() {
+					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), themeStyle(func() s.Attr { return s.Background(taskColor(q)) }), s.Opacity(modelValue(func() float32 {
+						if b.Quadrant == q {
+							return 1
+						}
+						return .55
+					})))
+				}).OnClick(modelAction(func() { b.Quadrant = q; b.focusInput = true }))
 			}
 		})
 	})
 }
 
-func (a *App) taskQuadrant(c *ui.Context, q int) {
-	color := taskColor(q)
-	box := ui.Column(c).Label(Tf("Quadrant %d", q+1)).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Radius(radiusSurface).
-		Background(fg.Alpha(.025)).Border(1, edge).Padding(4, 6, 6, 6).Gap(2)
-	if _, over := ui.DragOver[taskDrag](box); over {
-		box.Border(1, color).Background(color.Alpha(.06))
-	}
-	if id, dropped := ui.Drop[taskDrag](box); dropped {
-		a.post(func() { a.moveTask(string(id), q) })
-	}
-	items, rows := a.tasks.groups[q], a.tasks.rows[q]
-	box.Transition(fade).Children(func() {
-		head := ui.Row(c.Key("head")).Height(heightBar).Shrink(0).Padding(0, 4, 0, 8).Gap(8)
+func (a *App) taskQuadrant(q int) {
+	box := ui.Column().Label(Tf("Quadrant %d", q+1)).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusSurface), themeStyle(func() s.Attr {
+		return s.Background(fg.Alpha(.025))
+	}), s.BorderWidth(1), themeStyle(func() s.Attr {
+		return s.BorderColor(edge)
+	}), s.Padding(4, 6, 6, 6), s.Gap(2))
+	over := ui.NewSignal(false)
+	box.OnDragOver(func(_ taskDrag, on bool) { over.Set(on) })
+	box.OnDrop(func(id taskDrag, _ ui.Point) { a.post(func() { a.moveTask(string(id), q) }) })
+	box.Style(themeStyle(func() s.Attr {
+		color := taskColor(q)
+		if over.Get() {
+			return s.Of(s.BorderColor(color), s.Background(color.Alpha(.06)))
+		}
+		return s.Of(s.BorderColor(edge), s.Background(fg.Alpha(.025)))
+	}))
+
+	box.Style(fade).Children(func() {
+		head := ui.Row().Key("head").Style(s.Height(heightBar), s.NoShrink(true), s.Padding(0, 4, 0, 8), s.Gap(8))
 		head.Children(func() {
-			ui.Box(c).Size(3, 14).Radius(2).Background(color)
-			ui.Text(c, quadrantNames()[q]).FontSize(textLabel).FontWeight(600).SingleLine().MinWidth(0)
-			if len(items) > 0 {
-				ui.Textf(c, "%d", len(items)).FontSize(textSmall).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
-			}
-			ui.Box(c).Grow(1)
-			iconButton(c, "add", "plus", T("Add task here")).Size(24, 24).OnClick(func() { a.editTask("", q) })
+			ui.Box().Style(s.Width(3), s.Height(14), s.Radius(2), themeStyle(func() s.Attr { return s.Background(taskColor(q)) }))
+			ui.Text(quadrantNames()[q]).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textLabel)
+			}), s.FontWeight(600), s.SingleLine(true), s.MinWidth(0))
+			modelShow(func() bool { return len(a.tasks.groups[q]) > 0 }, func() {
+				ui.Text(modelValue(func() string { return fmt.Sprint(len(a.tasks.groups[q])) })).Style(themeStyle(func() s.Attr {
+					return s.FontSize(textSmall)
+				}), themeStyle(func() s.Attr {
+					return s.TextColor(faint)
+				})).ContentTransition(ui.ContentTransition{Numeric: true})
+			})
+			ui.Box().Style(s.Grow(1))
+			iconButton("add", "plus", T("Add task here")).Style(s.Width(24), s.Height(24)).OnClick(modelAction(func() { a.editTask("", q) }))
 		})
 		list := &a.tasks.lists[q]
 		list.Key = func(i int) any {
-			if r := rows[i]; r.task >= 0 {
-				return items[r.task].ID
+			if r := a.tasks.rows[q][i]; r.task >= 0 {
+				return a.tasks.groups[q][r.task].ID
 			}
-			return "project:" + rows[i].project
+			return "project:" + a.tasks.rows[q][i].project
 		}
-		ui.List(c.Key("cards"), list, len(rows), func(i int) {
-			if r := rows[i]; r.task >= 0 {
-				a.taskCard(c.Key(items[r.task].ID), items[r.task])
+		list.Item = func(i int) any {
+			row := a.tasks.rows[q][i]
+			if row.task >= 0 {
+				return a.tasks.groups[q][row.task]
+			}
+			return row
+		}
+		indexedList(list, func() int {
+			return len(a.tasks.rows[q])
+		}, func(i int) {
+			if r := a.tasks.rows[q][i]; r.task >= 0 {
+				a.taskCard(a.tasks.groups[q][r.task])
 			} else {
-				a.taskGroupHeading(c.Key("project:"+r.project), r.project)
+				a.taskGroupHeading(r.project)
 			}
-		}).Grow(1).MinHeight(0).Gap(4).Children(func() {
-			if len(items) == 0 {
-				ui.Column(c).Fill().Center().Children(func() {
-					ui.Text(c, T("No tasks")).FontSize(textBody).TextColor(faint)
+		}).Key("cards").
+			Style(s.Grow(1), s.MinHeight(0), s.Gap(4)).Children(func() {
+			modelShow(func() bool { return len(a.tasks.groups[q]) == 0 }, func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text(T("No tasks")).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textBody)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(faint)
+					}))
 				})
-			}
+			})
 		})
 	})
 }
 
 // taskGroupHeading names the project the cards under it belong to.
-func (a *App) taskGroupHeading(c *ui.Context, project string) {
+func (a *App) taskGroupHeading(project string) {
 	name := a.taskProjectName(project)
 	if name == "" {
 		name = T("No project")
 	}
-	ui.Row(c.Key("heading")).FillWidth().Height(24).Padding(6, 4, 0, 6).Gap(6).Children(func() {
-		icon(c, "folder").Size(12, 12).TextColor(faint)
-		ui.Text(c, name).FontSize(textSmall).FontWeight(600).TextColor(muted).SingleLine().MinWidth(0)
+	ui.Row().Key("heading").Style(s.Width(s.Fill), s.Height(24), s.Padding(6, 4, 0, 6), s.Gap(6)).Children(func() {
+		icon("folder").Style(s.Width(12), s.Height(12), themeStyle(func() s.Attr {
+			return s.TextColor(faint)
+		}))
+		ui.Text(name).Style(themeStyle(func() s.Attr {
+			return s.FontSize(textSmall)
+		}), s.FontWeight(600), themeStyle(func() s.Attr {
+			return s.TextColor(muted)
+		}), s.SingleLine(true), s.MinWidth(0))
 	})
 }
 
 // taskProjectPicker searches project names, choosing IDs even for duplicate names.
-func (a *App) taskProjectPicker(c *ui.Context, key, label string, selected *string, required bool) ui.Element {
-	ids := make([]string, 0, len(a.state.Projects)+1)
-	names := make(map[string]int, len(a.state.Projects))
-	labels := make(map[string]string, len(a.state.Projects)+1)
-	if !required {
-		ids = append(ids, "")
-		labels[""] = T("No project")
-	}
-	for _, p := range a.state.Projects {
-		names[p.Name]++
-	}
-	for _, p := range a.state.Projects {
-		ids = append(ids, p.ID)
-		labels[p.ID] = p.Name
-		if names[p.Name] > 1 {
-			labels[p.ID] += " · " + p.Root
+func (a *App) taskProjectPicker(key, label string, selected *string, required bool) ui.Element {
+	ids := func() []string {
+		values := make([]string, 0, len(a.state.Projects)+1)
+		if !required {
+			values = append(values, "")
 		}
+		for _, p := range a.state.Projects {
+			values = append(values, p.ID)
+		}
+		return values
 	}
-	if a.state.Project(*selected) == nil {
-		*selected = ""
+	name := func(id string) string {
+		if id == "" {
+			if required {
+				return ""
+			}
+			return T("No project")
+		}
+		p := a.state.Project(id)
+		if p == nil {
+			return ""
+		}
+		for _, other := range a.state.Projects {
+			if other.ID != id && other.Name == p.Name {
+				return p.Name + " · " + p.Root
+			}
+		}
+		return p.Name
 	}
-	return comboOf(c, key, label, selected, ids, func(id string) string { return labels[id] }, T("Choose a project"), nil)
+	return comboOfSource(key, label, selected, ids, name, T("Choose a project"), nil)
 }
 
 type taskMatch string
 
-func (a *App) taskCard(c *ui.Context, t workspace.Task) {
+func (a *App) taskCard(t workspace.Task) {
+	c := ui.Current()
 	busy := a.taskBusy(t.ID)
-	row := ui.Row(c.Key("card")).FillWidth().MinHeight(40).Padding(8, 6, 8, 10).Gap(10).AlignItems(ui.Start).Radius(radiusControl).
-		Background(controlFace).Border(1, edge)
-	hot := row.Hovered() || row.FocusWithin() || busy
-	if hot {
-		row.Border(1, controlBorder)
+	row := ui.Row().Key("card").Style(s.Width(s.Fill), s.MinHeight(40), s.Padding(8, 6, 8, 10), s.Gap(10), s.Align(s.Start), s.Radius(radiusControl), themeStyle(func() s.Attr {
+		return s.Background(controlFace)
+	}), s.BorderWidth(1), themeStyle(func() s.Attr {
+		return s.BorderColor(edge)
+	}))
+
+	hovered := hoverSignal(row)
+	hot := func() bool { return hovered.Get() || row.FocusWithin() || busy }
+	row.Style(themeStyle(func() s.Attr {
+		return s.Hover(s.BorderColor(controlBorder))
+	}), themeStyle(func() s.Attr {
+		return s.FocusWithin(s.BorderColor(controlBorder))
+	}))
+	if busy {
+		row.Style(s.BorderWidth(1), themeStyle(func() s.Attr {
+			return s.BorderColor(controlBorder)
+		}))
 	}
-	cardMotion := ui.ElementTransition{
-		Colors:       true,
-		Position:     true,
-		Duration:     240 * time.Millisecond,
-		Ease:         ui.EaseInOut,
+	cardMotion := s.Of(s.Enter(s.Opacity(0), s.Scale(.96)), s.Exit(s.Opacity(0), s.Scale(.96)), ui.Animate(&ui.Transition{Colors: true,
+		Position: true,
+
 		ExitDuration: 150 * time.Millisecond,
 		ExitEase:     ui.EaseInOut,
-		Match:        taskMatch(t.ID),
-		Enter:        &ui.Motion{Scale: .96},
-		Exit:         &ui.Motion{Scale: .96},
+		Match:        taskMatch(t.ID), Animation: ui.Animation{Duration: 240 * time.Millisecond,
+			Ease: ui.EaseInOut}, Opacity: true, Pose: true}))
+
+	if ui.Untrack(c.Preferences).ReduceMotion {
+		cardMotion = s.Of(s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(&ui.Transition{Colors: true,
+
+			ExitDuration: 150 * time.Millisecond, Animation: ui.Animation{Duration: 150 * time.Millisecond}, Opacity: true, Pose: true}))
+
 	}
-	if c.Preferences().ReduceMotion {
-		cardMotion = ui.ElementTransition{
-			Colors:       true,
-			Duration:     150 * time.Millisecond,
-			ExitDuration: 150 * time.Millisecond,
-			Enter:        &ui.Motion{},
-			Exit:         &ui.Motion{},
-		}
-	}
-	row.Transition(cardMotion).Children(func() {
+	row.Style(cardMotion).Children(func() {
 		done := t.Done
+		checked := ui.NewSignal(done)
 		label := Tf("Complete %s", t.Title)
 		if done {
 			label = Tf("Restore %s", t.Title)
 		}
-		check := ui.CheckboxBase(c.Key("done"), &done).Label(label).Size(16, 16).Margin(2, 0, 0, 0).Radius(8).Border(1.5, faint).Center().Disabled(busy || t.Merge != nil)
+		check := ui.CheckboxBase(checked).Key("done").Label(label).Style(s.Width(16), s.Height(16), s.Margin(2, 0, 0, 0), s.Radius(8), s.BorderWidth(1.5), themeStyle(func() s.Attr {
+			return s.BorderColor(faint)
+		}), s.Align(s.Center), s.Justify(s.Center)).Disabled(busy || t.Merge != nil)
 		if done {
-			check.Background(green).Border(1.5, green)
-		} else if check.Hovered() {
-			check.Border(1.5, taskColor(t.Quadrant))
+			check.Style(themeStyle(func() s.Attr {
+				return s.Background(green)
+			})).Style(s.BorderWidth(1.5), themeStyle(func() s.Attr {
+				return s.BorderColor(green)
+			}))
+		} else {
+			check.Style(s.Hover(s.
+				BorderWidth(1.5), s.BorderColor(taskColor(t.Quadrant))))
 		}
-		check.Transition(fade).Children(func() {
+
+		check.Style(fade).Children(func() {
 			if done {
-				icon(c, "check").Size(11, 11).TextColor(onAccent)
+				icon("check").Style(s.Width(11), s.Height(11), themeStyle(func() s.Attr {
+					return s.TextColor(onAccent)
+				}))
 			}
-		}).OnChange(func() {
-			if done {
+		}).OnChange(modelAction(func() {
+			if checked.Peek() {
+				checked.Set(t.Done)
 				a.completeTask(t.ID)
 			} else {
 				a.setTaskDone(t.ID, false)
 			}
-		})
-		ui.ButtonBase(c.Key("title")).Label(t.Title).Grow(1).MinWidth(0).Gap(3).Column().AlignItems(ui.Start).Drag(taskDrag(t.ID)).Children(func() {
-			title := ui.Text(c, t.Title).FontSize(textLabel).TextColor(fg).MaxLines(3).FillWidth()
+		}))
+		ui.ButtonBase().Key("title").Label(t.Title).Style(s.Grow(1), s.MinWidth(0), s.Gap(3), s.Direction(s.Vertical), s.Align(s.Start)).Drag(taskDrag(t.ID)).Children(func() {
+			title := ui.Text(t.Title).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textLabel)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(fg)
+			}), s.MaxLines(3), s.Width(s.Fill))
 			if t.Done {
-				title.TextColor(faint).Strikethrough()
+				title.Style(themeStyle(func() s.Attr {
+					return s.TextColor(faint)
+				})).Style(s.Strikethrough(true))
 			}
-			a.taskProgressMeta(c, t)
-		}).OnClick(func() { a.editTask(t.ID, t.Quadrant) })
-		if a.tasks.View == 0 && !t.Done {
+			a.taskProgressMeta(t)
+		}).OnClick(modelAction(func() { a.editTask(t.ID, t.Quadrant) }))
+		modelShow(func() bool {
+			return a.tasks.View == 0 && !t.Done
+		}, func() {
 			label := T("Start")
 			if t.Status == "failed" {
 				label = T("Retry")
@@ -554,16 +672,25 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 					label = T("Merging…")
 				}
 			}
-			button(c, "task-primary", label).Height(28).Shrink(0).Disabled(busy).OnClick(func() { a.taskPrimary(t.ID) })
-		}
+			button("task-primary", label).Style(s.Height(28), s.NoShrink(true)).Disabled(busy).OnClick(modelAction(func() { a.taskPrimary(t.ID) }))
+		})
 		// The actions lie over the end of the card under the pointer, so
 		// that at rest the title takes the whole width.
-		if !hot && a.tasks.View != 0 {
-			return
-		}
-		actions := ui.Row(c.Key("actions")).Height(26).Padding(0, 1).Gap(1).Radius(radiusControl).Background(controlFace)
+
+		actions := ui.Row().Key("actions").Style(s.Height(26), s.Padding(0, 1), s.Gap(1), s.Radius(radiusControl), themeStyle(func() s.Attr {
+			return s.Background(controlFace)
+		}))
+		actions.Style(s.Opacity(func() float32 {
+			if hot() || a.tasks.View == 0 {
+				return 1
+			}
+			return 0
+		})).IgnoreInput(func() bool { return !hot() && a.tasks.View != 0 })
+
 		if a.tasks.View != 0 {
-			actions.Absolute().Right(5).Top(7).Border(1, edge)
+			actions.Style(s.Position(s.Absolute)).Style(s.Right(5)).Style(s.Top(7)).Style(s.BorderWidth(1), themeStyle(func() s.Attr {
+				return s.BorderColor(edge)
+			}))
 		}
 		actions.Children(func() {
 			if !t.Done && a.tasks.View != 0 {
@@ -578,75 +705,92 @@ func (a *App) taskCard(c *ui.Context, t workspace.Task) {
 				if busy {
 					label = T("Starting…")
 				}
-				toneButton(c, "start", label, accentInk, func() { icon(c, ic).Size(13, 13) }).Size(24, 24).Disabled(busy).OnClick(func() { a.taskPrimary(t.ID) })
+				toneButton("start", label, accentInk, func() { icon(ic).Style(s.Width(13), s.Height(13)) }).Style(s.Width(24), s.Height(24)).Disabled(busy).OnClick(modelAction(func() { a.taskPrimary(t.ID) }))
 			}
-			iconButton(c, "more", "more", Tf("Task actions: %s", t.Title)).Size(24, 24).PopoverMenuButton(func(m *ui.Menu) {
-				if !t.Done && t.Started.IsZero() && m.Item(T("Start")).Disabled(busy).Chosen() {
-					a.taskPrimary(t.ID)
+			iconButton("more", "more", Tf("Task actions: %s", t.Title)).Style(s.Width(24), s.Height(24)).PopoverMenuButton(func(m *ui.Menu) {
+				if !t.Done && t.Started.IsZero() {
+					m.Item(T("Start")).Disabled(busy).OnClick(modelAction(func() {
+						a.taskPrimary(t.ID)
+					}))
 				}
-				if m.Item(T("Edit task")).Chosen() {
+				m.Item(T("Edit task")).OnClick(modelAction(func() {
 					a.editTask(t.ID, t.Quadrant)
-				}
-				if t.Worktree != "" && !t.Done && m.Item(T("Review & merge")).Disabled(busy).Chosen() {
-					a.openTaskMerge(t.ID)
+				}))
+				if t.Worktree != "" && !t.Done {
+					m.Item(T("Review & merge")).Disabled(busy).OnClick(modelAction(func() {
+						a.openTaskMerge(t.ID)
+					}))
 				}
 				for q, name := range quadrantNames() {
-					if m.Item(name).Disabled(q == t.Quadrant).Chosen() {
+					m.Item(name).Disabled(q == t.Quadrant).OnClick(modelAction(func() {
 						a.moveTask(t.ID, q)
-					}
+					}))
 				}
 				m.Separator()
-				if t.Worktree != "" && m.Item(T("Open workspace")).Chosen() {
-					a.openTaskWorkspace(t.ID)
+				if t.Worktree != "" {
+					m.Item(T("Open workspace")).OnClick(modelAction(func() {
+						a.openTaskWorkspace(t.ID)
+					}))
 				}
-				if m.Item(T("Remove task")).Disabled(busy).Chosen() {
+				m.Item(T("Remove task")).Disabled(busy).OnClick(modelAction(func() {
 					a.removeTask(t.ID)
-				}
+				}))
 			}, menuLook(ui.PopoverMenuButtonOptions{}))
 		})
 	})
 }
 
-func (a *App) taskDialogs(c *ui.Context) {
-	modal(c, "task-edit", &a.taskEdit.Open, 540, func() {
+func (a *App) taskDialogs() {
+	modal("task-edit", &a.taskEdit.Open, 540, func() {
 		f := &a.taskEdit
 		title := T("Edit task")
 		if f.ID != "" {
 			title = T("Task details")
 		}
-		dialogTitle(c, title)
-		ui.TextInput(c.Key("task-title"), &f.Title).Label(T("Task title")).Placeholder(T("Task title")).Height(heightControl).AutoFocus()
-		ui.TextArea(c.Key("task-notes"), &f.Notes).Label(T("Task notes")).Placeholder(T("Details for the agent…")).Height(110)
-		ui.Row(c.Key("task-options")).FillWidth().Gap(8).Children(func() {
+		dialogTitle(title)
+		ui.TextInput(bindField(&f.Title)).Placeholder(T("Task title")).Key("task-title").Label(T("Task title")).Style(s.Height(heightControl)).AutoFocus()
+		ui.TextArea(bindField(&f.Notes)).Placeholder(T("Details for the agent…")).Key("task-notes").Label(T("Task notes")).Style(s.Height(110))
+		ui.Row().Key("task-options").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			name := quadrantNames()[max(0, min(f.Quadrant, 3))]
-			dropdown(c, "quadrant", &name, quadrantNames()).Label(T("Priority")).Grow(1).Basis(0).MinWidth(0).OnChange(func() { f.Quadrant = slices.Index(quadrantNames(), name) })
+			dropdown("quadrant", &name, quadrantNames()).Label(T("Priority")).Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).OnChange(modelAction(func() { f.Quadrant = slices.Index(quadrantNames(), name) }))
 			if len(a.state.Projects) > 0 {
 				started := false
 				if t := a.state.Task(f.ID); t != nil && t.Worktree != "" {
 					started = true
 				}
-				a.taskProjectPicker(c, "task-edit-project", T("Project"), &f.ProjectID, false).Grow(1).Basis(0).MinWidth(0).Disabled(started)
+				a.taskProjectPicker("task-edit-project", T("Project"), &f.ProjectID, false).Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Disabled(started)
 			}
 		})
 		if t := a.state.Task(f.ID); t != nil {
-			a.taskHistoryView(c, *t)
+			a.taskHistoryView(*t)
 		}
-		if f.Error != "" {
-			ui.Text(c, f.Error).TextColor(red).FontSize(textBody)
-		}
-		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+		modelShow(
+			func() bool {
+				return f.Error != ""
+			}, func() {
+				ui.Text(modelValue(func() string {
+					return f.Error
+				})).Style(themeStyle(func() s.Attr {
+					return s.TextColor(red)
+				}), themeStyle(func() s.Attr {
+					return s.FontSize(textBody)
+				}))
+			})
+		ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
 			if t := a.state.Task(f.ID); t != nil && t.Worktree != "" {
 				if !t.Done {
-					button(c, "task-detail-merge", T("Review & merge")).Disabled(a.taskBusy(t.ID)).OnClick(func() { a.openTaskMerge(t.ID) })
+					button("task-detail-merge", T("Review & merge")).Disabled(modelValue(func() bool {
+						return a.taskBusy(t.ID)
+					})).OnClick(modelAction(func() { a.openTaskMerge(t.ID) }))
 				} else {
-					button(c, "task-detail-workspace", T("Open workspace")).OnClick(func() { f.Open = false; a.openTaskWorkspace(t.ID) })
+					button("task-detail-workspace", T("Open workspace")).OnClick(modelAction(func() { f.Open = false; a.openTaskWorkspace(t.ID) }))
 				}
-				ui.Box(c).Grow(1)
+				ui.Box().Style(s.Grow(1))
 			}
-			button(c, "cancel", T("Cancel")).OnClick(func() { f.Open = false })
-			primaryButton(c, "save-task", T("Save task")).OnClick(a.saveTask)
+			button("cancel", T("Cancel")).OnClick(modelAction(func() { f.Open = false }))
+			primaryButton("save-task", T("Save task")).OnClick(modelAction(a.saveTask))
 		})
 	})
-	a.taskStartDialog(c)
-	a.taskMergeDialog(c)
+	a.taskStartDialog()
+	a.taskMergeDialog()
 }

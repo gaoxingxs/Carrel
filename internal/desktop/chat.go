@@ -16,6 +16,7 @@ import (
 	"carrel/internal/remote"
 	"carrel/internal/workspace"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -38,6 +39,7 @@ type chatRead struct {
 	ref        agents.ChatRef
 	generation uint64
 }
+
 type chatView struct {
 	find                      chatFind
 	revision                  uint64
@@ -52,7 +54,7 @@ type chatView struct {
 	users                        []int
 	results                      map[string]agents.ChatRef
 	calls                        map[string]bool
-	list                         ui.ListState
+	list                         listView
 	md                           markdown.Options
 	draft, err, inputErr         string
 	cliError                     chatErrorState
@@ -109,7 +111,7 @@ type chatView struct {
 	// never enter workspace sessions and never acquire a PTY/input composer.
 	native       []agents.Subagent
 	nativeByCall map[string][]agents.Subagent
-	nativeList   ui.ListState
+	nativeList   listView
 	nativeOpen   bool
 	childView    *chatView
 	child        *agents.Subagent
@@ -196,6 +198,16 @@ func (a *App) chatFor(id string) *chatView {
 // Only panes being read poll. Hidden sessions retain their draft and list
 // position, but release message bodies. Closed panes release the reader too.
 func (a *App) syncChatViews() {
+	// Process discovery can turn a mounted shell into an agent before its first
+	// transcript exists. Acquire visible readers on that event too; retained
+	// terminal panes will not rerun chatFor just because the model changed.
+	if a.devices.selected == "" && !a.usage.Open && !a.tasks.Open && !a.overview && !a.newChat.Open && a.preview == nil {
+		for _, id := range []string{a.state.ActiveSession, a.splitID} {
+			if id != "" {
+				a.chatFor(id)
+			}
+		}
+	}
 	for id, v := range a.chats {
 		s := a.chatSource(id)
 		if s == nil || !agents.HasConversation(s.Agent) {
@@ -206,6 +218,9 @@ func (a *App) syncChatViews() {
 			}
 			delete(a.chats, id)
 			continue
+		}
+		if s != nil && (s.SourcePath != v.path || s.Agent != v.agent || s.ID != v.session) {
+			v = a.chatFor(id)
 		}
 		shown := a.devices.selected == "" && !a.usage.Open && !a.tasks.Open && !a.overview && !a.newChat.Open && a.preview == nil && (id == a.state.ActiveSession || id == a.splitID)
 		active := shown && !v.terminal
@@ -231,6 +246,12 @@ func (a *App) syncChatViews() {
 		}
 		if active {
 			a.syncChatQuestion(id, v)
+			if l := a.live[id]; l != nil {
+				v.working = l.Running && !l.History && l.Status.State == "working" && len(v.rows) > 0 && v.refs[len(v.refs)-1].Kind != "error" && a.chatLiveError(id, v) == ""
+				v.workingSince = l.Status.Since
+				v.settleOutbox()
+				a.pumpChat(id, v)
+			}
 		}
 		if !shown && !v.sending && v.pasting == 0 && len(v.outbox) == 0 && len(v.attachments) == 0 && (a.live[id] == nil || v.draft == "" && len(a.chats) > 4 && time.Since(v.lastUsed) > time.Minute) {
 			v.closeNativeChat()
@@ -489,7 +510,7 @@ func (v *chatView) reset(g uint64) {
 	v.pending = map[string]bool{}
 	v.cacheBytes = 0
 	v.generation = g
-	v.list = ui.ListState{Key: v.rowKey, FollowEnd: true}
+	v.list = listView{Key: v.rowKey, FollowEnd: true}
 	v.listShown = false
 }
 
@@ -708,7 +729,7 @@ func (v *chatView) jumpUser(n int) {
 		return
 	}
 	v.highlight = v.userRef(n).ID
-	v.list.ScrollTo(v.users[n], ui.Start)
+	v.list.ScrollTo(v.users[n], style.Start)
 }
 
 func (v *chatView) showAnchors() {

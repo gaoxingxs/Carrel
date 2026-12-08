@@ -20,6 +20,7 @@ const claudeModelPicker = "   Select model\r\n" +
 	"   Enter to set as default · s to use this session only · Esc to cancel"
 
 func TestCLIScreen(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, s := range []string{
 		claudeModelPicker,
 		"  Select Model and Effort\n\n  4. cloudflare/clef-flash\n› 9. GPT-6 Astra (current)\n↓\n  enter select · esc back\n",
@@ -42,6 +43,7 @@ func TestCLIScreen(t *testing.T) {
 
 // Supported pickers stay inside Chat and Escape goes to the same CLI.
 func TestChatCommandOpensCLIPicker(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
 	conn.onWrite = func(data []byte) {
 		switch string(data) {
@@ -51,7 +53,7 @@ func TestChatCommandOpensCLIPicker(t *testing.T) {
 			go func() { conn.out <- []byte("\x1b[2J\x1b[H> \r\n  ? for shortcuts") }()
 		}
 	}
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	if !a.sendChat(id, v, "/model") {
 		t.Fatal("send refused")

@@ -13,6 +13,7 @@ import (
 	"carrel/internal/hc"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -105,20 +106,35 @@ func (a *App) dataAnchor() string {
 	return a.store.Dir
 }
 
-func (a *App) dataDirectorySetting(c *ui.Context) {
+func (a *App) dataDirectorySetting() {
 	f := &a.dataDirectory
-	a.settingRow(c, T("Data directory"), func() {
+	a.settingRow(T("Data directory"), func() {
 		path := a.store.Dir
 		if f.Pending != nil {
 			path = f.Pending.Target
 		}
-		ui.Text(c, path).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0).Tooltip(path).Selectable()
-		if f.Pending != nil {
-			ui.Text(c, T("After restart")).FontSize(textMicro).TextColor(muted)
-			button(c, "cancel-data-change", T("Cancel")).Label(T("Cancel data directory change")).Disabled(f.Busy).OnClick(a.cancelDataChange)
-		} else {
-			button(c, "choose-data", T("Choose…")).Label(T("Choose data directory")).Disabled(f.Busy || a.worktrees.Busy).OnClick(a.pickDataDirectory)
-		}
+		ui.Text(path).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}), style.SingleLine(true), style.Grow(1), style.MinWidth(0)).Tooltip(path).Selectable()
+		modelShow(
+			func() bool {
+				return f.Pending != nil
+			}, func() {
+				ui.Text(T("After restart")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textMicro)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}))
+				button("cancel-data-change", T("Cancel")).Label(T("Cancel data directory change")).Disabled(modelValue(func() bool {
+					return f.Busy
+				})).OnClick(modelAction(a.cancelDataChange))
+			}, func() {
+				button("choose-data", T("Choose…")).Label(T("Choose data directory")).Disabled(modelValue(func() bool {
+					return f.Busy || a.worktrees.Busy
+				})).OnClick(modelAction(a.pickDataDirectory))
+			})
 	})
 }
 
@@ -197,27 +213,62 @@ func (a *App) cancelDataChange() {
 	}()
 }
 
-func (a *App) dataDirectoryDialog(c *ui.Context) {
+func (a *App) dataDirectoryDialog() {
 	f := &a.dataDirectory
 	busyOpen := f.Busy && f.Open
-	modal(c, "data-directory-dialog", &f.Open, 610, func() {
-		dialogTitle(c, T("Change data directory"))
-		ui.Text(c, f.Target).FontSize(textBody).SingleLine().Tooltip(f.Target).Selectable()
-		ui.Column(c).Gap(12).Children(func() {
-			ui.Radio(c.Key("keep-worktrees"), &f.Mode, datadir.KeepWorktrees, T("Migrate settings and history; keep worktrees in place")).Disabled(f.Busy)
-			ui.Radio(c.Key("move-worktrees"), &f.Mode, datadir.MoveWorktrees, T("Also migrate Carrel worktrees")).Disabled(f.Busy)
-			ui.Radio(c.Key("independent-data"), &f.Mode, datadir.Independent, T("Use an independent data space")).Disabled(f.Busy)
+	modal("data-directory-dialog", &f.Open, 610, func() {
+		dialogTitle(T("Change data directory"))
+		ui.Text(modelValue(func() string {
+			return f.Target
+		})).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		}), style.SingleLine(true)).Tooltip(modelValue(func() string {
+			return f.Target
+		})).Selectable()
+		ui.Column().Style(style.Gap(12)).Children(func() {
+			ui.Radio(bindField(&f.Mode), datadir.KeepWorktrees, T("Migrate settings and history; keep worktrees in place")).Key("keep-worktrees").Disabled(modelValue(func() bool {
+				return f.Busy
+			}))
+			ui.Radio(bindField(&f.Mode), datadir.MoveWorktrees, T("Also migrate Carrel worktrees")).Key("move-worktrees").Disabled(modelValue(func() bool {
+				return f.Busy
+			}))
+			ui.Radio(bindField(&f.Mode), datadir.Independent, T("Use an independent data space")).Key("independent-data").Disabled(modelValue(func() bool {
+				return f.Busy
+			}))
 		})
-		ui.Text(c, T("Takes effect after restart. Original data stays as a backup.")).FontSize(textSmall).TextColor(muted)
-		if f.Mode == datadir.MoveWorktrees {
-			ui.Text(c, T("Stop programs using these worktrees first. External worktrees stay in place.")).FontSize(textSmall).TextColor(muted)
-		}
-		if f.Error != "" {
-			ui.Text(c, f.Error).FontSize(textBody).TextColor(red).Selectable()
-		}
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			button(c, "cancel-data", T("Cancel")).Disabled(f.Busy).OnClick(func() { f.Open = false })
-			primaryButton(c, "apply-data", T("Use after restart")).Disabled(f.Busy).OnClick(a.scheduleDataChange)
+		ui.Text(T("Takes effect after restart. Original data stays as a backup.")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+		modelShow(func() bool {
+			return f.Mode == datadir.MoveWorktrees
+		}, func() {
+			ui.Text(T("Stop programs using these worktrees first. External worktrees stay in place.")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
+		})
+		modelShow(
+			func() bool {
+				return f.Error != ""
+			}, func() {
+				ui.Text(modelValue(func() string {
+					return f.Error
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(red)
+				})).Selectable()
+			})
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			button("cancel-data", T("Cancel")).Disabled(modelValue(func() bool {
+				return f.Busy
+			})).OnClick(modelAction(func() { f.Open = false }))
+			primaryButton("apply-data", T("Use after restart")).Disabled(modelValue(func() bool {
+				return f.Busy
+			})).OnClick(modelAction(a.scheduleDataChange))
 		})
 	})
 	if busyOpen {

@@ -107,43 +107,100 @@ func keyCaps(mods ui.Modifiers, key string) []string {
 	return append(caps, key)
 }
 
-func (a *App) shortcuts(c *ui.Context) {
-	if a.devices.selected != "" {
-		if c.Shortcut(ui.Cmd, ui.KeyComma) {
-			a.openSettings()
-		}
-		if c.Shortcut(appMod, ui.KeyB) {
-			a.focusMode = !a.focusMode
-		}
-		return
+func (a *App) shortcuts() {
+	if !mac {
+		ui.Shortcut(ui.Ctrl, ui.KeyK, modelAction(func() {
+			if a.devices.selected == "" && (a.live[a.state.ActiveSession] == nil || a.chats[a.state.ActiveSession] != nil && !a.chats[a.state.ActiveSession].terminal) {
+				a.openPalette()
+			}
+		}))
 	}
-	// Ctrl+K is a search entry outside Terminal; terminal programs keep it.
-	if !mac && (a.live[a.state.ActiveSession] == nil || a.chats[a.state.ActiveSession] != nil && !a.chats[a.state.ActiveSession].terminal) && c.Shortcut(ui.Ctrl, ui.KeyK) {
-		a.openPalette()
-	}
-	if v := a.chats[a.state.ActiveSession]; v != nil && !v.terminal && !a.overview && !a.tasks.Open && !a.usage.Open && a.preview == nil && !a.palette.Open {
-		if c.Shortcut(appMod, ui.KeyF) || !mac && c.Shortcut(ui.Ctrl, ui.KeyF) {
+	search := modelAction(func() {
+		if a.devices.selected != "" || a.palette.Open {
+			return
+		}
+		if v := a.chats[a.state.ActiveSession]; v != nil && !v.terminal && !a.overview && !a.tasks.Open && !a.usage.Open && a.preview == nil {
 			v.showAnchors()
+		} else {
+			a.openFileSearch()
 		}
-		if v.outline && c.Shortcut(0, ui.KeyEscape) {
+	})
+	ui.Shortcut(appMod, ui.KeyF, search)
+	if !mac {
+		ui.Shortcut(ui.Ctrl, ui.KeyF, modelAction(func() {
+			if v := a.chats[a.state.ActiveSession]; a.devices.selected == "" && v != nil && !v.terminal && !a.overview && !a.tasks.Open && !a.usage.Open && a.preview == nil && !a.palette.Open {
+				v.showAnchors()
+			}
+		}))
+	}
+	ui.Shortcut(0, ui.KeyEscape, modelAction(func() {
+		if v := a.chats[a.state.ActiveSession]; v != nil && v.outline {
 			v.closeSearch()
 		}
-	} else if !a.palette.Open && c.Shortcut(appMod, ui.KeyF) {
-		a.openFileSearch()
-	}
+	}))
 	for _, k := range a.keyBindings() {
-		if k.fn != nil && c.Shortcut(k.mods, k.key) {
-			k.fn()
+		if k.fn == nil {
+			continue
 		}
+		ui.Shortcut(k.mods, k.key, modelAction(func() {
+			if a.devices.selected == "" || k.key == ui.KeyComma || k.key == ui.KeyB {
+				k.fn()
+			}
+		}))
 	}
-	if p := a.frontDocument(); p != nil && c.Shortcut(ui.Cmd, ui.KeyS) {
-		a.saveDocument(p.Doc, false)
-	}
+	ui.Shortcut(ui.Cmd, ui.KeyS, modelAction(func() {
+		if a.devices.selected == "" {
+			if p := a.frontDocument(); p != nil {
+				a.saveDocument(p.Doc, false)
+			}
+		}
+	}))
 	for i, key := range digitKeys {
-		if c.Shortcut(tabMod, key) {
-			a.tabAt(i)
+		ui.Shortcut(tabMod, key, modelAction(func() {
+			if a.devices.selected == "" {
+				a.tabAt(i)
+			}
+		}))
+	}
+}
+
+// The terminal receives keys before window shortcuts in MyGo 1.x. Consume
+// only Carrel bindings here; ordinary Ctrl/Alt input remains the CLI's.
+func (a *App) terminalKey(mods ui.Modifiers, key ui.Key) (handled bool) {
+	defer func() {
+		if handled && a.uiModel != nil {
+			a.uiModel.publish()
+		}
+	}()
+	remote := a.devices.selected != ""
+	for _, binding := range a.keyBindings() {
+		if binding.fn != nil && binding.mods == mods && binding.key == key && (!remote || key == ui.KeyComma || key == ui.KeyB) {
+			binding.fn()
+			return true
 		}
 	}
+	if remote {
+		return false
+	}
+	if mods == appMod && key == ui.KeyF {
+		a.openFileSearch()
+		return true
+	}
+	if mods == ui.Cmd && key == ui.KeyS {
+		if p := a.frontDocument(); p != nil {
+			a.saveDocument(p.Doc, false)
+			return true
+		}
+	}
+	if mods == tabMod {
+		for i, digit := range digitKeys {
+			if key == digit {
+				a.tabAt(i)
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // frontDocument is the file in front: in the popup, else in the center.

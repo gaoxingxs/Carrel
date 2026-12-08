@@ -17,17 +17,18 @@ import (
 )
 
 func TestEnglishByDefaultAndChosenInSettings(t *testing.T) {
+	ui.TakeTurn(t)
 	i18n.Set("")
 	t.Cleanup(func() { i18n.Set("zh") })
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	for _, want := range []string{"Every agent in its place.", "Local terminals"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English screen lacks %q", want)
 		}
 	}
 	a.openSettings()
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "简体中文")
 	if a.state.Language != "zh" || i18n.Lang() != "zh" || !tt.HasText("语言") {
 		t.Fatalf("language not switched: %q", a.state.Language)
@@ -39,6 +40,7 @@ func TestEnglishByDefaultAndChosenInSettings(t *testing.T) {
 }
 
 func TestRemovedSessionStaysAwayUntilItsAgentWritesAgain(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -47,15 +49,16 @@ func TestRemovedSessionStaysAwayUntilItsAgentWritesAgain(t *testing.T) {
 	rec := agents.Record{Agent: "Codex", ID: "c1", Cwd: p.Root, Title: "修复登录", Created: at, Updated: at, Path: filepath.Join(p.Root, "c1.jsonl")}
 	a.catalogRecords, a.catalogLoaded = []agents.Record{rec}, true
 	a.mergeCatalog()
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	if err := tt.RightClick("会话 修复登录"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("从列表移除"); err != nil {
+	if err := chooseMenuItem(tt, "从列表移除"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "确认")
+	tt.Advance(foldDuration)
 	if a.state.Session(rec.Key()) != nil || tt.HasText("修复登录") {
 		t.Fatal("session still listed")
 	}
@@ -79,6 +82,7 @@ func TestRemovedSessionStaysAwayUntilItsAgentWritesAgain(t *testing.T) {
 }
 
 func TestChangesFindRepositoriesOneLevelDown(t *testing.T) {
+	ui.TakeTurn(t)
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git unavailable")
 	}
@@ -104,7 +108,7 @@ func TestChangesFindRepositoriesOneLevelDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.state.Projects = []workspace.Project{p}
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	a.selectProject(p.ID)
 	a.panel = panelChanges
 	waitUI(t, tt, func() bool { return !a.loading && len(a.gitRoots) == 2 })
@@ -149,6 +153,7 @@ func TestChangesFindRepositoriesOneLevelDown(t *testing.T) {
 }
 
 func TestFilesShowTheMainFolderFirst(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	main, extra := t.TempDir(), t.TempDir()
 	for _, f := range []string{filepath.Join(main, "main.txt"), filepath.Join(extra, "extra.txt")} {
@@ -161,7 +166,7 @@ func TestFilesShowTheMainFolderFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.state.Projects = []workspace.Project{p}
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	a.selectProject(p.ID)
 	waitUI(t, tt, func() bool { return len(a.fileLoading) == 0 && tt.HasText("main.txt") })
 	if tt.HasText("extra.txt") {
@@ -177,12 +182,13 @@ func TestFilesShowTheMainFolderFirst(t *testing.T) {
 }
 
 func TestSplitWithOneTerminalOpensANewOneBeside(t *testing.T) {
+	ui.TakeTurn(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: shellDir(t)}
 	a := testApp(t)
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
 	first := fixtureTerminal(t, a, p)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	click(t, tt, "分屏 · "+shortcut("\\"))
 	beside, l := a.besideTerminal()
 	if a.state.ActiveSession != first || beside == "" || beside == first || l == nil {
@@ -191,13 +197,14 @@ func TestSplitWithOneTerminalOpensANewOneBeside(t *testing.T) {
 }
 
 func TestWelcomeAgentsStartAtAClick(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
 	a.agentsFound = map[string]bool{"Claude Code": true}
-	tt := ui.NewTester(a.view, 1300, 820)
-	e, ok := tt.Access("启动 Claude Code")
+	tt := newTester(t, a.view, 1300, 820)
+	e, ok := tt.AccessNamed("启动 Claude Code")
 	if !ok {
 		t.Fatal("an installed agent cannot be started from the first screen")
 	}
@@ -205,8 +212,8 @@ func TestWelcomeAgentsStartAtAClick(t *testing.T) {
 		t.Fatal("installed agent disabled")
 	}
 	a.agentsFound["Codex"] = false
-	tt.Frame()
-	if e, ok = tt.Access("Codex · 未安装"); !ok || !e.Disabled {
+	publishFrame(tt)
+	if e, ok = tt.AccessNamed("Codex · 未安装"); !ok || !e.Disabled {
 		t.Fatal("an agent not installed should be shown, and not start")
 	}
 }
@@ -215,6 +222,7 @@ func TestWelcomeAgentsStartAtAClick(t *testing.T) {
 // background: the core is told the theme's, and COLORFGBG says it where a
 // query goes unanswered.
 func TestTerminalsTellAgentsTheTheme(t *testing.T) {
+	ui.TakeTurn(t)
 	defer usePalette(dark)
 	a := &App{}
 	for _, d := range []bool{false, true} {
@@ -242,13 +250,14 @@ func TestTerminalsTellAgentsTheTheme(t *testing.T) {
 }
 
 func TestLetterSpacingWidensOrNarrowsTheCells(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	if f := a.terminalFont(); f.CellWidth != 0 || a.letterSpacing() != 100 {
 		t.Fatalf("default spacing: %v", f.CellWidth)
 	}
 	a.openSettingsAt(settingsAppearance)
 	a.settings.spacing = 90
-	tt := ui.NewTester(a.view, 1300, 900)
+	tt := newTester(t, a.view, 1300, 900)
 	if _, ok := tt.Find("字间距"); !ok {
 		t.Fatal("no letter spacing setting")
 	}

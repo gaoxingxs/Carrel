@@ -11,6 +11,7 @@ import (
 )
 
 func TestFileSearchFindsAndOpensMatches(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	root := t.TempDir()
@@ -32,11 +33,11 @@ func TestFileSearchFindsAndOpensMatches(t *testing.T) {
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
 	a.showRight = true
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitUI(t, tt, func() bool { return len(a.fileRows) >= 3 })
 
 	tt.Key(appMod, ui.KeyF)
-	tt.Frame()
+	publishFrame(tt)
 	if a.panel != panelFiles {
 		t.Fatal("the shortcut did not show the file panel")
 	}
@@ -67,7 +68,7 @@ func TestFileSearchFindsAndOpensMatches(t *testing.T) {
 	if !ok {
 		t.Fatal("file heading missing")
 	}
-	tt.ClickAt(head.Bounds.X+head.Bounds.W/2, head.Bounds.Y+head.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: head.Bounds.X + head.Bounds.W/2, Y: head.Bounds.Y + head.Bounds.H/2})
 	if after := len(a.searchRows()); after != before-2 {
 		t.Fatalf("rows %d -> %d", before, after)
 	}
@@ -80,7 +81,7 @@ func TestFileSearchFindsAndOpensMatches(t *testing.T) {
 	waitUI(t, tt, func() bool { return a.fsearch.err != "" })
 
 	click(t, tt, "Clear")
-	tt.Frame()
+	publishFrame(tt)
 	if a.fsearch.Query != "" || len(a.fsearch.res.Files) != 0 {
 		t.Fatal("clear left results")
 	}

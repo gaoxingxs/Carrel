@@ -9,6 +9,7 @@ import (
 // The interface's text size moves every role together, keeps the roles
 // apart, and leaves the terminal's size alone.
 func TestTextSizeScalesEveryRole(t *testing.T) {
+	ui.TakeTurn(t)
 	t.Cleanup(func() { useTextSize(defaultTextSize); usePalette(true) })
 	useTextSize(13)
 	if textMicro != 10 || textBody != 12 || textLabel != 13 || textHeading != 16 || textHero != 38 {
@@ -26,10 +27,10 @@ func TestTextSizeScalesEveryRole(t *testing.T) {
 
 	a := testApp(t)
 	terminal := a.state.FontSize
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Frame()
+	tt := newTester(t, a.view, 1200, 800)
+	publishFrame(tt)
 	a.setTextSize(16)
-	tt.Frame()
+	publishFrame(tt)
 	if textBase != 16 || a.state.UIFontSize != 16 || a.theme.FontSize != textLabel || textLabel <= 15 {
 		t.Fatal("text size not applied", textBase, a.state.UIFontSize, a.theme.FontSize, textLabel)
 	}

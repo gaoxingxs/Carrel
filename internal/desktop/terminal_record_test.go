@@ -11,6 +11,7 @@ import (
 )
 
 func TestTaskTerminalSnapshotBindsToOneConversation(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, legacy := range []bool{false, true} {
 		name := "new launch"
 		if legacy {
@@ -41,8 +42,8 @@ func TestTaskTerminalSnapshotBindsToOneConversation(t *testing.T) {
 				t.Fatalf("launch was not folded into its conversation: %+v", a.state.Sessions)
 			}
 			a.followWorktree(p.ID, w.Path)
-			tt := ui.NewTester(a.view, 1200, 800)
-			tt.Frame()
+			tt := newTester(t, a.view, 1200, 800)
+			publishFrame(tt)
 			count := 0
 			for _, row := range a.sidebarRows() {
 				if row.Session != nil {
@@ -72,6 +73,7 @@ func TestTaskTerminalSnapshotBindsToOneConversation(t *testing.T) {
 }
 
 func TestTaskLegacyTerminalRecordReconcilesAfterRestart(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, w := navigationFixture(t)
 	old, child := workspace.ID(), workspace.ID()
 	r := agents.Record{Agent: "Codex", ID: "saved-task-chat", Cwd: w.Path, Title: "Provider title", Created: time.Now(), Updated: time.Now()}
@@ -105,6 +107,7 @@ func TestTaskLegacyTerminalRecordReconcilesAfterRestart(t *testing.T) {
 }
 
 func TestTerminalRecordNeedsConfirmedIdentity(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, change := range []string{"no binding", "shell", "different agent", "different checkout", "transcript", "unconfirmed"} {
 		t.Run(change, func(t *testing.T) {
 			a := testApp(t)
@@ -134,6 +137,7 @@ func TestTerminalRecordNeedsConfirmedIdentity(t *testing.T) {
 }
 
 func TestActiveShellSnapshotStaysInTabsUntilStopped(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, w := navigationFixture(t)
 	id := fixtureTerminal(t, a, workspace.InWorktree(p, w))
 	a.snapshotTerminal(id, a.live[id])
@@ -145,8 +149,8 @@ func TestActiveShellSnapshotStaysInTabsUntilStopped(t *testing.T) {
 	s.Origin = "terminal"
 	a.state.Sessions = append(a.state.Sessions, s)
 	a.followWorktree(p.ID, w.Path)
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Frame()
+	tt := newTester(t, a.view, 1200, 800)
+	publishFrame(tt)
 	for _, row := range a.sidebarRows() {
 		if row.Session != nil && row.Session.ID == id {
 			t.Fatal("live shell snapshot shown as a duplicate conversation")
@@ -159,7 +163,7 @@ func TestActiveShellSnapshotStaysInTabsUntilStopped(t *testing.T) {
 		t.Fatal("hiding the sidebar row closed the shell")
 	}
 	a.live[id].Running = false
-	tt.Frame()
+	publishFrame(tt)
 	for _, row := range a.sidebarRows() {
 		if row.Session != nil && row.Session.ID == id {
 			t.Fatal("stopped shell snapshot should remain hidden from sidebar")

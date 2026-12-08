@@ -6,6 +6,7 @@ import (
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,14 +70,21 @@ func (a *App) refreshProjectBranches() {
 	}()
 }
 
-func (a *App) projectBranch(c *ui.Context, p workspace.Project) {
+func (a *App) projectBranch(p workspace.Project) {
 	name := a.mainBranches[p.ID]
 	if name == "" {
 		return
 	}
-	ui.Row(c.Key("project-branch")).Label(Tf("Branch %s", name)).MaxWidth(90).Shrink(1).MinWidth(0).Padding(2, 5).Gap(4).
-		Radius(radiusSmall).Background(primary.step(3)).Tooltip(name).Children(func() {
-		icon(c, "branch").Size(10, 10).TextColor(accentInk)
-		ui.Text(c, name).FontSize(textMicro).TextColor(muted).SingleLine().Shrink(1).MinWidth(0)
+	ui.Row().Key("project-branch").Label(Tf("Branch %s", name)).Style(s.MaxWidth(90), s.Shrink(1), s.MinWidth(0), s.Padding(2, 5), s.Gap(4), s.Radius(radiusSmall), themeStyle(func() s.Attr {
+		return s.Background(primary.step(3))
+	})).Tooltip(name).Children(func() {
+		icon("branch").Style(s.Width(10), s.Height(10), themeStyle(func() s.Attr {
+			return s.TextColor(accentInk)
+		}))
+		ui.Text(name).Style(themeStyle(func() s.Attr {
+			return s.FontSize(textMicro)
+		}), themeStyle(func() s.Attr {
+			return s.TextColor(muted)
+		}), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 	})
 }

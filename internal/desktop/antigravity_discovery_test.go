@@ -15,6 +15,7 @@ import (
 )
 
 func TestRemovedAntigravitySessionIgnoresStartupWrites(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, mode := range []string{"indexed", "index-only", "unindexed"} {
 		t.Run(mode, func(t *testing.T) {
 			a := testApp(t)
@@ -81,15 +82,16 @@ func TestRemovedAntigravitySessionIgnoresStartupWrites(t *testing.T) {
 			if a.state.Session(key) == nil {
 				t.Fatal("conversation not discovered")
 			}
-			tt := ui.NewTester(a.view, 1300, 820)
+			tt := newTester(t, a.view, 1300, 820)
 			if err := tt.RightClick("会话 旧会话"); err != nil {
 				t.Fatal(err)
 			}
-			if err := tt.ChooseMenuItem("从列表移除"); err != nil {
+			if err := chooseMenuItem(tt, "从列表移除"); err != nil {
 				t.Fatal(err)
 			}
-			tt.Frame()
+			publishFrame(tt)
 			click(t, tt, "确认")
+			tt.Advance(foldDuration)
 			if err := a.store.Save(a.state); err != nil {
 				t.Fatal(err)
 			}
@@ -100,7 +102,7 @@ func TestRemovedAntigravitySessionIgnoresStartupWrites(t *testing.T) {
 			checkRemoved := func(change string) {
 				t.Helper()
 				scan()
-				tt.Frame()
+				publishFrame(tt)
 				if a.state.Session(key) != nil || tt.HasText("旧会话") {
 					t.Fatalf("%s resurrected the removed conversation", change)
 				}
@@ -124,7 +126,7 @@ func TestRemovedAntigravitySessionIgnoresStartupWrites(t *testing.T) {
 				writeIndex(later, later)
 			}
 			scan()
-			tt.Frame()
+			publishFrame(tt)
 			if a.state.Session(key) == nil || !tt.HasText("旧会话") || len(a.state.Removed) != 0 {
 				t.Fatal("new conversation activity did not restore the session")
 			}

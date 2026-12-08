@@ -20,6 +20,7 @@ import (
 )
 
 func TestCoreDescendantsOwnershipAndRecovery(t *testing.T) {
+	ui.TakeTurn(t)
 	rootID := strings.Repeat("1", 32)
 	terms := []hc.Terminal{
 		{Address: "t3", Parent: "t2", CreatedMs: 3, Argv: []string{"cbc"}},
@@ -51,6 +52,7 @@ func TestCoreDescendantsOwnershipAndRecovery(t *testing.T) {
 }
 
 func TestCoreLineageSurvivesTranscriptBinding(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.Projects = []workspace.Project{{ID: "p", Root: t.TempDir()}}
 	parentID, childID := strings.Repeat("1", 32), strings.Repeat("2", 32)
@@ -83,6 +85,7 @@ func TestCoreLineageSurvivesTranscriptBinding(t *testing.T) {
 }
 
 func TestSessionTreeNavigationSearchAndCycles(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, w := navigationFixture(t)
 	now := time.Now()
 	a.state.Sessions = []workspace.Session{
@@ -90,7 +93,7 @@ func TestSessionTreeNavigationSearchAndCycles(t *testing.T) {
 		{ID: "child", ParentID: "parent", ProjectID: p.ID, Cwd: w.Path, Name: "检查会话树", Agent: "Codex", Updated: now},
 		{ID: "grandchild", ParentID: "child", ProjectID: p.ID, Cwd: w.Path, Name: "检查恢复", Agent: "Claude Code", Updated: now.Add(time.Second)},
 	}
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	rows := a.sidebarRows()
 	var ids []string
 	for _, r := range rows {
@@ -110,7 +113,7 @@ func TestSessionTreeNavigationSearchAndCycles(t *testing.T) {
 		t.Fatal("collapsed child still visible")
 	}
 	a.search = "检查恢复"
-	tt.Frame()
+	publishFrame(tt)
 	for _, name := range []string{"实现协作", "检查会话树", "检查恢复"} {
 		if _, ok := tt.Find("会话 " + name); !ok {
 			t.Fatal("search lost ancestor", name)
@@ -124,7 +127,7 @@ func TestSessionTreeNavigationSearchAndCycles(t *testing.T) {
 	}
 	a.search = ""
 	a.sessionCollapsed = nil
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "会话 检查会话树")
 	if a.state.ActiveSession != "child" {
 		t.Fatal("child cannot be selected independently")
@@ -156,6 +159,7 @@ func TestSessionTreeNavigationSearchAndCycles(t *testing.T) {
 }
 
 func TestSessionTreeIconHoverAndAlignment(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, _ := navigationFixture(t)
 	a.state.Theme = "light"
 	now := time.Now()
@@ -165,7 +169,7 @@ func TestSessionTreeIconHoverAndAlignment(t *testing.T) {
 		{ID: "leaf", ProjectID: p.ID, Cwd: p.Root, Name: "Leaf", Agent: "CodeBuddy Code", Updated: now.Add(-time.Minute)},
 	}
 	a.state.ActiveSession = "parent"
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	tt.Advance(time.Second)
 	bounds := func(label string) ui.Rect {
 		t.Helper()
@@ -198,13 +202,13 @@ func TestSessionTreeIconHoverAndAlignment(t *testing.T) {
 	idle := pixels()
 	saveShot(t, tt, "session-icon-idle.png")
 	// Hovering the title also reveals the fold control without moving text.
-	tt.Move(parent.X+parent.W/2, parent.Y+parent.H/2)
+	tt.MoveTo(ui.Point{X: parent.X + parent.W/2, Y: parent.Y + parent.H/2})
 	tt.Advance(time.Second)
 	if bounds("Parent") != parent || bytes.Equal(idle, pixels()) {
 		t.Fatal("row hover must replace the icon without shifting the title")
 	}
 	saveShot(t, tt, "session-icon-hover.png")
-	tt.Move(1100, 750)
+	tt.MoveTo(ui.Point{X: 1100, Y: 750})
 	tt.Advance(time.Second)
 	if !bytes.Equal(idle, pixels()) {
 		t.Fatal("leaving the row did not restore the agent icon")
@@ -231,6 +235,7 @@ func TestSessionTreeIconHoverAndAlignment(t *testing.T) {
 }
 
 func TestSubagentFormRejectsStoppedParent(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.core = &hc.Client{}
 	err := a.startSubagent(sessionForm{ParentID: "missing", Agent: "CodeBuddy Code", Prompt: "check"})
@@ -241,6 +246,7 @@ func TestSubagentFormRejectsStoppedParent(t *testing.T) {
 }
 
 func TestCoreSubagentsAppearWithoutLabels(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires core and native terminals")
 	}
@@ -249,7 +255,7 @@ func TestCoreSubagentsAppearWithoutLabels(t *testing.T) {
 	a.state.Projects, a.state.ActiveProject = []workspace.Project{p}, p.ID
 	a.open[p.ID] = true
 	go a.watchCore(c, a.coreLabels()[labelApp])
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
 	root := a.state.ActiveSession
 	waitUI(t, tt, func() bool { return a.live[root].Address != "" })
@@ -326,7 +332,7 @@ func TestCoreSubagentsAppearWithoutLabels(t *testing.T) {
 	// Close/reopen the actual views while core keeps both programs running.
 	a.shutdown()
 	b, _ := coreApp(t, a.store.Dir)
-	tt2 := ui.NewTester(b.view, 1200, 700)
+	tt2 := newTester(t, b.view, 1200, 700)
 	waitUI(t, tt2, func() bool {
 		_, l := b.sessionTerminal(sid)
 		return l != nil && l.Running && strings.Contains(l.Term.Text(), "CARREL_CHILD_READY")
@@ -342,6 +348,7 @@ func TestCoreSubagentsAppearWithoutLabels(t *testing.T) {
 }
 
 func TestCoreBriefKeepsUserInstructions(t *testing.T) {
+	ui.TakeTurn(t)
 	d, _ := findAgentDef("CodeBuddy Code")
 	got := launchBrief(d, []string{"cbc"}, "", nil, true)
 	if len(got) != 2 || !strings.Contains(got[1], "hc --skill") || !strings.Contains(got[1], "Don't write memories") {
@@ -374,6 +381,7 @@ func BenchmarkSubagentTree1000Sessions(b *testing.B) {
 // CBC smoke is opt-in: two real interactive CLI sessions, no changes to code
 // or user configuration. Use the installed account and its default model.
 func TestCBCSubagentInteractive(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_CBC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("set CARREL_TEST_CBC=1 and MYGO_GHOSTTY_VT")
 	}
@@ -385,7 +393,7 @@ func TestCBCSubagentInteractive(t *testing.T) {
 	a.state.Projects, a.state.ActiveProject = []workspace.Project{p}, p.ID
 	a.open[p.ID] = true
 	go a.watchCore(c, a.coreLabels()[labelApp])
-	tt := ui.NewTester(a.view, 1400, 900)
+	tt := newTester(t, a.view, 1400, 900)
 	args := "--strict-mcp-config\n--tools\nRead"
 	s, err := a.spawnAgentChild(p, "CodeBuddy Code", "CBC parent", "", args, "", "You are testing a terminal UI. Do not use tools, edit files, or delegate. Reply only with CARREL_ immediately followed by CBC_PARENT_OK.")
 	if err != nil {
@@ -398,7 +406,7 @@ func TestCBCSubagentInteractive(t *testing.T) {
 	wait := func(done func() bool) {
 		t.Helper()
 		for !done() && time.Now().Before(until) {
-			tt.Frame()
+			publishFrame(tt)
 			time.Sleep(40 * time.Millisecond)
 			if l := a.live[a.state.ActiveSession]; l != nil && !trusted[a.state.ActiveSession] && strings.Contains(l.Term.Text(), "trust") && strings.Contains(l.Term.Text(), "folder") {
 				// Only this test's temporary folder is authorized.
@@ -467,7 +475,7 @@ func TestCBCSubagentInteractive(t *testing.T) {
 	phase = "Chat follow-up"
 	v := a.chatFor(child)
 	v.terminal = false
-	tt.Frame()
+	publishFrame(tt)
 	if !a.sendChat(child, v, "Do not use tools. Reply only with CARREL_ immediately followed by CBC_FOLLOWUP_OK.") {
 		t.Fatal("CBC child Chat rejected input")
 	}
@@ -476,7 +484,7 @@ func TestCBCSubagentInteractive(t *testing.T) {
 	})
 	a.shutdown()
 	b, _ := coreApp(t, a.store.Dir)
-	tt2 := ui.NewTester(b.view, 1400, 900)
+	tt2 := newTester(t, b.view, 1400, 900)
 	waitUI(t, tt2, func() bool {
 		_, live := b.sessionTerminal(childID)
 		return live != nil && strings.Contains(live.Term.Text(), "CARREL_CBC_FOLLOWUP_OK")

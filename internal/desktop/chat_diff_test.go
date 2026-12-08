@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"carrel/internal/agents"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const chatPatchFixture = "*** Begin Patch\n*** Update File: main.go\n@@ func main()\n-println(\"old\")\n+println(\"新内容\")\n*** Add File: note.txt\n+hello\n*** Delete File: obsolete.txt\n*** End Patch"
 
 func TestChatToolDiffSources(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, c := range []struct {
 		tool, text, path      string
 		files, added, removed int
@@ -48,6 +50,7 @@ func TestChatToolDiffSources(t *testing.T) {
 }
 
 func TestChatDiffLoadedOnExpansionAndReleased(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
 	path := a.state.Session("session").SourcePath
 	line, _ := json.Marshal(map[string]any{"type": "assistant", "uuid": "edit", "message": map[string]any{"content": []any{map[string]any{"type": "tool_use", "id": "patch-call", "name": "apply_patch", "input": map[string]any{"patch": chatPatchFixture}}}}})
@@ -57,7 +60,7 @@ func TestChatDiffLoadedOnExpansionAndReleased(t *testing.T) {
 	}
 	_, _ = f.Write(append(line, '\n'))
 	_ = f.Close()
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	waitUI(t, tt, func() bool { return len(v.refs) == 3 })
 	tool := v.refs[2]
@@ -69,7 +72,7 @@ func TestChatDiffLoadedOnExpansionAndReleased(t *testing.T) {
 	if !tt.HasText("main.go") {
 		t.Fatal("missing file header")
 	}
-	v.list.ScrollTo(2, ui.Start)
+	v.list.ScrollTo(2, s.Start)
 	tt.Advance(time.Second)
 	shot := filepath.Join("..", "..", "artifacts", "chat-diff.png")
 	_ = os.MkdirAll(filepath.Dir(shot), 0700)
@@ -89,7 +92,7 @@ func TestChatDiffLoadedOnExpansionAndReleased(t *testing.T) {
 	}
 	v.detailOpen = false
 	v.terminal = true
-	tt.Frame()
+	publishFrame(tt)
 	if len(v.bodies) > 0 || v.cacheBytes != 0 {
 		t.Fatal("hidden diffs retained")
 	}

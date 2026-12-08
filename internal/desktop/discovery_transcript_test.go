@@ -33,6 +33,7 @@ func ownedConversation(t *testing.T, p workspace.Project, id, message string, cr
 }
 
 func TestCodexOwnedTranscriptRendersFirstTerminalMessage(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, scenario := range []string{"single", "simultaneous", "older_idle"} {
 		t.Run(scenario, func(t *testing.T) {
 			a := testApp(t)
@@ -53,7 +54,7 @@ func TestCodexOwnedTranscriptRendersFirstTerminalMessage(t *testing.T) {
 			placeholder := a.live[id].SessionID
 			r := ownedConversation(t, p, "first", "First terminal message", start.Add(time.Second))
 			a.live[id].Term.Feed([]byte(r.Title + "\r\nReply to " + r.Title))
-			tt := ui.NewTester(a.view, 1200, 800)
+			tt := newTester(t, a.view, 1200, 800)
 			click(t, tt, T("Chat")) // Already in Chat when ownership becomes known.
 			a.processTranscript(id, agent, a.live[id].gen, r)
 			v := waitChat(t, a, id, tt, 1)
@@ -68,6 +69,7 @@ func TestCodexOwnedTranscriptRendersFirstTerminalMessage(t *testing.T) {
 }
 
 func TestCodexOwnedTranscriptSwitchAndStaleObservation(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -94,6 +96,7 @@ func TestCodexOwnedTranscriptSwitchAndStaleObservation(t *testing.T) {
 }
 
 func TestCodexOwnershipCorrectsEarlierHeuristic(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -119,6 +122,7 @@ func TestCodexOwnershipCorrectsEarlierHeuristic(t *testing.T) {
 }
 
 func TestCodexFirstTerminalMessageNativeDiscovery(t *testing.T) {
+	ui.TakeTurn(t)
 	if runtime.GOOS != "windows" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires Windows ConPTY")
 	}
@@ -131,14 +135,14 @@ func TestCodexFirstTerminalMessageNativeDiscovery(t *testing.T) {
 	a.state.Projects, a.state.ActiveProject = []workspace.Project{p}, p.ID
 	a.discoveryRoots = &agents.Roots{Codex: store, Claude: t.TempDir()}
 	a.startDiscovery()
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	var ids []string
 	for range 2 {
 		a.createTerminal()
 		id := a.state.ActiveSession
 		ids = append(ids, id)
 		term := a.live[id].Term
-		tt.Frame()
+		publishFrame(tt)
 		waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") })
 		tt.Type("& '" + fixture + "' --chat --hold-rollout --store '" + store + "'")
 		tt.Key(0, ui.KeyEnter)

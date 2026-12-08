@@ -15,6 +15,7 @@ import (
 )
 
 func TestChangeTreeFoldersFirstAndJoined(t *testing.T) {
+	ui.TakeTurn(t)
 	changes := []gitrepo.Change{{Path: "z.go"}, {Path: "internal/desktop/view.go"}, {Path: "internal/desktop/a.go"}, {Path: "docs/a/b.md"}, {Path: "docs/c.md"}}
 	var got []string
 	for _, n := range changeTree(changes, func(string) bool { return false }) {
@@ -31,6 +32,7 @@ func TestChangeTreeFoldersFirstAndJoined(t *testing.T) {
 }
 
 func TestSessionMarksLeaveTerminals(t *testing.T) {
+	ui.TakeTurn(t)
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("CLAUDE_CODE_CHILD_SESSION", "1")
 	t.Setenv("CLAUDE_EFFORT", "high")
@@ -53,6 +55,7 @@ func TestSessionMarksLeaveTerminals(t *testing.T) {
 }
 
 func TestTitleNamesADetectedConversation(t *testing.T) {
+	ui.TakeTurn(t)
 	for title, want := range map[string]string{
 		"✳ Fix the sidebar spacing":   "Fix the sidebar spacing",
 		"⠂ 修复侧栏间距":                    "修复侧栏间距",
@@ -80,6 +83,7 @@ func TestTitleNamesADetectedConversation(t *testing.T) {
 }
 
 func TestCodexTitleRemovesOnlyKnownDirectory(t *testing.T) {
+	ui.TakeTurn(t)
 	cwd := filepath.Join(t.TempDir(), "worktree")
 	for _, tc := range []struct{ title, agent, cwd, want string }{
 		{"查找会话内容 | worktree", "Codex", cwd, "查找会话内容"},
@@ -104,13 +108,14 @@ func TestCodexTitleRemovesOnlyKnownDirectory(t *testing.T) {
 }
 
 func TestProjectsReorderByDragging(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	for _, name := range []string{"甲", "乙", "丙"} {
 		a.state.Projects = append(a.state.Projects, workspace.Project{ID: workspace.ID(), Name: name, Root: t.TempDir()})
 	}
 	a.state.ActiveProject = a.state.Projects[0].ID
-	tt := ui.NewTester(a.view, 1300, 820)
-	tt.Frame()
+	tt := newTester(t, a.view, 1300, 820)
+	publishFrame(tt)
 	drag := func(from, to string) {
 		t.Helper()
 		src, ok := tt.Find("项目 " + from)
@@ -119,11 +124,11 @@ func TestProjectsReorderByDragging(t *testing.T) {
 			t.Fatal("project header not found")
 		}
 		x, y := src.X+src.W/2, src.Y+src.H/2
-		tt.Press(x, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
 		for i := 1; i <= 6; i++ {
-			tt.Move(x, y+(dst.Y+dst.H/2-y)*float32(i)/6)
+			tt.MoveTo(ui.Point{X: x, Y: y + (dst.Y+dst.H/2-y)*float32(i)/6})
 		}
-		tt.Release(x, dst.Y+dst.H/2)
+		tt.Release(ui.Point{X: x, Y: dst.Y + dst.H/2})
 		tt.Advance(time.Second)
 	}
 	names := func() []string {
@@ -147,6 +152,7 @@ func TestProjectsReorderByDragging(t *testing.T) {
 }
 
 func TestFoldedProjectShowsItsAgents(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	front := workspace.Project{ID: workspace.ID(), Name: "前台", Root: t.TempDir()}
 	folded := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
@@ -154,14 +160,14 @@ func TestFoldedProjectShowsItsAgents(t *testing.T) {
 	working := fixtureTerminal(t, a, folded)
 	waiting := fixtureTerminal(t, a, folded)
 	a.state.ActiveProject, a.state.ActiveSession = front.ID, ""
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	a.setStatus(working, a.live[working], agentStatus{State: "working"})
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find("1 个工作中"); !ok {
 		t.Fatal("agent at work not shown on the folded project")
 	}
 	a.setStatus(waiting, a.live[waiting], agentStatus{State: "blocked", Kind: "permission"})
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find("1 个等待你"); !ok {
 		t.Fatal("agent waiting not shown on the folded project")
 	}
@@ -169,7 +175,7 @@ func TestFoldedProjectShowsItsAgents(t *testing.T) {
 	// agents rest.
 	a.setStatus(working, a.live[working], agentStatus{State: "idle"})
 	a.setStatus(waiting, a.live[waiting], agentStatus{State: "idle"})
-	tt.Frame()
+	publishFrame(tt)
 	_, stillWorking := tt.Find("1 个工作中")
 	_, stillWaiting := tt.Find("1 个等待你")
 	if stillWorking || stillWaiting {
@@ -178,7 +184,7 @@ func TestFoldedProjectShowsItsAgents(t *testing.T) {
 	// A turn finished, or failed, unseen shows too, until it is seen.
 	a.setStatus(working, a.live[working], agentStatus{State: "done"})
 	a.setStatus(waiting, a.live[waiting], agentStatus{State: "error"})
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find("1 个已完成"); !ok {
 		t.Fatal("agent finished not shown on the folded project")
 	}
@@ -186,24 +192,25 @@ func TestFoldedProjectShowsItsAgents(t *testing.T) {
 		t.Fatal("agent failed not shown on the folded project")
 	}
 	a.live[working].Status.Seen = true
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find("1 个已完成"); ok {
 		t.Fatal("a finished turn already seen still shows")
 	}
 }
 
 func TestProjectsHeadingFoldsAndUnfoldsAll(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	front := workspace.Project{ID: workspace.ID(), Name: "前台", Root: t.TempDir()}
 	other := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{front, other}
 	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: other.ID, Agent: "Codex", Name: "后台的会话", Updated: time.Now()}}
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	click(t, tt, "全部展开")
 	if !a.open[front.ID] || !a.open[other.ID] {
 		t.Fatal("expand all left a project folded")
 	}
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find("会话 后台的会话"); !ok {
 		t.Fatal("an unfolded project does not list its sessions")
 	}
@@ -218,27 +225,29 @@ func TestProjectsHeadingFoldsAndUnfoldsAll(t *testing.T) {
 }
 
 func TestSearchListsSessionsOfFoldedProjects(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: "修复登录", Updated: time.Now()}}
 	a.search = "登录"
-	tt := ui.NewTester(a.view, 1300, 820)
-	tt.Frame()
+	tt := newTester(t, a.view, 1300, 820)
+	publishFrame(tt)
 	if _, ok := tt.Find("会话 修复登录"); !ok {
 		t.Fatal("a search does not list a match in a folded project")
 	}
 }
 
 func TestOnlyTheChosenProjectOpens(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	front := workspace.Project{ID: workspace.ID(), Name: "前台", Root: t.TempDir()}
 	other := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{front, other}
 	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: front.ID, Agent: "Codex", Name: "前台的会话", Updated: time.Now()}, {ID: workspace.ID(), ProjectID: other.ID, Agent: "Codex", Name: "后台的会话", Updated: time.Now()}}
 	a.selectProject(front.ID)
-	tt := ui.NewTester(a.view, 1300, 820)
-	tt.Frame()
+	tt := newTester(t, a.view, 1300, 820)
+	publishFrame(tt)
 	if _, ok := tt.Find("会话 前台的会话"); !ok {
 		t.Fatal("the chosen project's sessions are folded")
 	}
@@ -252,12 +261,13 @@ func TestOnlyTheChosenProjectOpens(t *testing.T) {
 }
 
 func TestChevronOnlyFolds(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	front := workspace.Project{ID: workspace.ID(), Name: "前台", Root: t.TempDir()}
 	other := workspace.Project{ID: workspace.ID(), Name: "后台", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{front, other}
 	a.state.ActiveProject = front.ID
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	click(t, tt, "展开 后台")
 	if !a.open[other.ID] || a.state.ActiveProject != front.ID {
 		t.Fatal("the chevron should unfold the project and leave the selection")
@@ -273,6 +283,7 @@ func TestChevronOnlyFolds(t *testing.T) {
 }
 
 func TestCommitOpensFromTheGraph(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	ctx := context.Background()
@@ -302,7 +313,7 @@ func TestCommitOpensFromTheGraph(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "仓库"}
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	click(t, tt, "图谱")
 	waitUI(t, tt, func() bool { return !a.loading && len(a.graph) == 2 })
 	click(t, tt, "提交 加入视图")
@@ -328,18 +339,19 @@ func TestCommitOpensFromTheGraph(t *testing.T) {
 }
 
 func TestOpenWithArrowOpensItsMenu(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
 	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder", Argv: []string{"explorer.exe"}}, {ID: "vscode", Name: "VS Code", Icon: "vscode", Argv: []string{"code"}}}
-	tt := ui.NewTester(a.view, 1300, 820)
-	tt.Frame()
+	tt := newTester(t, a.view, 1300, 820)
+	publishFrame(tt)
 	click(t, tt, "打开方式")
-	if menu := tt.Menu(); !slices.Contains(menu, "VS Code") {
+	if menu := menuItems(tt); !slices.Contains(menu, "VS Code") {
 		t.Fatalf("menu: %v", menu)
 	}
-	if err := tt.ChooseMenuItem("设置打开方式…"); err != nil || !a.settingsOpen {
+	if err := chooseMenuItem(tt, "设置打开方式…"); err != nil || !a.settingsOpen {
 		t.Fatal("menu item not chosen", err)
 	}
 }

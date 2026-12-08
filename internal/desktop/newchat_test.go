@@ -13,6 +13,7 @@ import (
 )
 
 func TestNewChatAdaptersSendAndStaleProcess(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, agent := range []string{"OpenCode", "Antigravity CLI"} {
 		t.Run(agent, func(t *testing.T) {
 			a, id, conn := chatFixture(t, 0)
@@ -54,7 +55,7 @@ func TestNewChatAdaptersSendAndStaleProcess(t *testing.T) {
 				write(n, text)
 				n++
 			}
-			tt := ui.NewTester(a.view, 1100, 760)
+			tt := newTester(t, a.view, 1100, 760)
 			v := waitChat(t, a, id, tt, 1)
 			if !a.sendChat(id, v, "中文第一行\nsecond line") {
 				t.Fatal("send rejected")

@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"carrel/internal/workspace"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // BenchmarkWorkspaceFrame builds and paints a frame of a busy workspace:
@@ -52,7 +50,7 @@ func benchmarkWorkspaceFrame(b *testing.B, worktrees int) {
 	a.state.ActiveProject = projects[0].ID
 	a.selectProject(projects[0].ID)
 	a.open[projects[1].ID] = true
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(b, a.view, 1440, 900)
 	tt.Frame()
 	b.ReportAllocs()
 	for b.Loop() {

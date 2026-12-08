@@ -17,6 +17,7 @@ import (
 )
 
 func TestRemoveCoreChildStopsRealProcess(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires core and native terminals")
 	}
@@ -37,7 +38,7 @@ func TestRemoveCoreChildStopsRealProcess(t *testing.T) {
 	}
 	t.Cleanup(func() { a.discard(c, child.Address, true) })
 	a.coreReady(c, []hc.Terminal{child})
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	waitUI(t, tt, func() bool {
 		return a.live[id] != nil && strings.Contains(a.live[id].Term.Text(), "REVIEW_CHILD_READY")
 	})
@@ -50,6 +51,7 @@ func TestRemoveCoreChildStopsRealProcess(t *testing.T) {
 }
 
 func TestRemoveCoreSessionWithSameTerminalID(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: "p", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -69,6 +71,7 @@ func TestRemoveCoreSessionWithSameTerminalID(t *testing.T) {
 }
 
 func TestSessionTreeCollapsedChildrenDoNotConsumeRows(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.Sessions = []workspace.Session{{ID: "parent", Name: "parent"}, {ID: "child", ParentID: "parent"}, {ID: "grandchild", ParentID: "child"}}
 	for i := 0; i < 5; i++ {
@@ -92,6 +95,7 @@ func TestSessionTreeCollapsedChildrenDoNotConsumeRows(t *testing.T) {
 }
 
 func TestSessionTreeCycleCutsOnlyOneEdge(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.Sessions = []workspace.Session{{ID: "a", ParentID: "b"}, {ID: "b", ParentID: "c"}, {ID: "c", ParentID: "a"}}
 	a.sessionBranches = map[string]bool{}
@@ -107,6 +111,7 @@ func TestSessionTreeCycleCutsOnlyOneEdge(t *testing.T) {
 }
 
 func TestChatBranchBlockedSiblingIsBusy(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	a.state.Sessions = []workspace.Session{{ID: "approval", Cwd: root, Agent: "Codex"}}
@@ -121,6 +126,7 @@ func TestChatBranchBlockedSiblingIsBusy(t *testing.T) {
 }
 
 func TestChatBranchPendingInteractionIsBusy(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	a.state.Sessions = []workspace.Session{{ID: "question", Cwd: root, Agent: "Codex"}}
@@ -149,8 +155,9 @@ func TestChatBranchPendingInteractionIsBusy(t *testing.T) {
 }
 
 func TestChatCommandWithoutPickerReturnsToChat(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	a.live[id].Term.Feed([]byte("\x1b[2J\x1b[HContext cleared\r\n> "))
 	v.commandWaiting = true
@@ -163,6 +170,7 @@ func TestChatCommandWithoutPickerReturnsToChat(t *testing.T) {
 }
 
 func TestPhoneNewActivityStartsWithoutPaint(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, phone := phoneStatusApp(t)
 	msgs := phone.listen()
 	path := filepath.Join(t.TempDir(), "activity.jsonl")
@@ -209,6 +217,7 @@ func TestPhoneNewActivityStartsWithoutPaint(t *testing.T) {
 }
 
 func TestRemoveManagedWorktreePreservesSwitchedUserBranch(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	if _, err := gitrepo.Run(a.ctx, p.Root, "branch", "user-branch"); err != nil {
 		t.Fatal(err)

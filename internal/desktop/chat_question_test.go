@@ -13,8 +13,9 @@ import (
 const chatChoice = "Which implementation should I use?\r\n\r\n❯ 1. Keep the existing CLI\r\n  2. Build a new transport\r\n\r\nEnter to select · Esc to cancel"
 
 func TestChatQuestionChoiceAndDuplicate(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 2)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 2)
 	v.draft = "Keep my unsent message"
 	a.live[id].Term.Feed([]byte("\x1b[2J\x1b[H" + chatChoice))
@@ -47,8 +48,9 @@ func TestChatQuestionChoiceAndDuplicate(t *testing.T) {
 const chatMulti = "Select capabilities.\r\n› 1. [ ] Readable chat\r\n  2. [x] Message anchors\r\n  3. [ ] Question forms\r\nSpace to toggle • Enter to submit • Esc to cancel"
 
 func TestChatQuestionStaleChecksAndDrafts(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 800)
+	tt := newTester(t, a.view, 1100, 800)
 	v := waitChat(t, a, id, tt, 1)
 	term := a.live[id].Term
 	term.Feed([]byte("\x1b[2J\x1b[H" + chatMulti))
@@ -79,10 +81,11 @@ func TestChatQuestionStaleChecksAndDrafts(t *testing.T) {
 }
 
 func TestChatQuestionCancellationDuringCheck(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, action := range []string{"hidden", "terminal", "other input", "exit"} {
 		t.Run(action, func(t *testing.T) {
 			a, id, conn := chatFixture(t, 1)
-			tt := ui.NewTester(a.view, 1100, 800)
+			tt := newTester(t, a.view, 1100, 800)
 			v := waitChat(t, a, id, tt, 1)
 			a.live[id].Term.Feed([]byte("\x1b[2J\x1b[H" + chatMulti))
 			v.question = remote.ParseQuestion(a.live[id].Term.Text())
@@ -136,8 +139,9 @@ func TestChatQuestionCancellationDuringCheck(t *testing.T) {
 }
 
 func TestChatQuestionTimeoutKeepsAnswer(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 800)
+	tt := newTester(t, a.view, 1100, 800)
 	v := waitChat(t, a, id, tt, 1)
 	term := a.live[id].Term
 	term.Feed([]byte("\x1b[2J\x1b[H" + chatMulti))
@@ -165,8 +169,9 @@ func TestChatQuestionTimeoutKeepsAnswer(t *testing.T) {
 }
 
 func TestChatQuestionRejectsStaleAndUsesCurrentCursor(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	term := a.live[id].Term
 	term.Feed([]byte("\x1b[2J\x1b[H" + chatChoice))
@@ -200,8 +205,9 @@ func TestChatQuestionRejectsStaleAndUsesCurrentCursor(t *testing.T) {
 }
 
 func TestChatQuestionHiddenAndExited(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	v.question = remote.ParseQuestion(chatChoice)
 	if v.question == nil {
@@ -212,7 +218,7 @@ func TestChatQuestionHiddenAndExited(t *testing.T) {
 	if a.answerChatQuestion(id, v, fp, "1") {
 		t.Fatal("answered exited process")
 	}
-	tt.Frame()
+	publishFrame(tt)
 	if v.question != nil {
 		t.Fatal("kept exited question")
 	}
@@ -227,8 +233,9 @@ func TestChatQuestionHiddenAndExited(t *testing.T) {
 const codeBuddyChoice = "────────────────────────\r\n←  Approach  ✓ Submit  →\r\n\r\nWhich approach?\r\n\r\n❯ 1. Native\r\n  2. Web\r\n  3. Type something\r\n  Submit\r\n\r\n  Chat about this\r\n\r\nEnter to select · ↑/↓ to navigate · Esc to cancel"
 
 func TestChatQuestionCodeBuddy(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	a.live[id].Term.Feed([]byte("\x1b[2J\x1b[H" + codeBuddyChoice))
 	waitUI(t, tt, func() bool { return v.question != nil })
@@ -236,6 +243,7 @@ func TestChatQuestionCodeBuddy(t *testing.T) {
 		t.Fatalf("question %+v terminal=%v", v.question, v.terminal)
 	}
 	v.questionDraft().Choice = 1
+	publishFrame(tt)
 	click(t, tt, T("Submit answer"))
 	waitUI(t, tt, func() bool { conn.mu.Lock(); defer conn.mu.Unlock(); return conn.typed.Len() > 0 })
 	conn.mu.Lock()
@@ -249,8 +257,9 @@ func TestChatQuestionCodeBuddy(t *testing.T) {
 // A screen the chat cannot answer brings the terminal forward, and the chat
 // back once the CLI leaves it; after the person returns to the chat it stays.
 func TestChatUnshownScreenFollowsTerminal(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	term := a.live[id].Term
 	blind := "Which tests?\r\n\r\n☒ 1. Unit\r\n☐ 2. E2E\r\n☐ 3. Type something\r\n  Next\r\n\r\nEnter to select · ↑/↓ to navigate · Esc to cancel"
@@ -266,7 +275,7 @@ func TestChatUnshownScreenFollowsTerminal(t *testing.T) {
 	v.terminal, v.pickerTerminal = false, false
 	deadline := time.Now().Add(2500 * time.Millisecond)
 	for time.Now().Before(deadline) {
-		tt.Frame()
+		publishFrame(tt)
 		if v.terminal {
 			t.Fatal("took the person away from the chat again")
 		}

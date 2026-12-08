@@ -17,6 +17,7 @@ import (
 )
 
 func TestPhoneTunnelUI(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.phone.listen = "127.0.0.1:0"
 	var active, peak atomic.Int32
@@ -39,9 +40,9 @@ func TestPhoneTunnelUI(t *testing.T) {
 		ready("https://stale.trycloudflare.com")
 		return ctx.Err()
 	}
-	tt := ui.NewTester(a.view, 1300, 1000)
+	tt := newTester(t, a.view, 1300, 1000)
 	a.openSettingsAt(settingsPhone)
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	togglePhoneAccess(t, tt)
 	waitUI(t, tt, func() bool { return a.phoneRunning() && len(a.phone.addrs) > 0 })
@@ -92,13 +93,13 @@ func selectPhoneAddress(t *testing.T, tt *ui.Tester, name string) {
 	if !ok {
 		t.Fatal("address dropdown missing")
 	}
-	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	tt.Advance(time.Second)
-	option, ok := tt.AccessByRole(ui.RoleOption, name)
+	option, ok := tt.AccessByRole(ui.RoleListItem, name)
 	if !ok {
 		t.Fatalf("address option %s missing", name)
 	}
-	tt.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: option.Bounds.X + option.Bounds.W/2, Y: option.Bounds.Y + option.Bounds.H/2})
 }
 
 func checkTunnelHost(t *testing.T, a *App, host string, want int) {
@@ -117,6 +118,7 @@ func checkTunnelHost(t *testing.T, a *App, host string, want int) {
 }
 
 func TestPhoneTunnelFailureAndRetry(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.phone.listen = "127.0.0.1:0"
 	a.state.Phone.Provider = string(tunnel.Cloudflare)
@@ -131,7 +133,7 @@ func TestPhoneTunnelFailureAndRetry(t *testing.T) {
 	}
 	a.setPhone(true)
 	a.openSettingsAt(settingsPhone)
-	tt := ui.NewTester(a.view, 1300, 1000)
+	tt := newTester(t, a.view, 1300, 1000)
 	waitUI(t, tt, func() bool { return a.phone.tunnelErr != nil })
 	if a.phoneBase() != "" || tt.HasText("配对手机") || !tt.HasText("请先安装 cloudflared") {
 		t.Fatal("failure fell back to a LAN pairing URL")
@@ -150,6 +152,7 @@ func TestPhoneTunnelFailureAndRetry(t *testing.T) {
 }
 
 func TestPhoneTunnelPendingSwitch(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.phone.listen = "127.0.0.1:0"
 	a.state.Phone.Address = "https://custom.example"

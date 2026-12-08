@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/dustin/go-humanize v1.1.0
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.6
 	github.com/flynn/noise v1.1.0
 	github.com/fsnotify/fsnotify v1.9.0
 	golang.org/x/crypto v0.57.0

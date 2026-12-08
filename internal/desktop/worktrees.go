@@ -13,6 +13,7 @@ import (
 	"carrel/internal/datadir"
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,7 +24,7 @@ type worktreeForm struct {
 	// Local and Remote are the repository's branches, newest first.
 	Local, Remote []string
 	Trees         []gitrepo.Worktree
-	List          ui.ListState
+	List          listView
 	Request       uint64
 }
 
@@ -531,24 +532,30 @@ func (a *App) removeWorktree(w workspace.Worktree, deleteIgnored []string) {
 // worktreeDialog lists the project's checkouts, the one open marked, then
 // makes another: on a new branch from where it starts, or on a branch no
 // checkout has yet.
-func (a *App) worktreeDialog(c *ui.Context) {
+func (a *App) worktreeDialog() {
 	f := &a.worktrees
 	// Keep mutations modal even if Escape or a backdrop click requests close;
 	// one started from the sidebar opens nothing.
 	keep := f.Busy && f.Open
-	modal(c, "worktree-dialog", &f.Open, 560, func() {
-		ui.Row(c.Key("worktree-head")).Gap(8).Children(func() {
-			dialogTitle(c, T("Worktrees"))
-			ui.Box(c).Grow(1)
+	modal("worktree-dialog", &f.Open, 560, func() {
+		ui.Row().Key("worktree-head").Style(style.Gap(8)).Children(func() {
+			dialogTitle(T("Worktrees"))
+			ui.Box().Style(style.Grow(1))
 			if f.Loading {
-				spinner(c, 14).Margin(0, 7, 4, 0)
+				spinner(14).Style(style.Margin(0, 7, 4, 0))
 			} else {
-				iconButton(c, "refresh-worktrees", "refresh", T("Refresh")).Disabled(f.Busy).Margin(0, 0, 4, 0).OnClick(a.readWorktrees)
+				iconButton("refresh-worktrees", "refresh", T("Refresh")).Disabled(modelValue(func() bool {
+					return f.Busy
+				})).Style(style.Margin(0, 0, 4, 0)).OnClick(modelAction(a.readWorktrees))
 			}
 		})
-		a.worktreeList(c)
-		ui.Text(c, T("New worktree")).FontSize(textBody).FontWeight(600).Margin(10, 0, 0, 0)
-		segmented(c.Key("worktree-mode"), &f.Mode, T("New branch"), T("Existing branch")).Label(T("Branch")).AlignSelf(ui.Start).Disabled(f.Busy).OnChange(func() {
+		a.worktreeList()
+		ui.Text(T("New worktree")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		}), style.FontWeight(600), style.Margin(10, 0, 0, 0))
+		segmented(&f.Mode, T("New branch"), T("Existing branch")).Label(T("Branch")).Style(style.AlignSelf(style.Start)).Disabled(modelValue(func() bool {
+			return f.Busy
+		})).OnChange(modelAction(func() {
 			free := f.freeBranches()
 			switch {
 			case f.Mode == 1 && !slices.Contains(free, f.Branch):
@@ -559,32 +566,42 @@ func (a *App) worktreeDialog(c *ui.Context) {
 			case f.Mode == 0 && slices.Contains(f.Local, f.Branch):
 				f.Branch = ""
 			}
-		})
+		}))
 		taken := ""
-		ui.Row(c.Key("worktree-fields")).Gap(12).AlignItems(ui.Start).Children(func() {
+		ui.Row().Key("worktree-fields").Style(style.Gap(12), style.Align(style.Start)).Children(func() {
 			if f.Mode == 1 {
 				free := f.freeBranches()
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					field(c, T("Branch"), func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					field(T("Branch"), func() {
 						if len(free) == 0 {
-							ui.Row(c).Height(heightControl).Children(func() {
-								ui.Text(c, T("Every branch is checked out already")).FontSize(textBody).TextColor(faint)
+							ui.Row().Style(style.Height(heightControl)).Children(func() {
+								ui.Text(T("Every branch is checked out already")).Style(themeStyle(func() style.Attr {
+									return style.FontSize(textBody)
+								}), themeStyle(func() style.Attr {
+									return style.TextColor(faint)
+								}))
 							})
 							return
 						}
-						dropdown(c, "worktree-existing", &f.Branch, free).Label(T("Worktree branch")).Disabled(f.Busy)
+						dropdown("worktree-existing", &f.Branch, free).Label(T("Worktree branch")).Disabled(modelValue(func() bool {
+							return f.Busy
+						}))
 					})
 				})
 				return
 			}
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				field(c, T("Branch"), func() {
-					ui.TextInput(c.Key("worktree-branch"), &f.Branch).Label(T("Worktree branch")).Placeholder("feat/…").Height(heightControl).Disabled(f.Busy)
+			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+				field(T("Branch"), func() {
+					ui.TextInput(bindField(&f.Branch)).Placeholder("feat/…").Key("worktree-branch").Label(T("Worktree branch")).Style(style.Height(heightControl)).Disabled(modelValue(func() bool {
+						return f.Busy
+					}))
 				})
 			})
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				field(c, T("Start from"), func() {
-					combo(c, "worktree-base", T("Start from"), &f.Base, f.startPoints(), nil).Disabled(f.Busy)
+			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+				field(T("Start from"), func() {
+					combo("worktree-base", T("Start from"), &f.Base, f.startPoints(), nil).Disabled(modelValue(func() bool {
+						return f.Busy
+					}))
 				})
 			})
 			if name := strings.TrimSpace(f.Branch); slices.Contains(f.Local, name) {
@@ -592,21 +609,41 @@ func (a *App) worktreeDialog(c *ui.Context) {
 			}
 		})
 		if taken != "" {
-			ui.Text(c, Tf("A branch named %s exists; choose Existing branch to check it out", taken)).FontSize(textSmall).TextColor(yellow)
+			ui.Text(Tf("A branch named %s exists; choose Existing branch to check it out", taken)).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(yellow)
+			}))
 		}
 		if p := a.state.Project(f.ProjectID); p != nil && len(p.Extra) > 0 {
-			ui.Text(c, T("Extra folders outside this repository stay shared.")).FontSize(textSmall).TextColor(muted)
+			ui.Text(T("Extra folders outside this repository stay shared.")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		}
-		if f.Error != "" {
-			ui.Text(c, f.Error).FontSize(textBody).TextColor(red).Selectable()
-		}
-		ui.Row(c).Justify(ui.End).Gap(8).Margin(6, 0, 0, 0).Children(func() {
-			button(c, "close-worktrees", T("Close")).Disabled(f.Busy).OnClick(func() { f.Open = false })
+		modelShow(func() bool {
+			return f.Error != ""
+		}, func() {
+			ui.Text(modelValue(func() string {
+				return f.Error
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(red)
+			})).Selectable()
+		})
+		ui.Row().Style(style.Justify(style.End), style.Gap(8), style.Margin(6, 0, 0, 0)).Children(func() {
+			button("close-worktrees", T("Close")).Disabled(modelValue(func() bool {
+				return f.Busy
+			})).OnClick(modelAction(func() { f.Open = false }))
 			name := T("Create worktree")
 			if f.Busy {
 				name = T("Working…")
 			}
-			primaryButton(c, "create-worktree", name).Disabled(a.worktreeLaunchBlocked() || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "" || taken != "").OnClick(a.createWorktree)
+			primaryButton("create-worktree", name).Disabled(modelValue(func() bool {
+				return a.worktreeLaunchBlocked() || f.Loading || f.Common == "" || strings.TrimSpace(f.Branch) == "" || taken != ""
+			})).OnClick(modelAction(a.createWorktree))
 		})
 	})
 	if keep {
@@ -616,7 +653,7 @@ func (a *App) worktreeDialog(c *ui.Context) {
 
 // worktreeList is the project's checkouts on a card, a hairline between
 // each two: a click opens one.
-func (a *App) worktreeList(c *ui.Context) {
+func (a *App) worktreeList() {
 	f := &a.worktrees
 	var trees []gitrepo.Worktree
 	for _, w := range f.Trees {
@@ -635,62 +672,98 @@ func (a *App) worktreeList(c *ui.Context) {
 	}
 	const rowHeight = float32(52)
 	listHeight := min(float32(len(trees))*rowHeight, 248)
-	ui.List(c.Key("worktree-list"), &f.List, len(trees), func(i int) {
-		w := trees[i]
-		name := w.Branch
-		if name == "" {
-			name = T("Detached HEAD")
-			if len(w.Head) >= 7 {
-				name += " · " + w.Head[:7]
+	indexedList(
+		&f.List, func() int {
+			return len(trees)
+		}, func(i int) {
+			w := trees[i]
+			name := w.Branch
+			if name == "" {
+				name = T("Detached HEAD")
+				if len(w.Head) >= 7 {
+					name += " · " + w.Head[:7]
+				}
 			}
-		}
-		main := workspace.SamePath(w.Path, f.Root)
-		current := workspace.SamePath(w.Path, open)
-		label := name
-		if main {
-			label = T("Main checkout") + " · " + name
-		}
-		row := ui.ButtonBase(c.Key(w.Path)).Label(label).Height(rowHeight).FillWidth().Padding(0, 8, 0, 12).Gap(10).Background(fillHover.Alpha(0)).Disabled(f.Busy)
-		if i > 0 {
-			row.BorderWidth(1, 0, 0, 0).BorderColor(edge)
-		}
-		if row.Hovered() && !f.Busy {
-			row.Background(fillHover)
-		}
-		row.Transition(fade).Children(func() {
-			tile := ui.Box(c).Size(28, 28).Radius(radiusControl).Center().Shrink(0).Background(fg.Alpha(.05)).TextColor(muted)
-			if current {
-				tile.Background(fillActive).TextColor(accentInk)
+			main := workspace.SamePath(w.Path, f.Root)
+			current := workspace.SamePath(w.Path, open)
+			label := name
+			if main {
+				label = T("Main checkout") + " · " + name
 			}
-			tile.Children(func() { icon(c, "branch").Size(14, 14) })
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c).Gap(6).MinWidth(0).Children(func() {
-					t := ui.Text(c, name).FontSize(textBody).SingleLine().Shrink(1).MinWidth(0)
-					if current {
-						t.FontWeight(600)
-					}
-					if main {
-						worktreeBadge(c, T("Main"), muted)
-					}
-					if w.Locked {
-						worktreeBadge(c, T("Locked"), yellow)
-					}
+			row := ui.ButtonBase().Key(w.Path).Label(label).Style(style.Height(rowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 12), style.Gap(10), themeStyle(func() style.Attr {
+				return style.Background(fillHover.Alpha(0))
+			})).Disabled(modelValue(func() bool {
+				return f.Busy
+			}))
+			if i > 0 {
+				row.Style(style.BorderWidth(1, 0, 0, 0)).Style(themeStyle(func() style.Attr {
+					return style.BorderColor(edge)
+				}))
+			}
+			if !f.Busy {
+				row.Style(themeStyle(func() style.Attr {
+					return style.Hover(style.Background(fillHover))
+				}))
+			}
+			row.Style(fade).Children(func() {
+				tile := ui.Box().Style(style.Width(28), style.Height(28), style.Radius(radiusControl), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), themeStyle(func() style.Attr {
+					return style.Background(fg.Alpha(.05))
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}))
+				if current {
+					tile.Style(themeStyle(func() style.Attr {
+						return style.Background(fillActive)
+					})).Style(themeStyle(func() style.Attr {
+						return style.TextColor(accentInk)
+					}))
+				}
+				tile.Children(func() { icon("branch").Style(style.Width(14), style.Height(14)) })
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Row().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+						t := ui.Text(name).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textBody)
+						}), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+						if current {
+							t.Style(style.FontWeight(600))
+						}
+						if main {
+							worktreeBadge(T("Main"), muted)
+						}
+						if w.Locked {
+							worktreeBadge(T("Locked"), yellow)
+						}
+					})
+					ui.Text(homeShort(w.Path)).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}), style.SingleLine(true), style.MinWidth(0)).Tooltip(w.Path)
 				})
-				ui.Text(c, homeShort(w.Path)).Font(a.monoFont()).FontSize(textMicro).TextColor(faint).SingleLine().MinWidth(0).Tooltip(w.Path)
-			})
-			if current {
-				icon(c, "check").Size(15, 15).TextColor(accentInk).Shrink(0)
-			}
-			if record := a.state.Worktree(f.ProjectID, w.Path); removableWorktree(record) {
-				iconButton(c, "remove", "trash", Tf("Remove worktree %s", name)).Disabled(a.worktreeLaunchBlocked() || w.Locked).OnClick(func() { a.askRemoveWorktree(f.ProjectID, w.Path) })
-			}
-		}).OnClick(func() { a.chooseWorktree(f.ProjectID, w.Path); f.Open = false })
-	}).Height(listHeight).FillWidth().Shrink(0).Radius(radiusSurface).Border(1, edge).Background(bgSide)
+				if current {
+					icon("check").Style(style.Width(15), style.Height(15), themeStyle(func() style.Attr {
+						return style.TextColor(accentInk)
+					}), style.NoShrink(true))
+				}
+				if record := a.state.Worktree(f.ProjectID, w.Path); removableWorktree(record) {
+					iconButton("remove", "trash", Tf("Remove worktree %s", name)).Disabled(modelValue(func() bool {
+						return a.worktreeLaunchBlocked() || w.Locked
+					})).OnClick(modelAction(func() { a.askRemoveWorktree(f.ProjectID, w.Path) }))
+				}
+			}).OnClick(modelAction(func() { a.chooseWorktree(f.ProjectID, w.Path); f.Open = false }))
+		}).Key("worktree-list").
+		Style(style.Height(listHeight), style.Width(style.Fill), style.NoShrink(true), style.Radius(radiusSurface), style.BorderWidth(1), themeStyle(func() style.Attr {
+			return style.BorderColor(edge)
+		}), themeStyle(func() style.Attr {
+			return style.Background(bgSide)
+		}))
 }
 
 // worktreeBadge is a word on a tint of its color beside a checkout's name.
-func worktreeBadge(c *ui.Context, text string, col ui.Color) {
-	ui.Text(c, text).FontSize(textMicro).TextColor(col).Padding(1, 6).Radius(radiusSmall).Background(col.Alpha(.12)).Shrink(0)
+func worktreeBadge(text string, col style.Color) {
+	ui.Text(text).Style(themeStyle(func() style.Attr {
+		return style.FontSize(textMicro)
+	}), style.TextColor(col), style.Padding(1, 6), style.Radius(radiusSmall), style.Background(col.Alpha(.12)), style.NoShrink(true))
 }
 
 // freeBranches are the local branches no checkout has, which a new

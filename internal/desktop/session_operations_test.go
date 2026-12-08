@@ -18,6 +18,7 @@ import (
 )
 
 func TestLocalStopMenuWaitsAndKeepsNavigation(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -49,7 +50,7 @@ func TestLocalStopMenuWaitsAndKeepsNavigation(t *testing.T) {
 				t.Fatal(err)
 			}
 			a.state.ActiveSession = s.ID
-			tt := ui.NewTester(a.view, 1000, 700)
+			tt := newTester(t, a.view, 1000, 700)
 			l := a.live[s.ID]
 			waitUI(t, tt, func() bool { return core && l.Address != "" || !core && l.localProcess.PID > 0 })
 			a.stopLocalTerminal(s.ID, false)
@@ -109,6 +110,7 @@ func runStop(t *testing.T, tt *ui.Tester, h phoneHost, op remote.Operation) (rem
 }
 
 func TestRemoteStopLocalProcessAndRetainedHistory(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -126,7 +128,7 @@ func TestRemoteStopLocalProcessAndRetainedHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(a.view, 900, 600)
+	tt := newTester(t, a.view, 900, 600)
 	l := a.live[s.ID]
 	waitUI(t, tt, func() bool { return l.localProcess.PID > 0 })
 	if runtime.GOOS == "windows" {
@@ -209,6 +211,7 @@ func TestRemoteStopLocalProcessAndRetainedHistory(t *testing.T) {
 }
 
 func TestRemoteStopCoreIncludesNewChildren(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires controlled core and terminal library")
 	}
@@ -223,7 +226,7 @@ func TestRemoteStopCoreIncludesNewChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(a.view, 900, 600)
+	tt := newTester(t, a.view, 900, 600)
 	waitUI(t, tt, func() bool { return a.live[s.ID].Address != "" })
 	parent := a.live[s.ID].Address
 	e := directorySession(t, a, s.ID)
@@ -332,6 +335,7 @@ func runOperation(t *testing.T, tt *ui.Tester, h phoneHost, op remote.Operation)
 }
 
 func TestRemoteCreateCheckoutAndConcurrentRestart(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -346,7 +350,7 @@ func TestRemoteCreateCheckoutAndConcurrentRestart(t *testing.T) {
 	a.state.Worktrees = []workspace.Worktree{w}
 	a.state.ActiveProject, a.state.ActiveSession = p.ID, "keep-selection"
 	go a.monitorProcesses()
-	tt := ui.NewTester(a.view, 900, 600)
+	tt := newTester(t, a.view, 900, 600)
 	h := phoneHost{a}
 	create := remote.Operation{Action: "create", Project: p.ID, Checkout: workspace.CheckoutKey(p.ID, w.Path), Agent: "Shell"}
 	created, err := runOperation(t, tt, h, create)
@@ -405,6 +409,7 @@ func TestRemoteCreateCheckoutAndConcurrentRestart(t *testing.T) {
 }
 
 func TestRemoteLifecycleRejectsMissingTargetsAndCLI(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir(), Name: "missing fixture"}
 	a.state.Projects = []workspace.Project{p}
@@ -413,7 +418,7 @@ func TestRemoteLifecycleRejectsMissingTargetsAndCLI(t *testing.T) {
 		{ID: "missing-dir", ProjectID: p.ID, Agent: "Shell", Cwd: p.Root + "/missing", Origin: "terminal"},
 		{ID: "resume", ProjectID: p.ID, Agent: "Codex", ExternalID: "existing-conversation", Cwd: p.Root},
 	}
-	tt := ui.NewTester(a.view, 900, 600)
+	tt := newTester(t, a.view, 900, 600)
 	for _, op := range []remote.Operation{
 		{Action: "create", Project: "missing", Checkout: "missing", Agent: "Shell"},
 		{Action: "create", Project: p.ID, Checkout: "gone", Agent: "Shell"},
@@ -433,6 +438,7 @@ func TestRemoteLifecycleRejectsMissingTargetsAndCLI(t *testing.T) {
 }
 
 func TestRemoteResumeCLIRejectsConversation(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -454,7 +460,7 @@ func TestRemoteResumeCLIRejectsConversation(t *testing.T) {
 			a.state.AgentCommands = map[string]string{"Codex": fixture}
 			a.state.Sessions = []workspace.Session{{ID: "resume", ProjectID: p.ID, Agent: "Codex", ExternalID: "nonexistent", Cwd: p.Root}}
 			a.state.ActiveSession = "keep-selection"
-			tt := ui.NewTester(a.view, 900, 600)
+			tt := newTester(t, a.view, 900, 600)
 			if _, err := runOperation(t, tt, phoneHost{a}, remote.Operation{Action: "resume", SessionID: "resume"}); err == nil {
 				if a.core != nil {
 					_, live := a.operationTerminal("resume")
@@ -473,13 +479,14 @@ func TestRemoteResumeCLIRejectsConversation(t *testing.T) {
 }
 
 func TestRemoteCreateRespectsRunningLimit(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir(), Name: "capacity"}
 	a.state.Projects = []workspace.Project{p}
 	for range 16 {
 		fixtureTerminal(t, a, p)
 	}
-	tt := ui.NewTester(a.view, 900, 600)
+	tt := newTester(t, a.view, 900, 600)
 	_, err := runOperation(t, tt, phoneHost{a}, remote.Operation{Action: "create", Project: p.ID, Checkout: workspace.CheckoutKey(p.ID, ""), Agent: "Shell"})
 	if err == nil || len(a.live) != 16 {
 		t.Fatalf("limit: %v; live=%d", err, len(a.live))
@@ -487,6 +494,7 @@ func TestRemoteCreateRespectsRunningLimit(t *testing.T) {
 }
 
 func TestRemoteCreateReportsAsynchronousBackendFailure(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires controlled core and terminal library")
 	}
@@ -495,7 +503,7 @@ func TestRemoteCreateReportsAsynchronousBackendFailure(t *testing.T) {
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveSession = "keep-selection"
 	_ = c.Close()
-	tt := ui.NewTester(a.view, 900, 600)
+	tt := newTester(t, a.view, 900, 600)
 	r, err := runOperation(t, tt, phoneHost{a}, remote.Operation{Action: "create", Project: p.ID, Checkout: workspace.CheckoutKey(p.ID, ""), Agent: "Shell"})
 	if err == nil {
 		t.Fatalf("allocation mistaken for startup: %+v", r)
@@ -506,6 +514,7 @@ func TestRemoteCreateReportsAsynchronousBackendFailure(t *testing.T) {
 }
 
 func TestRemoteStopDisconnectedBackendIsUnknown(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires controlled core and terminal library")
 	}
@@ -520,7 +529,7 @@ func TestRemoteStopDisconnectedBackendIsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(a.view, 900, 600)
+	tt := newTester(t, a.view, 900, 600)
 	waitUI(t, tt, func() bool { return a.live[s.ID].Address != "" })
 	e := directorySession(t, a, s.ID)
 	address := a.live[s.ID].Address

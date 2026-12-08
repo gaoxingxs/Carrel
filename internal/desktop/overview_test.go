@@ -9,10 +9,12 @@ import (
 
 	"carrel/internal/agentproc"
 	"carrel/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestAgentCardOmitsWorkingDirectorySuffix(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	usePalette(false)
 	t.Cleanup(func() { usePalette(true) })
@@ -28,9 +30,10 @@ func TestAgentCardOmitsWorkingDirectorySuffix(t *testing.T) {
 	if len(cards) != 1 || cards[0].Name != topic || cards[0].Title != "" {
 		t.Fatalf("directory suffix became a duplicate preview: %+v", cards)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := newTester(t, func() {
+		c := ui.Current()
 		c.SetTheme(theme)
-		ui.Column(c).Fill().Background(bg).Children(func() { a.overviewView(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg)).Children(func() { a.overviewView() })
 	}, 430, 240)
 	tt.Advance(time.Second)
 	if tt.HasText(filepath.Base(cwd)) || !tt.HasText(T("Working")) {
@@ -46,13 +49,14 @@ func TestAgentCardOmitsWorkingDirectorySuffix(t *testing.T) {
 		t.Fatalf("terminal title used as activity: %q", got)
 	}
 	a.live["t"].Status = agentStatus{State: "blocked", Kind: "permission", Msg: "允许更新索引？"}
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("允许更新索引？") || tt.HasText("检查搜索索引") {
 		t.Fatal("title replaced a request for attention")
 	}
 }
 
 func TestAgentCardsFollowTheirOwnCheckout(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	t.Cleanup(func() { clear(a.live) })
 	root, linked, extra := t.TempDir(), t.TempDir(), t.TempDir()
@@ -76,6 +80,7 @@ func TestAgentCardsFollowTheirOwnCheckout(t *testing.T) {
 }
 
 func TestAgentCardKeepsTwoLinePreviewAboveFooter(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	t.Cleanup(func() { useTextSize(defaultTextSize); usePalette(true) })
 	usePalette(false)
@@ -86,14 +91,15 @@ func TestAgentCardKeepsTwoLinePreviewAboveFooter(t *testing.T) {
 				theme := makeTheme(uiFont)
 				card := agentCard{ID: "preview", Name: "查找会话内容的搜索方法", Agent: "Codex", Project: "agentdesk",
 					Branch: "fix/codex-chat-session-discovery", Title: "检查多终端的会话关联，定位消息来源并更新聊天视图显示", Since: time.Now().Add(-21 * time.Minute), Status: agentStatus{State: "working"}}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := newTester(t, func() {
+					c := ui.Current()
 					c.SetTheme(theme)
-					ui.Column(c).Fill().Background(bg).Gap(16).Children(func() {
-						ui.Grid(c).Columns(1).Width(width).Children(func() { a.agentCardView(c, card) })
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg), s.Gap(16)).Children(func() {
+						ui.Box().Style(s.Columns(s.Repeat(1, s.Fr(1))), s.Width(width)).Children(func() { modelSection(func() agentCard { return card }, func() { a.agentCardView(card) }) })
 						// Measure the same two lines without the card's vertical constraint.
-						ui.Text(c, card.Title).Label("unconstrained-preview").FontSize(textBody).MaxLines(2).Width(width - 30)
+						ui.Text(card.Title).Label("unconstrained-preview").Style(s.FontSize(textBody), s.MaxLines(2), s.Width(width-30))
 					})
-				}, int(width), 260)
+				}, float32(int(width)), 260)
 				tt.Advance(time.Second)
 				if dir := os.Getenv("CARREL_CARD_SHOTS"); dir != "" && size == 14 && width == 260 {
 					shot(t, tt, filepath.Join(dir, "card-two-lines.png"))
@@ -118,7 +124,7 @@ func TestAgentCardKeepsTwoLinePreviewAboveFooter(t *testing.T) {
 				originalTitle := card.Title
 				for _, title := range []string{"", "正在检查", originalTitle} {
 					card.Title = title
-					tt.Frame()
+					publishFrame(tt)
 					tt.Advance(time.Second)
 					nextFoot, footOK := tt.Find(humanTime(card.Since))
 					nextCard, cardOK := tt.Find(Tf("Agent %s", card.Name))
@@ -136,7 +142,7 @@ func TestAgentCardKeepsTwoLinePreviewAboveFooter(t *testing.T) {
 				// at the preview's left edge instead of an empty icon column.
 				for _, state := range []agentStatus{{}, {State: "done", Seen: true}} {
 					card.Status = state
-					tt.Frame()
+					publishFrame(tt)
 					tt.Advance(time.Second)
 					foot, _ := tt.Find(humanTime(card.Since))
 					if foot.X != preview.X {

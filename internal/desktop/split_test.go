@@ -9,6 +9,7 @@ import (
 )
 
 func TestTwoAgentsSideBySide(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	alerts := recordAlerts(a)
 	a.alertDelay = 0
@@ -19,19 +20,19 @@ func TestTwoAgentsSideBySide(t *testing.T) {
 	second := fixtureTerminal(t, a, p)
 	a.state.ActiveSession = first
 	a.focused = true
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 
 	tt.Key(appMod, ui.KeyBackslash)
 	if id, _ := a.besideTerminal(); id != second {
 		t.Fatalf("split opened %q", id)
 	}
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find("关闭分屏 · " + shortcut("\\")); !ok {
 		t.Fatal("beside pane not shown")
 	}
 	// The pane beside is in view: its agent's states need no alert.
 	a.setStatus(second, a.live[second], agentStatus{State: "done"})
-	tt.Frame()
+	publishFrame(tt)
 	if len(*alerts) != 0 || a.live[second].Status.needsYou() {
 		t.Fatalf("visible pane alerted: %v", *alerts)
 	}
@@ -50,12 +51,12 @@ func TestTwoAgentsSideBySide(t *testing.T) {
 		t.Fatalf("reopened with %q", id)
 	}
 	a.closeTerminal(first)
-	tt.Frame()
+	publishFrame(tt)
 	if id, _ := a.besideTerminal(); id != "" {
 		t.Fatal("closed terminal still beside")
 	}
 	tt.Advance(time.Second) // past the tabs' and panes' transitions
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("split view keeps requesting frames")
 	}
 }

@@ -36,18 +36,19 @@ func shotTo(t *testing.T, tt *ui.Tester, env string) {
 // A call opens into its input as fields; its output stays folded under a
 // line until opened.
 func TestChatToolInputAndOutput(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, id, _ := chatFixture(t, 1)
 	appendChatTurn(t, a.state.Sessions[0].SourcePath)
-	tt := ui.NewTester(a.view, 1200, 1100)
+	tt := newTester(t, a.view, 1200, 1100)
 	v := waitChat(t, a, id, tt, 2)
 	waitUI(t, tt, func() bool { return len(v.results) == 5 })
 	click(t, tt, "Read 2 files, searched once, ran a command, edited a file")
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "Ran go test ./internal/desktop -run Chat")
 	waitUI(t, tt, func() bool { tt.Advance(100 * time.Millisecond); return tt.HasText("Description") })
 	for range 3 {
-		tt.Frame()
+		publishFrame(tt)
 	}
 	tt.Advance(time.Second)
 	if !tt.HasText("Run chat tests") || !tt.HasText("Error") {
@@ -73,6 +74,7 @@ func TestChatToolInputAndOutput(t *testing.T) {
 }
 
 func TestChatJSON(t *testing.T) {
+	ui.TakeTurn(t)
 	j := parseChatJSON(`{"file_path":"a.go","todos":[{"content":"Write it","status":"done"},{"content":"Test it","status":"open"}],"limit":20,"all":true,"none":null}`)
 	if j == nil {
 		t.Fatal("not read")
@@ -123,6 +125,7 @@ func TestChatJSON(t *testing.T) {
 // @ completes a file of the conversation's folder; Tab writes it into the
 // message. / completes a command only at the message's start.
 func TestChatCompletion(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, id, _ := chatFixture(t, 1)
 	root := a.state.Projects[0].Root
@@ -134,7 +137,7 @@ func TestChatCompletion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	typeField(t, tt, T("Message"), "look at @chat_u")
 	waitUI(t, tt, func() bool { return len(v.complete.items) > 0 })
@@ -143,8 +146,8 @@ func TestChatCompletion(t *testing.T) {
 	}
 	shotTo(t, tt, "CARREL_SCREENSHOT_CHAT_COMPLETE")
 	tt.Key(0, ui.KeyTab)
-	tt.Frame()
-	tt.Frame()
+	publishFrame(tt)
+	publishFrame(tt)
 	if v.draft != "look at @internal/desktop/chat_ui.go " {
 		t.Fatalf("draft %q", v.draft)
 	}
@@ -152,14 +155,14 @@ func TestChatCompletion(t *testing.T) {
 		t.Fatal("completion stayed open")
 	}
 	v.draft = ""
-	tt.Frame()
+	publishFrame(tt)
 	typeField(t, tt, T("Message"), "/comp")
 	waitUI(t, tt, func() bool { return len(v.complete.items) > 0 })
 	if v.complete.items[0].label != "/compact" {
 		t.Fatalf("commands %+v", v.complete.items)
 	}
 	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
+	publishFrame(tt)
 	if v.complete.sigil != 0 || v.draft != "/comp" {
 		t.Fatalf("escape %q %+v", v.draft, v.complete)
 	}
@@ -170,6 +173,7 @@ func TestChatCompletion(t *testing.T) {
 }
 
 func TestChatThinkingLevel(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, id, _ := chatFixture(t, 1)
 	path := a.state.Sessions[0].SourcePath
@@ -179,7 +183,7 @@ func TestChatThinkingLevel(t *testing.T) {
 	}
 	_, _ = f.WriteString(`{"type":"assistant","uuid":"e1","effort":"xhigh","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"Done."}]}}` + "\n")
 	_ = f.Close()
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	waitChat(t, a, id, tt, 1)
 	waitUI(t, tt, func() bool { return tt.HasText("Extra high") })
 	if !tt.HasText("claude-opus-5-5") {
@@ -190,6 +194,7 @@ func TestChatThinkingLevel(t *testing.T) {
 // The project's menu draws in the window with the look of its lists; the
 // task's project field looks as choosable as the others.
 func TestMenuAndFieldLooks(t *testing.T) {
+	ui.TakeTurn(t)
 	out := os.Getenv("CARREL_SCREENSHOT_MENUS")
 	if out == "" {
 		t.Skip("screenshots only")
@@ -200,18 +205,19 @@ func TestMenuAndFieldLooks(t *testing.T) {
 	if err := tt.RightClick("Project Worktree demo"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	publishFrame(tt)
 	pt, ok := tt.Find("Edit project")
 	if !ok {
 		t.Fatal("menu not drawn")
 	}
-	tt.Move(pt.X+pt.W/2, pt.Y+pt.H/2)
-	tt.Frame()
+	tt.MoveTo(ui.Point{X: pt.X + pt.W/2, Y: pt.Y + pt.H/2})
+	publishFrame(tt)
 	t.Setenv("CARREL_SCREENSHOT_MENU_OUT", out)
 	shotTo(t, tt, "CARREL_SCREENSHOT_MENU_OUT")
 }
 
 func TestTaskProjectFieldLook(t *testing.T) {
+	ui.TakeTurn(t)
 	out := os.Getenv("CARREL_SCREENSHOT_TASK_START")
 	if out == "" {
 		t.Skip("screenshots only")
@@ -220,9 +226,9 @@ func TestTaskProjectFieldLook(t *testing.T) {
 	a.state.Tasks = []workspace.Task{{ID: workspace.ID(), Title: "Try task worktree", Quadrant: 1}}
 	a.state.ActiveProject = p.ID
 	a.openTaskStart(a.state.Tasks[0].ID)
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, T("Task project"))
-	tt.Frame()
+	publishFrame(tt)
 	t.Setenv("CARREL_SCREENSHOT_TASK_OUT", out)
 	shotTo(t, tt, "CARREL_SCREENSHOT_TASK_OUT")
 }

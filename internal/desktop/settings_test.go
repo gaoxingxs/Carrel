@@ -19,31 +19,34 @@ import (
 )
 
 func TestThemeFollowsSystemUnlessChosen(t *testing.T) {
+	ui.TakeTurn(t)
 	t.Cleanup(func() { usePalette(true) })
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1200, 700)
+	a.systemDark = false
+	tt := newTester(t, a.view, 1200, 700)
 	// The headless window is light.
 	if dark || isDarkColor(a.theme.Background) {
 		t.Fatal("did not follow the light system")
 	}
 	a.state.Theme = "dark"
-	tt.Frame()
+	publishFrame(tt)
 	if !dark || !isDarkColor(a.theme.Background) || !isDarkColor(bgCenter) {
 		t.Fatal("dark choice not applied")
 	}
 	a.state.Theme = "light"
-	tt.Frame()
+	publishFrame(tt)
 	if dark {
 		t.Fatal("light choice not applied")
 	}
 }
 
 func TestSettingsApplyAtOnce(t *testing.T) {
+	ui.TakeTurn(t)
 	t.Cleanup(func() { usePalette(true) })
 	a := testApp(t)
 	alerts := recordAlerts(a)
 	a.alertDelay = 0
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	tt.Key(ui.Cmd, ui.KeyComma)
 	if !a.settingsOpen || !tt.HasText("语言") {
 		t.Fatal("settings did not open")
@@ -54,7 +57,7 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 		t.Fatalf("theme %q", a.state.Theme)
 	}
 	a.settings.font = 16
-	tt.Frame()
+	publishFrame(tt)
 	// NumberInput applies a typed value through OnChange; the stepper does too.
 	a.applyFont(float32(a.settings.font))
 	if a.state.FontSize != 16 {
@@ -88,6 +91,7 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 }
 
 func TestChosenShellRunsInNewTerminals(t *testing.T) {
+	ui.TakeTurn(t)
 	choices := shellChoices()
 	if choices[0].Argv != nil {
 		t.Fatal("first choice must be the system's shell")
@@ -109,7 +113,7 @@ func TestChosenShellRunsInNewTerminals(t *testing.T) {
 		t.Skip("no cmd or bash here")
 	}
 	a.state.Shell = cmd.Argv
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
 	term := a.live[a.state.ActiveSession].Term
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), ">") || strings.Contains(term.Text(), "$") })
@@ -122,7 +126,7 @@ func TestChosenShellRunsInNewTerminals(t *testing.T) {
 	// Check the shell's output, allowing bash's $0 to be an absolute path.
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
-		tt.Frame()
+		publishFrame(tt)
 		time.Sleep(20 * time.Millisecond)
 		text := strings.ToLower(term.Text())
 		if strings.Contains(text, want) {
@@ -133,19 +137,20 @@ func TestChosenShellRunsInNewTerminals(t *testing.T) {
 }
 
 func TestOpenersChosenAndOrdered(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	tt := ui.NewTester(a.view, 1300, 820)
-	tt.Frame()
+	tt := newTester(t, a.view, 1300, 820)
+	publishFrame(tt)
 	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder", Argv: []string{"explorer.exe"}}, {ID: "vscode", Name: "VS Code", Icon: "vscode", Argv: []string{"code"}}, {ID: "cursor", Name: "Cursor", Icon: "cursor", Argv: []string{"cursor"}}}
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find("在文件资源管理器中打开"); !ok {
 		t.Fatal("the first default opener is not on the title bar")
 	}
 	a.openSettingsAt(settingsEditor)
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "下移 文件资源管理器")
 	if !slices.Equal(a.state.Openers, []string{"vscode", "files"}) {
 		t.Fatalf("order: %v", a.state.Openers)
@@ -162,7 +167,7 @@ func TestOpenersChosenAndOrdered(t *testing.T) {
 	}
 	// None chosen hides the button, and stays none.
 	a.state.Openers = []string{}
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find("打开方式"); ok {
 		t.Fatal("button shown with no opener chosen")
 	}
@@ -174,6 +179,7 @@ func TestOpenersChosenAndOrdered(t *testing.T) {
 }
 
 func TestPastedImageSavedAndSwept(t *testing.T) {
+	ui.TakeTurn(t)
 	dir := t.TempDir()
 	now := time.Now()
 	path, err := savePaste(dir, []byte("\x89PNG"), now)
@@ -193,15 +199,17 @@ func TestPastedImageSavedAndSwept(t *testing.T) {
 }
 
 func TestTitleBarAsHighAsWindowButtons(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1300, 820)
-	tt.Frame()
+	tt := newTester(t, a.view, 1300, 820)
+	publishFrame(tt)
 	if e, ok := tt.Find(T("Show or hide the file panel")); !ok || math.Abs(float64(e.Y+e.H/2-titleBarHeight/2)) > .5 {
 		t.Fatalf("title bar buttons not centered in its %d DIPs: %+v", titleBarHeight, e)
 	}
 }
 
 func TestPasteImageIntoTerminal(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -209,7 +217,7 @@ func TestPasteImageIntoTerminal(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "本地", Root: shellDir(t)}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
 	l := a.live[a.state.ActiveSession]
 	waitUI(t, tt, func() bool { return strings.Contains(l.Term.Text(), "PS ") || strings.Contains(l.Term.Text(), "$") })
@@ -220,14 +228,15 @@ func TestPasteImageIntoTerminal(t *testing.T) {
 }
 
 func TestAddedAppsAndTheirIcons(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
 	a.openers = []opener{{ID: "files", Name: "文件资源管理器", Icon: "folder", Argv: []string{"explorer.exe"}}}
-	tt := ui.NewTester(a.view, 1300, 900)
+	tt := newTester(t, a.view, 1300, 900)
 	a.openSettingsAt(settingsEditor)
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "添加应用…")
 	if !a.toolForm.Open {
 		t.Fatal("the form did not open")
@@ -264,7 +273,7 @@ func TestAddedAppsAndTheirIcons(t *testing.T) {
 
 	// Edited from its menu, and removed.
 	click(t, tt, "我的工具 的更多操作")
-	if err := tt.ChooseMenuItem("编辑…"); err != nil {
+	if err := chooseMenuItem(tt, "编辑…"); err != nil {
 		t.Fatal(err)
 	}
 	if !a.toolForm.Open || a.toolForm.Args != `--launcher "a b"` {
@@ -277,7 +286,7 @@ func TestAddedAppsAndTheirIcons(t *testing.T) {
 	}
 	waitUI(t, tt, func() bool { _, ok := tt.Find("我的工具2 的更多操作"); return ok })
 	click(t, tt, "我的工具2 的更多操作")
-	if err := tt.ChooseMenuItem("移除"); err != nil {
+	if err := chooseMenuItem(tt, "移除"); err != nil {
 		t.Fatal(err)
 	}
 	if len(a.state.Tools) != 0 || slices.Contains(a.state.Openers, tool.ID) || a.state.OpenerIcons[tool.ID] != "" {
@@ -286,6 +295,7 @@ func TestAddedAppsAndTheirIcons(t *testing.T) {
 }
 
 func TestWincOpensThroughItsLauncher(t *testing.T) {
+	ui.TakeTurn(t)
 	local := t.TempDir()
 	exe := filepath.Join(local, "Programs", "winc", "winc.exe")
 	if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {

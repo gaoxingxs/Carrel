@@ -12,6 +12,7 @@ import (
 	"carrel/internal/remote"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -122,6 +123,7 @@ func (a *App) newDeviceTerminal(v *deviceView, e remote.DirectoryEntry) *deviceT
 		t.mirror, err = t.source.NewMirror()
 	}
 	opts.Conn, opts.ResizeByConn = c, true
+	opts.OnKey = a.terminalKey
 	opts.OpenLink = func(string) bool { return true }
 	if err == nil {
 		t.display, err = terminal.New(opts)
@@ -277,41 +279,70 @@ func (a *App) deviceTerminalMessage(v *deviceView, data json.RawMessage) {
 	t.frame()
 }
 
-func (a *App) deviceTerminalView(c *ui.Context, v *deviceView, e remote.DirectoryEntry) {
+func (a *App) deviceTerminalView(v *deviceView, e remote.DirectoryEntry) {
 	t := v.terminal
 	if t == nil {
 		return
 	}
-	ui.Text(c, e.Name+" · "+deviceSessionState(e.State)).FontSize(textHeading).SingleLine()
-	if t.err != "" {
-		ui.Text(c, t.err).FontSize(textBody).TextColor(red)
-	}
-	if t.previewMode && !t.snapshot {
-		ui.Text(c, T("Text preview")).FontSize(textSmall).TextColor(muted)
-		ui.Scroll(c.Key("remote-preview")).Grow(1).MinHeight(0).Children(func() { ui.Text(c, t.preview).Font(a.monoFont()).FontSize(textBody).Selectable() })
-		if remote.CanOperate(v.role) && v.state == remote.ConnectionOnline {
-			chat := v.chats[e.ID]
-			if chat != nil {
-				ui.Row(c).Gap(8).Children(func() {
-					ui.TextInput(c.Key("remote-terminal-input"), &chat.draft).Label(T("Terminal input")).Grow(1)
-					button(c, "remote-terminal-paste", T("Paste")).Disabled(chat.draft == "").OnClick(func() {
-						text := chat.draft
-						if a.queueDevice(v, a.devices.run.ctx, []remote.Request{{T: "paste", HostID: v.target.ID, Epoch: v.epoch, ID: t.wireID, RunID: t.run, Data: text}}, nil) {
-							chat.draft = ""
-						}
+	ui.Text(modelValue(func() string {
+		entry := v.selectedEntry()
+		return entry.Name + " · " + deviceSessionState(entry.State)
+	})).Style(themeStyle(func() s.Attr {
+		return s.FontSize(textHeading)
+	}), s.SingleLine(true))
+	modelShow(func() bool { return t.err != "" }, func() {
+		ui.Text(modelValue(func() string { return t.err })).Style(themeStyle(func() s.Attr {
+			return s.FontSize(textBody)
+		}), themeStyle(func() s.Attr {
+
+			return s.TextColor(red)
+		}))
+	})
+
+	modelDynamic(func() bool { return t.previewMode && !t.snapshot }, func(preview bool) {
+		if preview {
+			ui.Text(T("Text preview")).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textSmall)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(muted)
+			}))
+			ui.ScrollView().Key("remote-preview").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.Text(modelValue(func() string { return t.preview })).Style(s.Font(modelValue(a.monoFont)), themeStyle(func() s.Attr {
+					return s.FontSize(textBody)
+				})).Selectable()
+			})
+			modelShow(func() bool {
+				return remote.CanOperate(v.role) && v.state == remote.ConnectionOnline
+			}, func() {
+				chat := v.chats[e.ID]
+				if chat != nil {
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.TextInput(bindField(&chat.draft)).Key("remote-terminal-input").Label(T("Terminal input")).Style(s.Grow(1))
+						button("remote-terminal-paste", T("Paste")).Disabled(modelValue(func() bool { return chat.draft == "" })).OnClick(modelAction(func() {
+							text := chat.draft
+							if a.queueDevice(v, a.devices.run.ctx, []remote.Request{{T: "paste", HostID: v.target.ID, Epoch: v.epoch, ID: t.wireID, RunID: t.run, Data: text}}, nil) {
+								chat.draft = ""
+							}
+						}))
+						button("remote-terminal-enter", T("Enter")).OnClick(modelAction(func() {
+							a.queueDevice(v, a.devices.run.ctx, []remote.Request{{T: "input", HostID: v.target.ID, Epoch: v.epoch, ID: t.wireID, RunID: t.run, Data: "\r"}}, nil)
+						}))
 					})
-					button(c, "remote-terminal-enter", T("Enter")).OnClick(func() {
-						a.queueDevice(v, a.devices.run.ctx, []remote.Request{{T: "input", HostID: v.target.ID, Epoch: v.epoch, ID: t.wireID, RunID: t.run, Data: "\r"}}, nil)
-					})
-				})
-			}
+				}
+			})
+			return
 		}
-		return
-	}
-	if t.snapshot {
-		ui.Text(c, T("Terminal history")).FontSize(textSmall).TextColor(muted)
-	}
-	if t.display != nil {
-		terminal.View(c.Key("remote-terminal:"+v.target.ID+":"+t.token), t.display).Grow(1).MinHeight(0).FillWidth()
-	}
+		modelShow(func() bool { return t.snapshot }, func() {
+			ui.Text(T("Terminal history")).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textSmall)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(muted)
+			}))
+		})
+		modelDynamic(func() *terminal.Terminal { return t.display }, func(*terminal.Terminal) {
+			if t.display != nil {
+				terminal.View(t.display).Key("remote-terminal:" + v.target.ID + ":" + t.token).Style(s.Grow(1)).Style(s.MinHeight(0)).Style(s.Width(s.Fill))
+			}
+		})
+	})
 }

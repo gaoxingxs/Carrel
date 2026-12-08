@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -422,12 +423,12 @@ func init() {
 // tint is a kind's color on the dark theme and on the light.
 type tint [2]uint32
 
-func (t tint) color() ui.Color {
+func (t tint) color() style.Color {
 	c := t[1]
 	if dark {
 		c = t[0]
 	}
-	return ui.RGBA(uint8(c>>16), uint8(c>>8), uint8(c), 1)
+	return style.RGBA(uint8(c>>16), uint8(c>>8), uint8(c), 1)
 }
 
 // The kinds' colors, as Winc's.
@@ -565,7 +566,7 @@ var fileExts = merge(
 // fileKind is the mark of a file, as an icon's name, and its color in the
 // palette in use: by its whole name first (Dockerfile, go.mod,
 // .gitignore), then by its extension, else a plain page.
-func fileKind(name string) (string, ui.Color) {
+func fileKind(name string) (string, style.Color) {
 	lower := strings.ToLower(name)
 	if i := strings.LastIndexAny(lower, `/\`); i >= 0 {
 		lower = lower[i+1:]
@@ -609,20 +610,23 @@ func fileKind(name string) (string, ui.Color) {
 }
 
 // fileGlyph is a file's mark in its color.
-func fileGlyph(c *ui.Context, name string, size float32) ui.Element {
-	ic, col := fileKind(name)
-	return icon(c, ic).Size(size, size).TextColor(col)
+func fileGlyph(name string, size float32) ui.Element {
+	ic, _ := fileKind(name)
+	return icon(ic).Style(style.Width(size), style.Height(size), themeStyle(func() style.Attr { _, col := fileKind(name); return style.TextColor(col) }))
 }
 
 // folderGlyph is a folder's mark: open while it shows its files, and
 // fainter for one hidden by its dot.
-func folderGlyph(c *ui.Context, name string, open bool, size float32) ui.Element {
-	ic, col := "folder-closed", muted
+func folderGlyph(name string, open bool, size float32) ui.Element {
+	ic := "folder-closed"
 	if open {
 		ic = "folder-open"
 	}
-	if strings.HasPrefix(name, ".") || name == "node_modules" {
-		col = faint
-	}
-	return icon(c, ic).Size(size, size).TextColor(col)
+	return icon(ic).Style(style.Width(size), style.Height(size), themeStyle(func() style.Attr {
+		col := muted
+		if strings.HasPrefix(name, ".") || name == "node_modules" {
+			col = faint
+		}
+		return style.TextColor(col)
+	}))
 }

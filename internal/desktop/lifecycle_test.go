@@ -18,6 +18,7 @@ import (
 )
 
 func TestSessionEndKeepsDraftWithoutPromptOrOverwrite(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	path := filepath.Join(t.TempDir(), "notes.md")
 	if err := os.WriteFile(path, []byte("original\r\n"), 0600); err != nil {
@@ -40,7 +41,7 @@ func TestSessionEndKeepsDraftWithoutPromptOrOverwrite(t *testing.T) {
 	if !e.DefaultPrevented() || !a.confirmOpen || a.sessionEnding {
 		t.Fatal("ordinary close stopped asking")
 	}
-	tt := ui.NewTester(a.view, 1100, 720)
+	tt := newTester(t, a.view, 1100, 720)
 	click(t, tt, "取消")
 	if a.confirmOpen || !d.dirty() {
 		t.Fatal("cancel discarded the draft")
@@ -78,6 +79,7 @@ func TestSessionEndKeepsDraftWithoutPromptOrOverwrite(t *testing.T) {
 }
 
 func TestSessionEndWithNoDraftCreatesNoBackup(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.beforeQuit(&mygo.QuitEvent{SessionEnding: true})
 	if dir, err := a.store.RecoveryDir(); err != nil || dir != "" {
@@ -92,6 +94,7 @@ func (d delayedTerminalConn) Write(b []byte) (int, error) { return len(b), nil }
 func (d delayedTerminalConn) Close() error                { return nil }
 
 func TestShutdownDeadlineCoversAllTerminals(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}

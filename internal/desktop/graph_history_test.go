@@ -41,7 +41,7 @@ func TestHistoryQuickActions(t *testing.T) {
 
 	a.panel, a.showRight = panelGraph, true
 	a.graphStale = true
-	tt.Frame()
+	publishFrame(tt)
 	waitUI(t, tt, func() bool { return !a.loading && len(a.graph) > 0 })
 	tt.Advance(time.Second)
 
@@ -73,11 +73,11 @@ func TestHistoryQuickActions(t *testing.T) {
 
 	// One branch's history, then all again.
 	click(t, tt, T("Branch shown"))
-	if err := tt.ChooseMenuItem("feat/side"); err != nil {
+	if err := chooseMenuItem(tt, "feat/side"); err != nil {
 		t.Fatal(err)
 	}
 	waitUI(t, tt, func() bool { return !a.loading })
-	tt.Frame()
+	publishFrame(tt)
 	if a.graphUI.scope != "refs/heads/feat/side" || len(a.graph) != 1 || tt.HasText("Upstream change") {
 		t.Fatalf("branch not shown alone: %q, %d commits", a.graphUI.scope, len(a.graph))
 	}
@@ -87,14 +87,14 @@ func TestHistoryQuickActions(t *testing.T) {
 	// The search finds commits by subject.
 	click(t, tt, T("Search commits"))
 	tt.Type("upstream")
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("Upstream change") || tt.HasText("base") {
 		t.Fatal("search did not filter")
 	}
 
 	// Going to the commit checked out ends the search and lights it.
 	click(t, tt, T("Go to current commit"))
-	tt.Frame()
+	publishFrame(tt)
 	if a.graphUI.searching || a.graphUI.flash != git(p.Root, "rev-parse", "HEAD") {
 		t.Fatal("did not go to the current commit")
 	}

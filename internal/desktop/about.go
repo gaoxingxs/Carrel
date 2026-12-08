@@ -10,6 +10,7 @@ import (
 	"carrel/internal/appupdate"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/netproxy"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,7 +48,7 @@ func (a *App) openAboutPage(url string) {
 	}()
 }
 
-func (s aboutState) status() (string, ui.Color) {
+func (s aboutState) status() (string, style.Color) {
 	switch {
 	case s.checking:
 		return T("Checking for updates…"), muted
@@ -68,49 +69,81 @@ func (s aboutState) status() (string, ui.Color) {
 	}
 }
 
-func (a *App) aboutSettings(c *ui.Context) {
-	if a.settingShown(T("Version")) {
-		ui.Row(c.Key("about-app")).Gap(16).Padding(8, 0, 24, 0).Children(func() {
-			ui.Image(c, carrelMarkImage()).Size(52, 52).Shrink(0)
-			ui.Column(c).Gap(4).Children(func() {
-				ui.Text(c, "Carrel").FontSize(textDisplay).FontWeight(700)
-				version := T("Development build")
-				if v := mygo.App.Version(); v != "" {
-					version = "v" + strings.TrimPrefix(v, "v")
-				}
-				platform := map[string]string{"windows": "Windows", "darwin": "macOS", "linux": "Linux"}[runtime.GOOS]
-				ui.Text(c, version+" · "+platform+" / "+runtime.GOARCH).FontSize(textSmall).TextColor(muted)
+func (a *App) aboutSettings() {
+	modelShow(
+		func() bool {
+			return a.settingShown(T("Version"))
+		}, func() {
+			ui.Row().Key("about-app").Style(style.Gap(16), style.Padding(8, 0, 24, 0)).Children(func() {
+				ui.Image(func() ui.ImageSource {
+					currentModel().appearance.Get()
+					return carrelMarkImage()
+				}).Style(style.Width(52), style.Height(52), style.NoShrink(true))
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					ui.Text("Carrel").Style(themeStyle(func() style.Attr {
+						return style.FontSize(textDisplay)
+					}), style.FontWeight(700))
+					version := T("Development build")
+					if v := mygo.App.Version(); v != "" {
+						version = "v" + strings.TrimPrefix(v, "v")
+					}
+					platform := map[string]string{"windows": "Windows", "darwin": "macOS", "linux": "Linux"}[runtime.GOOS]
+					ui.Text(version+" · "+platform+" / "+runtime.GOARCH).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
+				})
 			})
 		})
-	}
-	if a.settingShown(T("Check for updates")) {
-		ui.Column(c.Key("about-update")).FillWidth().Gap(10).Margin(0, 0, 24, 0).Children(func() {
-			ui.Row(c).Gap(10).Children(func() {
-				button(c, "check-update", T("Check for updates")).Disabled(a.about.checking).OnClick(a.checkForUpdates)
-				if a.about.checking {
-					spinner(c, 14)
-				} else if a.about.err == nil && a.about.checked && (a.about.release.Newer || !a.about.release.Comparable) {
-					primaryButton(c, "download-update", T("Download update")).OnClick(func() { a.openAboutPage(a.about.release.URL) })
-				}
+	modelShow(
+		func() bool {
+			return a.settingShown(T("Check for updates"))
+		}, func() {
+			modelSection(func() aboutState { return a.about }, func() {
+				ui.Column().Key("about-update").Style(style.Width(style.Fill), style.Gap(10), style.Margin(0, 0, 24, 0)).Children(func() {
+					ui.Row().Style(style.Gap(10)).Children(func() {
+						button("check-update", T("Check for updates")).Disabled(modelValue(func() bool {
+							return a.about.checking
+						})).OnClick(modelAction(a.checkForUpdates))
+						if a.about.checking {
+							spinner(14)
+						} else if a.about.err == nil && a.about.checked && (a.about.release.Newer || !a.about.release.Comparable) {
+							primaryButton("download-update", T("Download update")).OnClick(modelAction(func() { a.openAboutPage(a.about.release.URL) }))
+						}
+					})
+					if text, color := a.about.status(); text != "" {
+						ui.Text(text).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), style.TextColor(color), style.Width(style.Fill))
+					}
+				})
 			})
-			if text, color := a.about.status(); text != "" {
-				ui.Text(c, text).FontSize(textSmall).TextColor(color).FillWidth().Wrap()
-			}
 		})
-	}
 	for _, link := range []struct{ label, path string }{
 		{"GitHub", ""}, {"Release notes", "/releases"}, {"Report an issue", "/issues"},
 	} {
 		if !a.settingShown(T(link.label)) {
 			continue
 		}
-		b := ui.ButtonBase(c.Key(link.label)).Label(T(link.label)).Height(42).FillWidth().Padding(0, 10).Gap(12).Radius(radiusControl).TextColor(fg)
-		if b.Hovered() {
-			b.Background(fillHover)
-		}
+		b := ui.ButtonBase().Key(link.label).Label(T(link.label)).Style(style.Height(42), style.Width(style.Fill), style.Padding(0, 10), style.Gap(12), style.Radius(radiusControl), themeStyle(func() style.Attr {
+			return style.TextColor(fg)
+		}))
+
+		b.Style(themeStyle(func() style.
+			Attr {
+			return style.Hover(
+
+				style.Background(fillHover))
+		}))
+
 		b.Children(func() {
-			ui.Text(c, T(link.label)).FontSize(textBody).Grow(1)
-			icon(c, "external").Size(14, 14).TextColor(muted)
-		}).OnClick(func() { a.openAboutPage(appupdate.RepositoryURL + link.path) })
+			ui.Text(T(link.label)).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), style.Grow(1))
+			icon("external").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
+		}).OnClick(modelAction(func() { a.openAboutPage(appupdate.RepositoryURL + link.path) }))
 	}
 }

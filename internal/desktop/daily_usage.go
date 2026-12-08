@@ -10,6 +10,7 @@ import (
 	"carrel/internal/agents"
 	"carrel/internal/quota"
 	"carrel/internal/usage"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -168,89 +169,110 @@ func (a *App) refreshDaily(scan bool) {
 	}()
 }
 
-func (a *App) dailyButton(c *ui.Context) {
-	b := iconButton(c, "daily-usage", "daily-dashboard", T("Daily agent usage"))
-	if a.daily.Open {
-		b.Background(fillActive).TextColor(accentInk)
-	}
-	b.OnClick(func() {
+func (a *App) dailyButton() {
+	b := iconButton("daily-usage", "daily-dashboard", T("Daily agent usage"))
+	b.Style(styleWhen(func() bool { return a.daily.Open }, func() style.Attr { return style.Of(style.Background(fillActive), style.TextColor(accentInk)) }))
+	b.OnClick(modelAction(func() {
 		if a.daily.Open {
 			a.hideDaily()
 		} else {
 			a.showDaily()
 		}
-	})
-	if a.daily.Open {
-		a.dailyPopover(c, b)
-	}
+	}))
+	a.dailyPopover(b)
 }
 
-func (a *App) dailyPopover(c *ui.Context, anchor ui.Element) {
+func (a *App) dailyPopover(anchor ui.Element) {
+	c := ui.Current()
 	u := &a.daily
-	if a.focused && u.Loaded && !u.Busy {
-		if time.Since(u.lastScan) >= 30*time.Second {
-			a.refreshDaily(true)
-		}
-		c.After(30 * time.Second)
-	}
-	w, h := c.Size()
-	ui.Overlay(c.Key("daily-overlay"), func() {
-		back := ui.Box(c.Key("daily-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal().
-			Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, ExitDuration: 130 * time.Millisecond, Enter: &ui.Motion{Y: -8}, Exit: &ui.Motion{Y: -5}})
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+	open := bindField(&u.Open)
+	ui.Watch(open.Get, func(on, prev bool) {
+		if prev && !on {
 			a.hideDaily()
-			return
 		}
-		back.OnClick(a.hideDaily).Children(func() {
-			panel := popoverLook(ui.Column(c.Key("daily-panel"))).Role(ui.RoleDialog).Label(T("Daily agent usage panel")).
-				AttachTo(anchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0).Width(min(600, max(280, w-20))).
-				Height(min(800, max(200, h-60))).Padding(16).Gap(12)
-			// Consume clicks on panel whitespace so they cannot reach the backdrop.
-			panel.OnClick(func() {}).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-					icon(c, "daily-dashboard").Size(18, 18).TextColor(accentInk)
-					ui.Text(c, "Antigravity").FontSize(textTitle).FontWeight(600)
-					ui.Spacer(c)
-					if u.Busy {
-						ui.Text(c, T("Updating…")).FontSize(textSmall).TextColor(faint)
-					}
-					iconButton(c, "daily-refresh", "refresh", T("Refresh daily usage")).Disabled(u.Busy).OnClick(func() { a.refreshDaily(true) })
-					iconButton(c, "daily-close", "close", T("Close daily usage")).OnClick(a.hideDaily)
+	})
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		repeatEvery(30*time.Second, modelAction(func() {
+			if a.focused && u.Loaded && !u.Busy {
+				a.refreshDaily(true)
+			}
+		}))
+		size := c.Size()
+		travel := float32(-8)
+		if ui.Untrack(c.Preferences).ReduceMotion {
+			travel = 0
+		}
+		panel.Style(style.Enter(style.Opacity(0), style.Y(travel)), style.Exit(style.Opacity(0), style.Y(travel)), ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: easeFluid}, ExitDuration: 150 * time.Millisecond}))
+		popoverLook(panel).Key("daily-panel").Role(ui.RoleDialog).Label(T("Daily agent usage panel")).Style(style.Width(func() float32 { return min(600, max(280, size.Get().Width-20)) }), style.Height(func() float32 { return min(800, max(200, size.Get().Height-60)) }), style.Padding(16), style.Gap(12)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
+				icon("daily-dashboard").Style(style.Width(18), style.Height(18), themeStyle(func() style.Attr {
+					return style.TextColor(accentInk)
+				}))
+				ui.Text("Antigravity").Style(themeStyle(func() style.Attr {
+					return style.FontSize(textTitle)
+				}), style.FontWeight(600))
+				ui.Spacer()
+				modelShow(func() bool { return u.Busy }, func() {
+					ui.Text(T("Updating…")).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
 				})
-				ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Shrink(0).Children(func() {
-					segmented(c.Key("daily-nav"), &u.View, T("Daily ledger"), T("Call details"), T("Speed"), T("Quota")).Label(T("Dashboard pages"))
-					ui.Spacer(c)
-					segmented(c.Key("daily-source"), &u.Source, T("All sources"), "CLI", T("Desktop")).Label(T("Daily usage source")).OnChange(func() { u.Page = 0; u.Expanded = ""; a.refreshDaily(false) })
-				})
-				ui.Scroll(c.Key(fmt.Sprintf("daily-scroll-%d", u.View))).Grow(1).MinHeight(0).FillWidth().Children(func() {
-					ui.Column(c).FillWidth().Gap(14).Children(func() {
+				iconButton("daily-refresh", "refresh", T("Refresh daily usage")).Disabled(modelValue(func() bool { return u.Busy })).OnClick(modelAction(func() { a.refreshDaily(true) }))
+				iconButton("daily-close", "close", T("Close daily usage")).OnClick(modelAction(a.hideDaily))
+			})
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				segmented(&u.View, T("Daily ledger"), T("Call details"), T("Speed"), T("Quota")).Label(T("Dashboard pages"))
+				ui.Spacer()
+				segmented(&u.Source, T("All sources"), "CLI", T("Desktop")).Label(T("Daily usage source")).OnChange(modelAction(func() { u.Page = 0; u.Expanded = ""; a.refreshDaily(false) }))
+			})
+			ui.ScrollView().Key(fmt.Sprintf("daily-scroll-%d", u.View)).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(14)).Children(func() {
+					modelSection(func() any {
+						return []any{
+							appearance(), u.Loaded, u.Day, u.View, u.Period, u.Tab, u.Page, u.LedgerPage, u.HourView, u.Process, u.Model, u.Session, u.Misses, u.Expanded,
+							u.dashboard, u.quota, u.quotaDisplay, u.changes, u.ledgerChanges, u.data.Diagnostics, u.historyError,
+						}
+					}, func() {
 						if !u.Loaded {
-							ui.Text(c, T("Reading local usage…")).TextColor(muted).Padding(24, 0)
+							ui.Text(T("Reading local usage…")).Style(themeStyle(func() style.Attr {
+								return style.TextColor(muted)
+							}), style.Padding(24, 0))
 							return
 						}
 						switch u.View {
 						case 0:
-							a.dailyOverview(c)
+							a.dailyOverview()
 						case 1:
-							a.dailyCalls(c)
+							a.dailyCalls()
 						case 2:
-							a.dailySpeed(c)
+							a.dailySpeed()
 						case 3:
-							a.dailyDate(c)
-							a.dailyQuota(c)
+							a.dailyDate()
+							a.dailyQuota()
 						}
 						if len(u.data.Diagnostics) > 0 {
-							ui.Text(c, Tf("%d sources could not be updated", len(u.data.Diagnostics))).FontSize(textSmall).TextColor(muted).Tooltip(T("Showing the last valid records where available."))
+							ui.Text(Tf("%d sources could not be updated", len(u.data.Diagnostics))).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textSmall)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(muted)
+							})).Tooltip(T("Showing the last valid records where available."))
 						}
 						if u.historyError {
-							ui.Text(c, T("Quota history could not be saved or loaded")).FontSize(textSmall).TextColor(muted)
+							ui.Text(T("Quota history could not be saved or loaded")).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textSmall)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(muted)
+							}))
 						}
 					})
 				})
 			})
 		})
-	})
+	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6})
 }
+
 func (a *App) dailyMove(n int) {
 	a.daily.Day = a.daily.Day.AddDate(0, 0, n)
 	a.daily.Page = 0
@@ -260,12 +282,16 @@ func (a *App) dailyMove(n int) {
 	a.refreshDaily(false)
 }
 
-func (a *App) dailyQuota(c *ui.Context) {
+func (a *App) dailyQuota() {
 	u := &a.daily
-	ui.Column(c.Key("daily-quota")).FillWidth().Padding(12).Gap(8).Radius(radiusControl).Background(fillHover).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, T("Quota snapshot")).FontSize(textLabel).FontWeight(600)
-			ui.Spacer(c)
+	ui.Column().Key("daily-quota").Style(style.Width(style.Fill), style.Padding(12), style.Gap(8), style.Radius(radiusControl), themeStyle(func() style.Attr {
+		return style.Background(fillHover)
+	})).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+			ui.Text(T("Quota snapshot")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textLabel)
+			}), style.FontWeight(600))
+			ui.Spacer()
 			if len(u.quotaDisplay) > 1 {
 				names := []string{}
 				for _, s := range u.quotaDisplay {
@@ -273,7 +299,7 @@ func (a *App) dailyQuota(c *ui.Context) {
 				}
 				u.Process = min(u.Process, len(names)-1)
 				selected := names[u.Process]
-				dropdown(c, "quota-process", &selected, names).Label(T("Quota process")).Width(220).OnChange(func() { u.Process = slices.Index(names, selected); a.refreshDaily(false) })
+				dropdown("quota-process", &selected, names).Label(T("Quota process")).Style(style.Width(220)).OnChange(modelAction(func() { u.Process = slices.Index(names, selected); a.refreshDaily(false) }))
 			}
 		})
 		if len(u.quotaDisplay) == 0 {
@@ -286,7 +312,11 @@ func (a *App) dailyQuota(c *ui.Context) {
 			case quota.Denied:
 				key = "Permission to read the CLI quota cache was denied"
 			}
-			ui.Text(c, T(key)).FontSize(textSmall).TextColor(muted)
+			ui.Text(T(key)).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 			return
 		}
 		s := u.quotaDisplay[min(max(0, u.Process), len(u.quotaDisplay)-1)]
@@ -297,13 +327,15 @@ func (a *App) dailyQuota(c *ui.Context) {
 			}
 		}
 		for _, group := range groups {
-			ui.Column(c.Key("q-" + group)).FillWidth().Gap(5).Children(func() {
+			ui.Column().Key("q-"+group).Style(style.Width(style.Fill), style.Gap(5)).Children(func() {
 				if group != "" {
-					ui.Text(c, group).FontSize(textSmall).FontWeight(600)
+					ui.Text(group).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), style.FontWeight(600))
 				}
 				for _, b := range s.Buckets {
 					if b.Group == group {
-						a.dailyBucket(c, s, b)
+						a.dailyBucket(s, b)
 					}
 				}
 			})
@@ -315,11 +347,19 @@ func (a *App) dailyQuota(c *ui.Context) {
 		if s.Stale(time.Now()) {
 			label = T("Stale cache") + " · " + label
 		}
-		ui.Text(c, label).FontSize(textMicro).TextColor(muted)
-		ui.Text(c, T("Observed changes in this CLI process only")).FontSize(textMicro).TextColor(faint).Tooltip(T("Not verified account consumption. First samples, resets and gaps establish baselines; account switches cannot be detected."))
+		ui.Text(label).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textMicro)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+		ui.Text(T("Observed changes in this CLI process only")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textMicro)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		})).Tooltip(T("Not verified account consumption. First samples, resets and gaps establish baselines; account switches cannot be detected."))
 	})
 }
-func (a *App) dailyBucket(c *ui.Context, s quota.Snapshot, b quota.Bucket) {
+func (a *App) dailyBucket(s quota.Snapshot, b quota.Bucket) {
 	window := T("5 hours")
 	if b.Window == "weekly" {
 		window = T("Weekly")
@@ -341,19 +381,35 @@ func (a *App) dailyBucket(c *ui.Context, s quota.Snapshot, b quota.Bucket) {
 			delta += " · " + T("Gaps")
 		}
 	}
-	ui.Column(c.Key(b.ID + b.Window)).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			ui.Text(c, window).FontSize(textSmall).Width(54)
-			ui.Text(c, remaining).FontSize(textSmall).FontWeight(600)
-			ui.Spacer(c)
+	ui.Column().Key(b.ID+b.Window).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+			ui.Text(window).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), style.Width(54))
+			ui.Text(remaining).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), style.FontWeight(600))
+			ui.Spacer()
 			reset := T("Reset unknown")
 			if !b.Reset.IsZero() {
 				reset = Tf("Resets %s", b.Reset.Local().Format("01-02 15:04"))
 			}
-			ui.Text(c, reset).FontSize(textMicro).TextColor(muted)
-			ui.Text(c, delta).FontSize(textMicro).TextColor(faint).Tooltip(a.daily.Day.Format("2006-01-02"))
+			ui.Text(reset).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
+			ui.Text(delta).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			})).Tooltip(modelValue(func() string {
+				return a.daily.Day.Format("2006-01-02")
+			}))
 		})
-		ui.Box(c).FillWidth().Height(3).Radius(2).Background(edge).Draw(func(p *ui.Painter, r ui.Rect) {
+		ui.Box().Style(style.Width(style.Fill), style.Height(3), style.Radius(2), themeStyle(func() style.Attr {
+			return style.Background(edge)
+		})).Draw(func(p *ui.Painter, r ui.Rect) {
 			if b.HasRemaining && !b.Disabled {
 				r.W *= float32(b.Remaining)
 				p.Fill(r, accentInk, 2)

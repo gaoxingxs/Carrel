@@ -14,6 +14,7 @@ import (
 )
 
 func TestAboutChecksOnDemandAndOpensLinks(t *testing.T) {
+	ui.TakeTurn(t)
 	oldCheck, oldOpen, oldVersion := checkAppUpdate, openAboutLink, mygo.App.Version()
 	t.Cleanup(func() { checkAppUpdate, openAboutLink = oldCheck, oldOpen; mygo.App.SetVersion(oldVersion) })
 	mygo.App.SetVersion("0.5.0")
@@ -34,12 +35,12 @@ func TestAboutChecksOnDemandAndOpensLinks(t *testing.T) {
 	opened := make(chan string, 4)
 	openAboutLink = func(url string) error { opened <- url; return nil }
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	a.openSettings()
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, T("About"))
 	tt.Advance(time.Second)
-	if !tt.HasText("v0.5.0") || requests.Load() != 0 || tt.FramePending() {
+	if !tt.HasText("v0.5.0") || requests.Load() != 0 || tt.FrameRequested() {
 		t.Fatal("opening About should show the version and remain idle")
 	}
 	saveShot(t, tt, "about-idle.png")
@@ -81,21 +82,22 @@ func TestAboutChecksOnDemandAndOpensLinks(t *testing.T) {
 	}
 	click(t, tt, T("Done"))
 	a.openSettingsAt(settingsAbout)
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText(Tf("New version available: v%s", "0.6.0")) || requests.Load() != 2 {
 		t.Fatal("reopening lost the result or repeated the request")
 	}
 }
 
 func TestAboutSearchAndLanguages(t *testing.T) {
+	ui.TakeTurn(t)
 	t.Cleanup(func() { i18n.Set("zh") })
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	for _, lang := range []string{"zh", "en"} {
 		i18n.Set(lang)
 		a.openSettingsAt(settingsAbout)
 		a.about = aboutState{checked: true, release: appupdate.Release{Version: "0.5.0", Comparable: true}}
-		tt.Frame()
+		publishFrame(tt)
 		for _, label := range []string{"Check for updates", "GitHub", "Release notes", "Report an issue", "You're up to date"} {
 			if !tt.HasText(T(label)) {
 				t.Fatal("missing About content", lang, label)
@@ -103,19 +105,19 @@ func TestAboutSearchAndLanguages(t *testing.T) {
 		}
 		for query, want := range map[string]string{"github": "GitHub", "升级": "Check for updates", "changelog": "Release notes", "反馈": "Report an issue", "version": "Development build"} {
 			a.settings.query = query
-			tt.Frame()
+			publishFrame(tt)
 			if !tt.HasText(T(want)) {
 				t.Fatal("settings search missed About", query)
 			}
 		}
 		a.settings.query = ""
 		a.about = aboutState{checked: true, err: appupdate.ErrRateLimit}
-		tt.Frame()
+		publishFrame(tt)
 		if !tt.HasText(T("GitHub request limit reached. Try again later.")) {
 			t.Fatal("rate limit missing")
 		}
 		a.about = aboutState{checked: true, release: appupdate.Release{Version: "0.6.0"}}
-		tt.Frame()
+		publishFrame(tt)
 		if !tt.HasText(Tf("Latest release: v%s", "0.6.0")) || tt.HasText(T("You're up to date")) {
 			t.Fatal("unknown build version reported as up to date")
 		}

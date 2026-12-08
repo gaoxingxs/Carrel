@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"carrel/internal/agents"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -234,78 +235,101 @@ func (v *chatView) answered(r agents.ChatRef) bool {
 }
 
 // chatRun is a row of tool calls, refs first to last of the transcript.
-func (a *App) chatRun(c *ui.Context, v *chatView, row int, span chatSpan) {
-	refs := v.refs[span.first : span.last+1]
-	live := v.working && row == len(v.rows)-1
-	if len(refs) == 1 {
-		ui.Box(c.Key("hang")).FillWidth().Margin(0, 0, 0, -8).Children(func() { a.chatToolLine(c, v, refs[0], live) })
-		return
-	}
-	failed, done := 0, 0
-	for _, r := range refs {
-		if v.answered(r) {
-			done++
-			if res, ok := v.results[r.CallID]; ok && res.Error || r.Kind == "result" && r.Error {
-				failed++
-			}
+func (a *App) chatRun(v *chatView, row int, span chatSpan) {
+	modelSection(func() bool { return v.open["run:"+v.refs[span.first].ID] }, func() {
+		refs := v.refs[span.first : span.last+1]
+		live := v.working && row == len(v.rows)-1
+		if len(refs) == 1 {
+			ui.Box().Key("hang").Style(style.Width(style.Fill), style.Margin(0, 0, 0, -8)).Children(func() { a.chatToolLine(v, refs[0], live) })
+			return
 		}
-	}
-	live = live && done < len(refs)
-	key := "run:" + refs[0].ID
-	open := v.open[key]
-	// Its marks hang in the margin, so that its words line up with the prose.
-	ui.Column(c.Key("run")).FillWidth().Margin(0, 0, 0, -8).Children(func() {
-		head := ui.ButtonBase(c.Key("run-toggle")).Label(runSentence(refs, live)).FillWidth().MinHeight(28).Padding(4, 8).Gap(8).Radius(radiusControl)
-		if head.Hovered() {
-			head.Background(fillHover)
-		} else if open {
-			head.Background(fg.Alpha(.03))
-		}
-		head.Transition(fade).Children(func() {
-			if live {
-				spinner(c, 13)
-			} else {
-				icon(c, toolKindOf(refs[len(refs)-1].Tool).icon()).Size(14, 14).TextColor(faint)
-			}
-			tone := faint
-			if live || head.Hovered() {
-				tone = muted
-			}
-			ui.Text(c, runSentence(refs, live)).FontSize(textBody).TextColor(tone).SingleLine().Shrink(0).MaxWidthPercent(70)
-			if failed > 0 {
-				ui.Text(c, Tf("%d failed", failed)).FontSize(textSmall).TextColor(red).Shrink(0)
-			} else if !live && done == len(refs) {
-				icon(c, "check").Size(12, 12).TextColor(faint)
-			}
-			if !open {
-				last := refs[len(refs)-1]
-				ui.Text(c, toolLabel(last)).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
-			} else {
-				ui.Box(c).Grow(1)
-			}
-			ic := "chevron"
-			if open {
-				ic = "down"
-			}
-			icon(c, ic).Size(12, 12).TextColor(faint)
-		}).OnClick(func() { v.list.HoldPlace(); v.open[key] = !open })
-		if open {
-			rail := edge
-			if live {
-				rail = accent.Alpha(.45)
-			}
-			ui.Column(c.Key("run-calls")).FillWidth().Padding(4, 0, 4, 14).BorderWidth(0, 0, 0, 1.5).BorderColor(rail).Margin(2, 0, 2, 14).Children(func() {
-				for i, r := range refs {
-					a.chatToolLine(c, v, r, live && i == len(refs)-1)
+		failed, done := 0, 0
+		for _, r := range refs {
+			if v.answered(r) {
+				done++
+				if res, ok := v.results[r.CallID]; ok && res.Error || r.Kind == "result" && r.Error {
+					failed++
 				}
-			})
+			}
 		}
+		live = live && done < len(refs)
+		key := "run:" + refs[0].ID
+		open := v.open[key]
+		// Its marks hang in the margin, so that its words line up with the prose.
+		ui.Column().Key("run").Style(style.Width(style.Fill), style.Margin(0, 0, 0, -8)).Children(func() {
+			head := ui.ButtonBase().Key("run-toggle").Label(runSentence(refs, live)).Style(style.Width(style.Fill), style.MinHeight(28), style.Padding(4, 8), style.Gap(8), style.Radius(radiusControl))
+			head.Group().Style(themeStyle(func() style.Attr {
+				return style.Hover(style.Background(fillHover))
+			}))
+			if open {
+				head.Style(themeStyle(func() style.Attr {
+					return style.Background(fg.Alpha(.03))
+				}))
+			}
+			head.Style(fade).Children(func() {
+				if live {
+					spinner(13)
+				} else {
+					icon(toolKindOf(refs[len(refs)-1].Tool).icon()).Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
+				}
+				tone := faint
+				if live {
+					tone = muted
+				}
+				ui.Text(runSentence(refs, live)).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), style.TextColor(tone), themeStyle(func() style.Attr {
+					return style.GroupHover(style.TextColor(muted))
+				}), style.SingleLine(true), style.NoShrink(true), style.MaxWidth(style.Percent(70)))
+				if failed > 0 {
+					ui.Text(Tf("%d failed", failed)).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(red)
+					}), style.NoShrink(true))
+				} else if !live && done == len(refs) {
+					icon("check").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
+				}
+				if !open {
+					last := refs[len(refs)-1]
+					ui.Text(toolLabel(last)).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+				} else {
+					ui.Box().Style(style.Grow(1))
+				}
+				ic := "chevron"
+				if open {
+					ic = "down"
+				}
+				icon(ic).Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}))
+			}).OnClick(modelAction(func() { v.list.HoldPlace(); v.open[key] = !v.open[key] }))
+			if open {
+				rail := edge
+				if live {
+					rail = accent.Alpha(.45)
+				}
+				ui.Column().Key("run-calls").Style(style.Width(style.Fill), style.Padding(4, 0, 4, 14), style.BorderColor(rail), style.Margin(2, 0, 2, 14), style.BorderWidth(0, 0, 0, 1.5)).Children(func() {
+					for i, r := range refs {
+						a.chatToolLine(v, r, live && i == len(refs)-1)
+					}
+				})
+			}
+		})
 	})
 }
 
 // chatToolLine is one call: what it did to what, opening into its input
 // and its output.
-func (a *App) chatToolLine(c *ui.Context, v *chatView, r agents.ChatRef, live bool) {
+func (a *App) chatToolLine(v *chatView, r agents.ChatRef, live bool) {
 	result, hasResult := v.results[r.CallID]
 	if r.Kind == "result" {
 		result, hasResult = r, true
@@ -314,63 +338,78 @@ func (a *App) chatToolLine(c *ui.Context, v *chatView, r agents.ChatRef, live bo
 	open := v.open[r.ID]
 	file := toolFile(r)
 	verb, shown := toolVerb(r), toolShown(r)
-	ui.Column(c.Key("tool:" + r.ID)).FillWidth().Children(func() {
-		line := ui.Row(c.Key("tool-line")).FillWidth().MinHeight(28).Radius(radiusControl)
-		hot := line.Hovered()
-		if hot {
-			line.Background(fillHover)
-		}
-		line.Transition(fade).Children(func() {
-			ui.ButtonBase(c.Key("tool-toggle")).Label(toolLabel(r)).Grow(1).MinWidth(0).MinHeight(28).Padding(4, 8).Gap(8).Children(func() {
+	ui.Column().Key("tool:" + r.ID).Style(style.Width(style.Fill)).Children(func() {
+		line := ui.Row().Key("tool-line").Style(style.Width(style.Fill), style.MinHeight(28), style.Radius(radiusControl))
+		line.Group().Style(themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover))
+		}))
+		line.Style(fade).Children(func() {
+			ui.ButtonBase().Key("tool-toggle").Label(toolLabel(r)).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(28), style.Padding(4, 8), style.Gap(8)).Children(func() {
 				switch {
 				case live && !hasResult:
-					spinner(c, 13)
+					spinner(13)
 				case failed:
-					icon(c, "alert").Size(14, 14).TextColor(red)
+					icon("alert").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+						return style.TextColor(red)
+					}))
 				default:
-					icon(c, toolKindOf(r.Tool).icon()).Size(14, 14).TextColor(faint)
+					icon(toolKindOf(r.Tool).icon()).Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
 				}
 				tone, targetTone := faint, muted
-				if hot || open {
+				if open {
 					tone, targetTone = muted, fg
 				}
-				ui.Text(c, verb).FontSize(textBody).TextColor(tone).SingleLine().Shrink(0)
+				ui.Text(verb).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), style.TextColor(tone), themeStyle(func() style.Attr {
+					return style.GroupHover(style.TextColor(muted))
+				}), style.SingleLine(true), style.NoShrink(true))
 				if shown != "" {
-					t := ui.Text(c, shown).FontSize(textBody).TextColor(targetTone).SingleLine().MinWidth(0).Shrink(1)
+					t := ui.Text(shown).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textBody)
+					}), style.TextColor(targetTone), themeStyle(func() style.Attr {
+						return style.GroupHover(style.TextColor(fg))
+					}), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 					if toolKindOf(r.Tool) == kindCommand || toolKindOf(r.Tool) == kindSearch {
-						t.Font(a.monoFont()).FontSize(textSmall)
+						t.Style(style.Font(modelValue(a.monoFont))).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}))
 					}
 					if r.Target != shown {
 						t.Tooltip(r.Target)
 					}
 				}
-				ui.Box(c).Grow(1)
-			}).OnClick(func() { v.list.HoldPlace(); v.open[r.ID] = !open })
-			if file != "" && hot {
-				iconButton(c, "open-file", "file", T("Open file")).Size(24, 24).Margin(0, 4, 0, 0).OnClick(func() { a.openChatFile(v, file) })
+				ui.Box().Style(style.Grow(1))
+			}).OnClick(modelAction(func() { v.list.HoldPlace(); v.open[r.ID] = !v.open[r.ID] }))
+			if file != "" {
+				iconButton("open-file", "file", T("Open file")).Style(style.Width(24), style.Height(24), style.Margin(0, 4, 0, 0), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.Focused(style.Opacity(1))).OnClick(modelAction(func() { a.openChatFile(v, file) }))
 			}
 		})
-		a.nativeChatCards(c, v, r.CallID)
+		a.nativeChatCards(v, r.CallID)
 		// The detail grows open under the line; the output stays folded
 		// under its own line, read only once opened.
-		p := line.AnimateTo("open", openness(open), ui.Snappy)
-		revealPanel(c, "tool-detail", p, func() {
-			ui.Column(c.Key("tool-detail")).FillWidth().Padding(2, 8, 10, 30).Gap(6).Children(func() {
+		p := foldProgress(func() bool { return v.open[r.ID] })
+		revealPanel("tool-detail", p, func() {
+			ui.Column().Key("tool-detail").Style(style.Width(style.Fill), style.Padding(2, 8, 10, 30), style.Gap(6)).Children(func() {
 				if r.Kind == "result" {
-					a.chatOutputBody(c, v, r)
+					a.chatOutputBody(v, r)
 					return
 				}
-				text, ready := v.body(r)
-				switch j := v.bodies[r.ID].json; {
-				case a.chatSearchText(c, v, r, text, ready):
-				case ready && a.chatToolDiff(c, v, r.ID, text):
-				case ready && j != nil:
-					a.jsonView(c, v, r.ID, j, toolKindOf(r.Tool) == kindCommand)
-				default:
-					a.chatCode(c, v, text, ready)
-				}
+				modelSection(func() messageText { text, ready := v.body(r); return messageText{text, ready} }, func() {
+					text, ready := v.body(r)
+					switch j := v.bodies[r.ID].json; {
+					case a.chatSearchText(v, r, text, ready):
+					case ready && a.chatToolDiff(v, r.ID, text):
+					case ready && j != nil:
+						a.jsonView(v, r.ID, j, toolKindOf(r.Tool) == kindCommand)
+					default:
+						a.chatCode(v, text, ready)
+					}
+				})
 				if hasResult {
-					a.chatToolOutput(c, v, r, result, failed)
+					a.chatToolOutput(v, r, result, failed)
 				}
 			})
 		})
@@ -379,58 +418,75 @@ func (a *App) chatToolLine(c *ui.Context, v *chatView, r agents.ChatRef, live bo
 
 // chatToolOutput is a call's output, folded under a line that says how it
 // went and starts it.
-func (a *App) chatToolOutput(c *ui.Context, v *chatView, call, result agents.ChatRef, failed bool) {
+func (a *App) chatToolOutput(v *chatView, call, result agents.ChatRef, failed bool) {
 	key := "out:" + call.ID
-	open := v.open[key]
 	empty := strings.TrimSpace(result.Preview) == "" && !failed
-	ui.Column(c.Key("output")).FillWidth().Children(func() {
+	ui.Column().Key("output").Style(style.Width(style.Fill)).Children(func() {
 		label := T("Output")
 		if failed {
 			label = T("Error")
 		}
-		head := ui.ButtonBase(c.Key("output-toggle")).Label(label).FillWidth().MinHeight(26).Padding(3, 6).Gap(6).Radius(radiusControl).Disabled(empty)
-		if head.Hovered() && !empty {
-			head.Background(fillHover)
+		head := ui.ButtonBase().Key("output-toggle").Label(label).Style(style.Width(style.Fill), style.MinHeight(26), style.Padding(3, 6), style.Gap(6), style.Radius(radiusControl)).Disabled(empty)
+		if !empty {
+			head.Style(themeStyle(func() style.Attr {
+				return style.Hover(style.Background(fillHover))
+			}))
 		}
-		p := head.AnimateTo("open", openness(open), ui.Snappy)
-		head.Transition(fade).Children(func() {
-			chev := icon(c, "chevron").Size(11, 11).TextColor(faint)
-			chev.Rotate(90 * p)
+		p := foldProgress(func() bool { return v.open[key] })
+		head.Style(fade).Children(func() {
+			chev := icon("chevron").Style(style.Width(11), style.Height(11), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}))
+			chev.Style(style.Rotate(func() float32 { return 90 * p.Get() }))
 			tone := muted
 			if failed {
 				tone = red
 			}
-			ui.Text(c, label).FontSize(textSmall).FontWeight(500).TextColor(tone).SingleLine().Shrink(0)
+			ui.Text(label).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), style.FontWeight(500), style.TextColor(tone), themeStyle(func() style.Attr {
+				return style.GroupHover(style.TextColor(muted))
+			}), style.SingleLine(true), style.NoShrink(true))
 			preview := result.Preview
 			if empty {
 				preview = T("No output")
 			}
-			ui.Text(c, preview).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0).Opacity(1 - p)
-		}).OnClick(func() { v.list.HoldPlace(); v.open[key] = !open })
-		revealPanel(c, "output-body", p, func() {
-			ui.Column(c).FillWidth().Padding(4, 0, 0, 0).Children(func() { a.chatOutputBody(c, v, result) })
+			ui.Text(preview).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}), style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.Opacity(func() float32 { return 1 - p.Get() }))
+		}).OnClick(modelAction(func() { v.list.HoldPlace(); v.open[key] = !v.open[key] }))
+		revealPanel("output-body", p, func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(4, 0, 0, 0)).Children(func() { a.chatOutputBody(v, result) })
 		})
 	})
 }
 
 // chatOutputBody is an output: fields when it is JSON, text otherwise.
-func (a *App) chatOutputBody(c *ui.Context, v *chatView, result agents.ChatRef) {
-	text, ready := v.body(result)
-	if a.chatSearchText(c, v, result, text, ready) {
-		return
-	}
-	if j := v.bodies[result.ID].json; ready && j != nil {
-		a.jsonView(c, v, result.ID, j, false)
-		return
-	}
-	a.chatCode(c, v, text, ready, result)
+func (a *App) chatOutputBody(v *chatView, result agents.ChatRef) {
+	modelSection(func() messageText { text, ready := v.body(result); return messageText{text, ready} }, func() {
+		text, ready := v.body(result)
+		if a.chatSearchText(v, result, text, ready) {
+			return
+		}
+		if j := v.bodies[result.ID].json; ready && j != nil {
+			a.jsonView(v, result.ID, j, false)
+			return
+		}
+		a.chatCode(v, text, ready, result)
+	})
 }
 
 // chatCode is a call's input or output: monospace on a block, its end
 // behind Read full message when long.
-func (a *App) chatCode(c *ui.Context, v *chatView, text string, ready bool, result ...agents.ChatRef) {
+func (a *App) chatCode(v *chatView, text string, ready bool, result ...agents.ChatRef) {
 	if text == "" && !ready {
-		ui.Text(c, T("Loading…")).FontSize(textBody).TextColor(faint)
+		ui.Text(T("Loading…")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
 		return
 	}
 	if text == "" {
@@ -444,17 +500,27 @@ func (a *App) chatCode(c *ui.Context, v *chatView, text string, ready bool, resu
 		}
 		shown, long = shown[:n], true
 	}
-	ui.Box(c.Key("code")).FillWidth().Padding(8, 10).Radius(radiusControl).Background(fg.Alpha(.035)).Border(1, edge).Children(func() {
-		ui.Text(c.Key("text"), strings.TrimRight(shown, "\n")).Font(a.monoFont()).FontSize(textSmall).TextColor(fg).Selectable().FillWidth()
+	ui.Box().Key("code").Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(radiusControl), themeStyle(func() style.Attr {
+		return style.Background(fg.Alpha(.035))
+	}), style.BorderWidth(1), themeStyle(func() style.Attr {
+		return style.BorderColor(edge)
+	})).Children(func() {
+		ui.Text(strings.TrimRight(shown, "\n")).Key("text").Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(fg)
+		}), style.Width(style.Fill)).Selectable()
 	})
 	if long {
-		button(c, "full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() {
+		button("full-message", T("Read full message")).Style(style.Height(heightSmall), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		})).OnClick(modelAction(func() {
 			if len(result) > 0 {
 				a.openChatRefDetail(v, result[0], text)
 			} else {
 				a.openChatSource(v, text)
 			}
-		})
+		}))
 	}
 }
 
@@ -487,22 +553,30 @@ func (a *App) openChatFile(v *chatView, name string) {
 
 // chatWorking is the transcript's last line while the agent works: how
 // long it has, counted each second.
-func (a *App) chatWorking(c *ui.Context, v *chatView) {
-	ui.Row(c.Key("working")).FillWidth().Justify(ui.Center).Padding(2, 0, 12, 0).Children(func() {
-		ui.Row(c).FillWidth().MaxWidth(820).MinWidth(0).Height(24).Padding(0, 8).Gap(8).Children(func() {
+func (a *App) chatWorking(v *chatView) {
+	c := ui.Current()
+	ui.Row().Key("working").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(2, 0, 12, 0)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(820), style.MinWidth(0), style.Height(24), style.Padding(0, 8), style.Gap(8)).Children(func() {
 			// A call at work turns already; then the line only counts.
 			if last := v.rows[len(v.rows)-1]; chatCall(v.refs[last.last]) && !v.answered(v.refs[last.last]) {
-				ui.Box(c).Size(13, 13)
+				ui.Box().Style(style.Width(13), style.Height(13))
 			} else {
-				spinner(c, 13)
+				spinner(13)
 			}
-			label := T("Working")
-			if !v.workingSince.IsZero() {
-				d := c.Now().Sub(v.workingSince).Round(time.Second)
-				label += " · " + shortDuration(d)
-				c.After(time.Second)
-			}
-			ui.Text(c, label).FontSize(textBody).TextColor(muted).ContentTransition(ui.ContentTransition{Numeric: true})
+			now := ui.NewSignal(c.Now())
+			repeatEvery(time.Second, func() { now.Set(c.Now()) })
+			ui.Text(func() string {
+				label := T("Working")
+				if !v.workingSince.IsZero() {
+					label += " · " + shortDuration(now.Get().Sub(v.workingSince).Round(time.Second))
+				}
+				return label
+			}).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			})).ContentTransition(ui.ContentTransition{Numeric: true})
+
 		})
 	})
 }

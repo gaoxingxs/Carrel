@@ -60,6 +60,7 @@ func saveShot(t *testing.T, tt *ui.Tester, name string) {
 }
 
 func TestPictureLinkOpensInTheViewerAndZooms(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: "p", Name: "carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -72,7 +73,7 @@ func TestPictureLinkOpensInTheViewerAndZooms(t *testing.T) {
 	defer func(f func(string) error) { openSystem = f }(openSystem)
 	openSystem = func(path string) error { opened = append(opened, path); return nil }
 
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	a.openTarget(targetOf(path, 0, 0))
 	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc.pic != nil })
 	if len(opened) > 0 {
@@ -83,7 +84,7 @@ func TestPictureLinkOpensInTheViewerAndZooms(t *testing.T) {
 	}
 	pic := a.preview.Doc.pic
 	for range 3 {
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if pic.zoom.fit <= 0 || pic.zoom.fit >= 1 || pic.zoom.scale != 0 {
 		t.Fatalf("not fitted: fit %v scale %v", pic.zoom.fit, pic.zoom.scale)
@@ -107,8 +108,8 @@ func TestPictureLinkOpensInTheViewerAndZooms(t *testing.T) {
 		t.Fatal("fit kept the zoom")
 	}
 	stage, _ := tt.Find(T("Zoom in"))
-	tt.Wheel(stage.X, stage.Y-200, 0, -1)
-	tt.Frame()
+	tt.Wheel(ui.Point{X: stage.X, Y: stage.Y - 200}, 0, -1, false, 0)
+	publishFrame(tt)
 	if pic.zoom.scale <= pic.zoom.fit {
 		t.Fatal("the wheel did not zoom in")
 	}
@@ -117,6 +118,7 @@ func TestPictureLinkOpensInTheViewerAndZooms(t *testing.T) {
 }
 
 func TestChatShowsImagesInlineAndInALightbox(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: "p", Name: "Carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -149,7 +151,7 @@ func TestChatShowsImagesInlineAndInALightbox(t *testing.T) {
 	a.state.ActiveSession = s.ID
 	a.live[s.ID] = &liveSession{Term: quietTerminal(t), Running: true, History: true, SessionID: "session"}
 
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitUI(t, tt, func() bool {
 		_, pasted := tt.Find(T("Image"))
 		_, named := tt.Find("after.png")
@@ -191,7 +193,7 @@ func TestChatShowsImagesInlineAndInALightbox(t *testing.T) {
 	// A click beside the picture closes it too.
 	click(t, tt, "after.png")
 	tt.Advance(time.Second)
-	tt.ClickAt(20, 450)
+	tt.ClickAt(ui.Point{X: 20, Y: 450})
 	tt.Advance(time.Second)
 	if a.lightbox != nil {
 		t.Fatal("a click beside the picture left it open")
@@ -199,6 +201,7 @@ func TestChatShowsImagesInlineAndInALightbox(t *testing.T) {
 }
 
 func TestFoldedWorktreeShowsWhatItsAgentsDo(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, w := navigationFixture(t)
 	a.open[p.ID] = true
 	a.state.Sessions = []workspace.Session{{ID: "linked-session", ProjectID: p.ID, Cwd: w.Path, Agent: "Claude Code", Name: "调整工作树导航", Updated: time.Now()}}
@@ -206,7 +209,7 @@ func TestFoldedWorktreeShowsWhatItsAgentsDo(t *testing.T) {
 	l := &liveSession{Term: quietTerminal(t), Running: true, SessionID: "linked-session"}
 	a.live["t1"] = l
 	a.setStatus("t1", l, agentStatus{State: "working"})
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	working := Tf("%d working", 1)
 	if _, ok := tt.Find(working); ok {
 		t.Fatal("an open worktree repeats its sessions' state")
@@ -217,7 +220,7 @@ func TestFoldedWorktreeShowsWhatItsAgentsDo(t *testing.T) {
 		t.Fatal("the folded worktree hides that its agent works")
 	}
 	a.setStatus("t1", l, agentStatus{State: "blocked", Kind: "question"})
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find(Tf("%d waiting", 1)); !ok {
 		t.Fatal("the folded worktree hides that its agent waits")
 	}
@@ -226,6 +229,7 @@ func TestFoldedWorktreeShowsWhatItsAgentsDo(t *testing.T) {
 }
 
 func TestChatPicturesFindsLocalImageNames(t *testing.T) {
+	ui.TakeTurn(t)
 	dir := t.TempDir()
 	for _, name := range []string{"a.png", "b.JPG", "c d.png", "x.svg"} {
 		_ = os.WriteFile(filepath.Join(dir, name), testPNG(t, 4, 3), 0600)

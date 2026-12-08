@@ -12,11 +12,12 @@ import (
 )
 
 func TestDeviceResourcesAcross100Switches(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	var ids []string
 	var hosts []*deviceTerminalTestHost
 	var servers []*remote.Server
@@ -101,7 +102,7 @@ func TestDeviceResourcesAcross100Switches(t *testing.T) {
 	idle()
 	// Allow unrelated timer finalizers to settle, with no remote worker active.
 	for range 5 {
-		tt.Frame()
+		publishFrame(tt)
 		time.Sleep(10 * time.Millisecond)
 	}
 	last, objects := sample(100)

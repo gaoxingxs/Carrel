@@ -14,6 +14,7 @@ import (
 )
 
 func TestCommitComposerStagesAndCommits(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	a.panel = panelChanges
 	if err := os.WriteFile(filepath.Join(p.Root, "a.txt"), []byte("changed\n"), 0600); err != nil {
@@ -66,6 +67,7 @@ func TestCommitComposerStagesAndCommits(t *testing.T) {
 }
 
 func TestGraphPushReviewsCurrentBranchAndPublishes(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	origin := t.TempDir()
 	for _, cmd := range []struct {
@@ -97,7 +99,7 @@ func TestGraphPushReviewsCurrentBranchAndPublishes(t *testing.T) {
 	if !ok {
 		t.Fatal("remote branch field missing")
 	}
-	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("feature/publish")
 	if f.Plan.Target != "feature/publish" {
@@ -117,6 +119,7 @@ func TestGraphPushReviewsCurrentBranchAndPublishes(t *testing.T) {
 }
 
 func TestGitWriteControlsFitNarrowInspector(t *testing.T) {
+	ui.TakeTurn(t)
 	i18n.Set("")
 	t.Cleanup(func() { i18n.Set("zh"); usePalette(true); useTextSize(defaultTextSize) })
 	for _, darkMode := range []bool{false, true} {
@@ -133,7 +136,7 @@ func TestGitWriteControlsFitNarrowInspector(t *testing.T) {
 		}}
 		a.currentCommitDraft().Message = "feat: add Git commit and push actions"
 		a.panel = panelChanges
-		tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.theme); a.inspector(c); a.pushDialog(c) }, 300, 660)
+		tt := newTester(t, func() { c := ui.Current(); c.SetTheme(a.theme); a.inspector(); a.pushDialog() }, 300, 660)
 		tt.Advance(time.Second)
 		if _, ok := tt.Find(T("Commit message")); ok {
 			t.Fatal("restored draft opened the composer")
@@ -166,12 +169,12 @@ func TestGitWriteControlsFitNarrowInspector(t *testing.T) {
 			shot(t, tt, filepath.Join(dir, "commit-"+theme+".png"))
 		}
 		a.panel = panelGraph
-		tt.Frame()
+		publishFrame(tt)
 		if bounds, ok := tt.Find(T("Push")); !ok || bounds.X+bounds.W > 300 {
 			t.Fatalf("push does not fit toolbar: %+v", bounds)
 		}
 		a.pushForm = &pushForm{Open: true, Root: a.root, Plan: gitrepo.PushPlan{Branch: "main", Remote: "origin", Target: "feature/git-actions", Remotes: []string{"origin"}, SetUpstream: true}}
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		if dir := os.Getenv("CARREL_GIT_WRITE_SHOTS"); dir != "" {
 			theme := "light"

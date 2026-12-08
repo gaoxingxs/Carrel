@@ -23,9 +23,10 @@ import (
 func taskEnglish(t testing.TB) { t.Helper(); i18n.Set(""); t.Cleanup(func() { i18n.Set("zh") }) }
 
 func TestTasksCaptureEditCompleteAndReturn(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1200, 780)
+	tt := newTester(t, a.view, 1200, 780)
 	click(t, tt, "Tasks")
 	if !a.tasks.Open {
 		t.Fatal("board did not open")
@@ -76,16 +77,16 @@ func TestTasksCaptureEditCompleteAndReturn(t *testing.T) {
 	if !ok {
 		t.Fatal("drop destination missing")
 	}
-	tt.Press(from.X+30, from.Y+10)
-	tt.Move(from.X+50, from.Y+20)
-	tt.Move(to.X+30, to.Y+60)
-	tt.Release(to.X+30, to.Y+60)
-	tt.Frame()
+	tt.Press(ui.Point{X: from.X + 30, Y: from.Y + 10}, 0)
+	tt.MoveTo(ui.Point{X: from.X + 50, Y: from.Y + 20})
+	tt.MoveTo(ui.Point{X: to.X + 30, Y: to.Y + 60})
+	tt.Release(ui.Point{X: to.X + 30, Y: to.Y + 60})
+	publishFrame(tt)
 	if len(a.tasks.groups[3]) != 1 || len(a.tasks.groups[0]) != 0 {
 		t.Fatal("quadrant move failed")
 	}
 	typeField(t, tt, "Search tasks", "no match")
-	tt.Frame()
+	publishFrame(tt)
 	if tt.HasText("Ship a native task board") {
 		t.Fatal("search not applied")
 	}
@@ -103,6 +104,7 @@ func TestTasksCaptureEditCompleteAndReturn(t *testing.T) {
 }
 
 func TestTaskProjectsGroupCards(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	a.tasks.View = 1
@@ -113,7 +115,7 @@ func TestTaskProjectsGroupCards(t *testing.T) {
 	a.addTask("alpha two", "", 0, "a")
 	a.addTask("gone project", "", 1, "missing")
 	a.showTasks()
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	tt.Advance(time.Second)
 	var got []string
 	for _, r := range a.tasks.rows[0] {
@@ -140,11 +142,11 @@ func TestTaskProjectsGroupCards(t *testing.T) {
 	// A captured task goes to the project chosen beside the field.
 	click(t, tt, "Task project")
 	tt.Advance(time.Second)
-	option, ok := tt.AccessByRole(ui.RoleOption, "Beta")
+	option, ok := comboOption(tt, "Beta")
 	if !ok {
 		t.Fatal("project option missing")
 	}
-	tt.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: option.Bounds.X + option.Bounds.W/2, Y: option.Bounds.Y + option.Bounds.H/2})
 	if a.tasks.Project != "b" {
 		t.Fatalf("project click selected %q", a.tasks.Project)
 	}
@@ -173,6 +175,7 @@ func TestTaskProjectsGroupCards(t *testing.T) {
 }
 
 func TestTasksNativeScreens(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	a.tasks.View = 1
@@ -184,10 +187,10 @@ func TestTasksNativeScreens(t *testing.T) {
 	a.state.Tasks[0].Started = time.Now()
 	a.tasks.ready = false
 	a.showTasks()
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	for _, mode := range []string{"dark", "light"} {
 		a.state.Theme = mode
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		for _, label := range quadrantNames() {
 			if !tt.HasText(label) {
@@ -197,36 +200,36 @@ func TestTasksNativeScreens(t *testing.T) {
 		saveTaskShot(t, tt, "tasks-"+mode+".png")
 	}
 	if r, ok := tt.Find("Fix reconnect after the laptop wakes"); ok {
-		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Advance(time.Second)
 		if !tt.HasText("Open workspace") && func() bool { _, ok := tt.AccessByRole(ui.RoleButton, "Open workspace"); return !ok }() {
 			t.Fatal("hovered card shows no actions")
 		}
 		saveTaskShot(t, tt, "tasks-hover.png")
-		tt.Move(0, 0)
+		tt.MoveTo(ui.Point{X: 0, Y: 0})
 	}
 	a.state.Theme = "dark"
 	a.state.SidebarWidth = 440
-	tt.SetSize(1000, 640)
+	tt.Resize(1000, 640)
 	tt.Advance(time.Second)
 	if r, ok := tt.Find("Close tasks"); !ok || r.X+r.W > 1000 {
 		t.Fatalf("header overflow: %+v", r)
 	}
 	saveTaskShot(t, tt, "tasks-compact.png")
 	a.openTaskStart(a.state.Tasks[1].ID)
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	saveTaskShot(t, tt, "task-start.png")
 	a.state.Projects = append(a.state.Projects, workspace.Project{ID: "second", Name: "Another project", Root: t.TempDir()})
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "Task project")
 	tt.Advance(time.Second)
 	saveTaskShot(t, tt, "task-project-picker.png")
-	option, ok := tt.AccessByRole(ui.RoleOption, "Another project")
+	option, ok := tt.AccessByRole(ui.RoleListItem, "Another project")
 	if !ok {
 		t.Fatal("project option missing")
 	}
-	tt.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: option.Bounds.X + option.Bounds.W/2, Y: option.Bounds.Y + option.Bounds.H/2})
 	if a.taskStart.ProjectID != "second" {
 		t.Fatal("project choice not applied")
 	}
@@ -249,6 +252,7 @@ func saveTaskShot(t *testing.T, tt *ui.Tester, name string) {
 }
 
 func TestTaskPrepareReusesCheckoutAndRejectsMissing(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, p, _ := worktreeFixture(t)
 	id := a.addTask("修复 中文 path", "details", 0, "")
@@ -285,6 +289,7 @@ func TestTaskPrepareReusesCheckoutAndRejectsMissing(t *testing.T) {
 }
 
 func TestTaskStartErrorsLeaveTaskPending(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, p, tt := worktreeFixture(t)
 	id := a.addTask("Bad base", "", 0, "")
@@ -313,6 +318,7 @@ func TestTaskStartErrorsLeaveTaskPending(t *testing.T) {
 
 // The test executable is a deterministic agent substitute. Never contacts a model.
 func TestTaskAgentProcess(t *testing.T) {
+	ui.TakeTurn(t)
 	out := os.Getenv("CARREL_TASK_TEST_OUTPUT")
 	if out == "" {
 		return
@@ -334,6 +340,7 @@ func TestTaskAgentProcess(t *testing.T) {
 }
 
 func TestTaskStartNativeAgentOnce(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -345,14 +352,14 @@ func TestTaskStartNativeAgentOnce(t *testing.T) {
 	t.Setenv("CARREL_TASK_TEST_OUTPUT", out)
 	id := a.addTask("--help is task text", "中文\n'quoted' $(nothing) `literal`\nsecond line", 1, "")
 	a.showTasks()
-	tt.Frame()
+	publishFrame(tt)
 	// A card shows its actions under the pointer.
 	r, ok := tt.Find("--help is task text")
 	if !ok {
 		t.Fatal("task card missing")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
-	tt.Frame()
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	publishFrame(tt)
 	click(t, tt, "Start")
 	click(t, tt, "Create worktree & start")
 	a.startTask()
@@ -396,6 +403,7 @@ func TestTaskStartNativeAgentOnce(t *testing.T) {
 }
 
 func TestTaskPromptArgumentBoundaries(t *testing.T) {
+	ui.TakeTurn(t)
 	exe, _ := os.Executable()
 	prompt := "--not-an-option\n中文 'quotes' $(touch marker)"
 	for _, agent := range defaultAgents {
@@ -411,6 +419,7 @@ func TestTaskPromptArgumentBoundaries(t *testing.T) {
 }
 
 func TestTasksDoNotMarkHiddenTerminalSeen(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.ActiveSession = "hidden"
 	a.focused = true
@@ -424,6 +433,7 @@ func TestTasksDoNotMarkHiddenTerminalSeen(t *testing.T) {
 }
 
 func TestTaskLaunchFailureRetryKeepsWorktree(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -461,6 +471,7 @@ func TestTaskLaunchFailureRetryKeepsWorktree(t *testing.T) {
 }
 
 func TestTaskWindowsShimPreservesPrompt(t *testing.T) {
+	ui.TakeTurn(t)
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows shims")
 	}
@@ -494,7 +505,7 @@ func BenchmarkTasks(b *testing.B) {
 					a.state.Tasks = append(a.state.Tasks, workspace.Task{ID: fmt.Sprint(i), Title: fmt.Sprintf("Task %d — native task board performance", i), Quadrant: i % 4})
 				}
 				a.tasks.Open = open
-				tt := ui.NewTester(a.view, 1440, 900)
+				tt := newTester(b, a.view, 1440, 900)
 				tt.Advance(time.Second)
 				b.ReportAllocs()
 				b.ResetTimer()

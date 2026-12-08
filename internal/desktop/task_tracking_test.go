@@ -13,6 +13,7 @@ import (
 )
 
 func TestTaskTrackingLifecycleAndReconnect(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	t.Cleanup(func() { clear(a.live) })
@@ -86,6 +87,7 @@ func TestTaskTrackingLifecycleAndReconnect(t *testing.T) {
 }
 
 func TestTaskActivityContinuesWithPanelClosed(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	p := workspace.Project{ID: "p", Name: "Carrel", Root: t.TempDir()}
@@ -102,7 +104,7 @@ func TestTaskActivityContinuesWithPanelClosed(t *testing.T) {
 	task := a.state.Task(taskID)
 	task.TerminalID, task.SessionID, task.Started = id, "s", time.Now()
 	a.showTasks()
-	tt := ui.NewTester(a.view, 1200, 780)
+	tt := newTester(t, a.view, 1200, 780)
 	feed := func(payload any, at time.Time) {
 		t.Helper()
 		line, err := json.Marshal(map[string]any{"type": "response_item", "timestamp": at.UTC(), "payload": payload})
@@ -143,13 +145,14 @@ func TestTaskActivityContinuesWithPanelClosed(t *testing.T) {
 		t.Fatal("transcript overrode permission request")
 	}
 	a.setTaskDone(taskID, true)
-	tt.Frame()
+	publishFrame(tt)
 	if len(a.boardActivity.sources) != 0 {
 		t.Fatal("completed task kept background reader")
 	}
 }
 
 func TestTaskProgressUIAndHistory(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	a.state.Projects = []workspace.Project{{ID: "p", Name: "Carrel", Root: t.TempDir()}}
@@ -172,10 +175,10 @@ func TestTaskProgressUIAndHistory(t *testing.T) {
 		}
 	}
 	a.showTasks()
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	for _, theme := range []string{"dark", "light"} {
 		a.state.Theme = theme
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		for _, text := range []string{"Needs you", "Ready to review", "In progress", "To do", "Waiting for your approval"} {
 			if !tt.HasText(text) {
@@ -193,18 +196,18 @@ func TestTaskProgressUIAndHistory(t *testing.T) {
 	click(t, tt, "Save task")
 	click(t, tt, "Filter task status")
 	tt.Advance(time.Second)
-	opt, ok := tt.AccessByRole(ui.RoleOption, "Ready to review")
+	opt, ok := tt.AccessByRole(ui.RoleListItem, "Ready to review")
 	if !ok {
 		t.Fatal("review filter missing")
 	}
-	tt.ClickAt(opt.Bounds.X+opt.Bounds.W/2, opt.Bounds.Y+opt.Bounds.H/2)
-	tt.Frame()
+	tt.ClickAt(ui.Point{X: opt.Bounds.X + opt.Bounds.W/2, Y: opt.Bounds.Y + opt.Bounds.H/2})
+	publishFrame(tt)
 	if !tt.HasText("Check reconnect after waking") || tt.HasText("Plan the next release") {
 		t.Fatal("status filter not applied")
 	}
 	a.tasks.Filter = 0
 	a.state.SidebarWidth = 440
-	tt.SetSize(1000, 640)
+	tt.Resize(1000, 640)
 	tt.Advance(time.Second)
 	for _, label := range []string{"Close tasks", "Filter task status"} {
 		if r, ok := tt.Find(label); !ok || r.X+r.W > 1000 {
@@ -213,7 +216,7 @@ func TestTaskProgressUIAndHistory(t *testing.T) {
 	}
 	saveTaskShot(t, tt, "tasks-progress-compact.png")
 	a.editTask(a.state.Tasks[1].ID, 1)
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	for _, label := range []string{"Save task", "Task history"} {
 		if r, ok := tt.Find(label); !ok || r.Y+r.H > 640 || r.Y < 0 {

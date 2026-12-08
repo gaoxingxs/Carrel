@@ -38,6 +38,7 @@ func gitProject(t *testing.T, root string) {
 }
 
 func TestSessionChangesExcludeThePersonsEdits(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	gitProject(t, root)
@@ -53,13 +54,13 @@ func TestSessionChangesExcludeThePersonsEdits(t *testing.T) {
 	a.state.Projects = []workspace.Project{p}
 	a.state.Sessions = []workspace.Session{s}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitUI(t, tt, func() bool { return !a.loading && len(a.git.Changes) == 2 })
 
 	if err := tt.RightClick("会话 实现 agent"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("查看改动"); err != nil {
+	if err := chooseMenuItem(tt, "查看改动"); err != nil {
 		t.Fatal(err)
 	}
 	waitUI(t, tt, func() bool { return !a.review.loading && len(a.review.changes) > 0 })
@@ -83,6 +84,7 @@ func TestSessionChangesExcludeThePersonsEdits(t *testing.T) {
 }
 
 func TestDetectedAgentGetsABaseline(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -94,7 +96,7 @@ func TestDetectedAgentGetsABaseline(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "本地", Root: root}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
 	id := a.state.ActiveSession
 	term := a.live[id].Term

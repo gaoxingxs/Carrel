@@ -13,6 +13,7 @@ import (
 )
 
 func TestNestedUntrackedChangesCountAndOpen(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	gitProject(t, root)
@@ -34,7 +35,7 @@ func TestNestedUntrackedChangesCountAndOpen(t *testing.T) {
 	a.state.Projects, a.state.Sessions = []workspace.Project{p}, []workspace.Session{s}
 	a.selectProject(p.ID)
 	a.panel, a.state.ChangesTree = panelChanges, true
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitUI(t, tt, func() bool { return !a.loading })
 	if len(a.git.Changes) != 3 {
 		t.Fatalf("want README plus two untracked files, got %+v", a.git.Changes)
@@ -82,7 +83,7 @@ func TestNestedUntrackedChangesCountAndOpen(t *testing.T) {
 	a.refresh()
 	waitUI(t, tt, func() bool { return !a.loading })
 	a.closePreview()
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	click(t, tt, "差异 remote/remote.go")
 	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Changes != nil })
@@ -92,6 +93,7 @@ func TestNestedUntrackedChangesCountAndOpen(t *testing.T) {
 }
 
 func TestSessionReviewBelongsToSelectedRepository(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.Sessions = []workspace.Session{{ID: "s", Baseline: "tree", BaselineRoot: `C:\repo-one`}}
 	a.state.ActiveSession = "s"

@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,8 +27,8 @@ func (l look) hinted(size int) *image.RGBA {
 	in := max(1, float32(math.Round(float64(inset*s))))
 	box := ui.Rect{X: in, Y: in, W: n - 2*in, H: n - 2*in}
 	rad := radius * s * box.W / ((grid - 2*inset) * s)
-	img := ui.Render(func(c *ui.Context) {
-		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+	img := ui.Render(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 			l.ground(p, r, box, rad)
 			p.StrokePath(tilePath(box, rad, .5), 1, l.edge)
 			l.mark(snapped(markPen(p, r)))

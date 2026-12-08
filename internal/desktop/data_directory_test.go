@@ -17,6 +17,7 @@ import (
 )
 
 func TestDataDirectoryDialogDefaultsAndDefersMigration(t *testing.T) {
+	ui.TakeTurn(t)
 	i18n.Set("")
 	t.Cleanup(func() { i18n.Set("zh") })
 	a := testApp(t)
@@ -25,7 +26,7 @@ func TestDataDirectoryDialogDefaultsAndDefersMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.beginDataChange(dst)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	if a.dataDirectory.Mode != datadir.KeepWorktrees || !tt.HasText("Migrate settings and history; keep worktrees in place") || !tt.HasText("Also migrate Carrel worktrees") || !tt.HasText("Use an independent data space") {
 		t.Fatal("migration choices")
 	}
@@ -35,7 +36,7 @@ func TestDataDirectoryDialogDefaultsAndDefersMigration(t *testing.T) {
 	}
 	click(t, tt, "Cancel")
 	a.beginDataChange(dst)
-	tt.Frame()
+	publishFrame(tt)
 	if a.dataDirectory.Mode != datadir.KeepWorktrees {
 		t.Fatal("default not reset")
 	}
@@ -74,6 +75,7 @@ func TestDataDirectoryDialogDefaultsAndDefersMigration(t *testing.T) {
 }
 
 func TestDataDirectoryMoveBlocksDirtyWorktreesAndNewTerminals(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	w := workspace.Worktree{Path: t.TempDir(), Managed: true}
 	a.state.Worktrees = []workspace.Worktree{w}
@@ -97,6 +99,7 @@ func TestDataDirectoryMoveBlocksDirtyWorktreesAndNewTerminals(t *testing.T) {
 }
 
 func TestDataDirectoryCorePreflight(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" {
 		t.Skip("requires opt-in core status read")
 	}
@@ -114,6 +117,7 @@ func TestDataDirectoryCorePreflight(t *testing.T) {
 }
 
 func TestDataDirectoryCoreListingUsesCLIFormat(t *testing.T) {
+	ui.TakeTurn(t)
 	root := t.TempDir()
 	s := workspace.State{Worktrees: []workspace.Worktree{{Path: root, Managed: true}}}
 	for _, status := range []any{"working", map[string]string{"state": "working"}} {
@@ -137,6 +141,7 @@ func TestDataDirectoryCoreListingUsesCLIFormat(t *testing.T) {
 }
 
 func TestWorktreeStorageLegacyRemovalAndPathGuard(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	path := filepath.Join(legacyWorktreeParent(p.Root), workspace.ID())
 	if _, err := gitrepo.AddWorktree(a.ctx, p.Root, path, "legacy", "HEAD", false); err != nil {

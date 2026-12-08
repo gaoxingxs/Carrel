@@ -14,6 +14,7 @@ import (
 
 	"carrel/internal/agentproc"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -84,11 +85,14 @@ func waitFor(t *testing.T, what string, timeout time.Duration, tt *ui.Tester, do
 	}
 }
 
-func view(term *terminal.Terminal) func(*ui.Context) {
-	return func(c *ui.Context) { terminal.View(c.Key("term"), term).Fill().AutoFocus() }
+func view(term *terminal.Terminal) func() {
+	return func() {
+		terminal.View(term).Key("term").Style(style.Width(style.Fill), style.Height(style.Fill)).AutoFocus()
+	}
 }
 
 func TestCoreTerminalInNativeView(t *testing.T) {
+	ui.TakeTurn(t)
 	dir := filepath.Join(t.TempDir(), "中文目录") // before connect: removed after the terminals end
 	c := connect(t)
 	ctx := context.Background()
@@ -126,6 +130,7 @@ func TestCoreTerminalInNativeView(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(view(term), 1000, 600)
+	defer tt.Close()
 	waitFor(t, "prompt", 15*time.Second, tt, func() bool { return strings.Contains(term.Text(), "PS ") })
 
 	tt.Type("echo CARREL_HC_OK")
@@ -140,7 +145,7 @@ func TestCoreTerminalInNativeView(t *testing.T) {
 	}
 
 	before, _ := c.Get(ctx, tm.Address)
-	tt.SetSize(640, 360)
+	tt.Resize(640, 360)
 	waitFor(t, "core follows view size", 5*time.Second, tt, func() bool {
 		now, err := c.Get(ctx, tm.Address)
 		return err == nil && now.Cols < before.Cols && now.Cols == colsOf(term)
@@ -187,6 +192,7 @@ func TestCoreTerminalInNativeView(t *testing.T) {
 	}
 	defer term2.Close()
 	tt2 := ui.NewTester(view(term2), 1000, 600)
+	defer tt2.Close()
 	waitFor(t, "history after reattach", 5*time.Second, tt2, func() bool { return strings.Contains(term2.Text(), "CARREL_HC_OK") })
 
 	tt2.Type("exit 7")

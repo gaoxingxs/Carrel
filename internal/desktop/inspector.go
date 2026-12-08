@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,122 +32,145 @@ func panelIndex(id string) int {
 	return 0
 }
 
-func (a *App) inspector(c *ui.Context) {
-	card(ui.Column(c.Key("inspector")).Fill().MinWidth(0), bgSide).Children(func() {
-		p := a.currentProject()
-		ui.Row(c).Height(heightBar).Shrink(0).Padding(0, 2, 0, 4).Gap(2).Children(func() {
-			for _, panel := range panelIcons {
-				id, name := panel.id, T(panel.name)
-				e := ui.ButtonBase(c.Key(id)).Label(name).Tooltip(name).Height(heightSmall).PaddingX(8).Gap(6).Center().Radius(radiusControl).TextColor(muted)
-				if a.panel == id {
-					e.TextColor(fg)
-				} else if e.Hovered() {
-					e.TextColor(fg).Background(fillHover)
+func (a *App) inspector() {
+	modelSection(func() any { return []any{a.state.ActiveProject, a.root, slices.Clone(a.gitRoots)} }, func() {
+		c := ui.Current()
+		card(ui.Column().Key("inspector").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)), &bgSide).Children(func() {
+			p := a.currentProject()
+			ui.Row().Style(s.Height(heightBar), s.NoShrink(true), s.Padding(0, 2, 0, 4), s.Gap(2)).Children(func() {
+				for _, panel := range panelIcons {
+					id, name := panel.id, T(panel.name)
+					e := ui.ButtonBase().Key(id).Label(name).Tooltip(name).Style(s.Height(heightSmall), s.Padding(0, 8, 0, 8), s.Gap(6), s.Align(s.Center), s.Justify(s.Center), s.Radius(radiusControl), themeStyle(func() s.Attr {
+						return s.TextColor(muted)
+					}))
+					e.Style(styleWhen(func() bool { return a.panel == id }, func() s.Attr { return s.TextColor(fg) }),
+						styleWhen(func() bool { return a.panel != id }, func() s.Attr { return s.Hover(s.TextColor(fg), s.Background(fillHover)) }))
+
+					e.Style(fade).Children(func() {
+						modelShow(func() bool {
+							return a.panel == id
+						}, func() {
+							mark := ui.Box().Key("mark").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Radius(radiusControl), themeStyle(func() s.Attr {
+								return s.Background(bgCenter)
+							}), s.BorderWidth(1), themeStyle(func() s.Attr {
+								return s.BorderColor(edge)
+							}), s.ZIndex(-1), ui.Animate(&ui.Transition{Animation: slide, Position: true, Size: true, Colors: true, Shadow: true, Match: panelMark{}})).IgnoreInput(true)
+							if !dark {
+								mark.Style(s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: s.RGBA(15, 23, 42, .06)}))
+							}
+						})
+						icon(panel.icon).Style(s.Width(15), s.Height(15))
+						modelShow(func() bool {
+							return id == panelChanges && len(a.git.Changes) > 0
+						}, func() {
+							ui.Text(modelValue(func() string { return fmt.Sprint(len(a.git.Changes)) })).Style(themeStyle(func() s.Attr {
+								return s.FontSize(textMicro)
+							}), themeStyle(func() s.Attr {
+								return s.TextColor(accentInk)
+							})).ContentTransition(ui.ContentTransition{Numeric: true})
+						})
+					}).OnClick(modelAction(func() { a.panel = id }))
 				}
-				e.Transition(fade).Children(func() {
-					if a.panel == id {
-						mark := ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(radiusControl).Background(bgCenter).Border(1, edge).
-							IgnoreInput(true).ZIndex(-1).Transition(ui.ElementTransition{Animation: &slide, Match: panelMark{}})
-						if !dark {
-							mark.Shadow(0, 1, 2, 0, ui.RGBA(15, 23, 42, .06))
+				ui.Spacer()
+				modelShow(func() bool {
+					return a.panel == panelFiles && p != nil
+				}, func() {
+					iconButton("new-file", "file-plus", T("New file")).Style(s.Width(heightSmall), s.Height(heightSmall)).OnClick(modelAction(func() { a.newHere(false) }))
+					iconButton("new-folder", "folder-plus", T("New folder")).Style(s.Width(heightSmall), s.Height(heightSmall)).OnClick(modelAction(func() { a.newHere(true) }))
+				})
+				modelShow(func() bool {
+					return a.panel == panelChanges && p != nil || a.panel == panelGraph && a.commit != nil
+				}, func() {
+					modelDynamic(func() bool { return a.state.ChangesTree }, func(bool) {
+						ic, label := "tree", T("Group by folder")
+						if a.state.ChangesTree {
+							ic, label = "list", T("Show as a list")
+						}
+						iconButton("change-layout", ic, label).Style(s.Width(heightSmall), s.Height(heightSmall)).OnClick(modelAction(func() {
+							a.state.ChangesTree = !a.state.ChangesTree
+							a.save()
+						}))
+					})
+				})
+				modelShow(func() bool { return a.panel == panelGraph && a.commit == nil && p != nil }, a.graphActions)
+				iconButton("refresh", "refresh", T("Refresh")+" · "+shortcut("R")).Style(s.Width(heightSmall), s.Height(heightSmall)).OnClick(modelAction(func() { a.fsearch.stale = true; a.refresh() }))
+			})
+			if p == nil {
+				a.emptyPanel("folder", T("Project files show here"))
+				return
+			}
+			modelShow(func() bool { return a.panel != panelFiles && len(a.gitRoots) > 1 }, func() { a.repoSelect(*p) })
+			host := ui.Box().Key("panel").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Overflow(s.ClipX))
+			previous := a.panel
+			panelKey := modelValue(func() string { return a.panel })
+			host.Children(func() {
+				ui.DynamicOn(panelKey.Get, func(id string) {
+					dir := float32(0)
+					if previous != id {
+						dir = 1
+						if panelIndex(id) < panelIndex(previous) {
+							dir = -1
 						}
 					}
-					icon(c, panel.icon).Size(15, 15)
-					if id == panelChanges && len(a.git.Changes) > 0 {
-						ui.Textf(c, "%d", len(a.git.Changes)).FontSize(textMicro).TextColor(accentInk).ContentTransition(ui.ContentTransition{Numeric: true})
+					previous = id
+					enter, exit := s.Of(s.Opacity(0), s.X(18*dir)), s.Of(s.Opacity(0), s.X(-12*dir))
+					if ui.Untrack(c.Preferences).ReduceMotion {
+						enter, exit = s.Opacity(0), s.Opacity(0)
 					}
-				}).OnClick(func() { a.panel = id })
-			}
-			ui.Spacer(c)
-			if a.panel == panelFiles && p != nil {
-				iconButton(c, "new-file", "file-plus", T("New file")).Size(heightSmall, heightSmall).OnClick(func() { a.newHere(false) })
-				iconButton(c, "new-folder", "folder-plus", T("New folder")).Size(heightSmall, heightSmall).OnClick(func() { a.newHere(true) })
-			}
-			if a.panel == panelChanges && p != nil || a.panel == panelGraph && a.commit != nil {
-				ic, label := "tree", T("Group by folder")
-				if a.state.ChangesTree {
-					ic, label = "list", T("Show as a list")
-				}
-				iconButton(c, "change-layout", ic, label).Size(heightSmall, heightSmall).OnClick(func() {
-					a.state.ChangesTree = !a.state.ChangesTree
-					a.save()
+					ui.Column().Key("panel-"+id).Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), s.Enter(enter), s.Exit(exit), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: easeFluid}, ExitDuration: 150 * time.Millisecond, ExitEase: easeFluid, Opacity: true, Pose: true})).Children(func() {
+						switch id {
+						case panelChanges:
+							a.changesView()
+						case panelGraph:
+							a.graphView()
+						default:
+							a.filesView()
+						}
+					})
 				})
-			}
-			if a.panel == panelGraph && a.commit == nil && p != nil {
-				a.graphActions(c)
-			}
-			iconButton(c, "refresh", "refresh", T("Refresh")+" · "+shortcut("R")).Size(heightSmall, heightSmall).OnClick(func() { a.fsearch.stale = true; a.refresh() })
-		})
-		if p == nil {
-			a.emptyPanel(c, "folder", T("Project files show here"))
-			return
-		}
-		if a.panel != panelFiles && len(a.gitRoots) > 1 {
-			a.repoSelect(c, *p)
-		}
-		host := ui.Box(c.Key("panel")).Grow(1).FillWidth().MinHeight(0).ClipX()
-		type panelTrack struct {
-			id  string
-			dir float32
-		}
-		tr := ui.Local(host, "panel-dir", func() panelTrack { return panelTrack{id: a.panel} })
-		if tr.id != a.panel {
-			if panelIndex(a.panel) >= panelIndex(tr.id) {
-				tr.dir = 1
-			} else {
-				tr.dir = -1
-			}
-			tr.id = a.panel
-		}
-		motion := ui.ElementTransition{
-			Duration:     240 * time.Millisecond,
-			Ease:         easeFluid,
-			ExitDuration: 150 * time.Millisecond,
-			ExitEase:     easeFluid,
-			Enter:        &ui.Motion{X: 18 * tr.dir},
-			Exit:         &ui.Motion{X: -12 * tr.dir},
-		}
-		if c.Preferences().ReduceMotion || tr.dir == 0 {
-			motion = ui.ElementTransition{
-				Duration:     150 * time.Millisecond,
-				ExitDuration: 150 * time.Millisecond,
-				Enter:        &ui.Motion{},
-				Exit:         &ui.Motion{},
-			}
-		}
-		host.Children(func() {
-			ui.Column(c.Key("panel-" + a.panel)).Absolute().Fill().Transition(motion).Children(func() {
-				switch a.panel {
-				case panelChanges:
-					a.changesView(c)
-				case panelGraph:
-					a.graphView(c)
-				default:
-					a.filesView(c)
-				}
 			})
+
+			a.branchLine()
 		})
-		a.branchLine(c)
 	})
 }
 
 // branchLine is where the project's Git stands: the branch, how far it is
 // from its upstream, and how many files changed.
-func (a *App) branchLine(c *ui.Context) {
-	name, sync := a.statusText(), ""
-	if a.git.Branch != "" && !a.loading && a.gitError == "" {
-		name, sync = branchParts(a.git.Branch)
-	}
-	paneBar(c, "branch-line").Gap(6).Children(func() {
-		// Where the sidebar's buttons have their icons.
-		icon(c, "branch").Size(14, 14).Margin(0, 0, 0, 6).TextColor(faint)
-		ui.Text(c, name).Font(a.monoFont()).FontSize(textSmall).TextColor(muted).SingleLine().Shrink(1).MinWidth(0).Tooltip(a.git.Branch)
-		if sync != "" {
-			ui.Text(c, sync).Font(a.monoFont()).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0)
+func (a *App) branchLine() {
+	modelSection(func() any { return []any{a.git.Branch, a.loading, a.gitError, len(a.git.Changes), a.root} }, func() {
+		name, sync := a.statusText(), ""
+		if a.git.Branch != "" && !a.loading && a.gitError == "" {
+			name, sync = branchParts(a.git.Branch)
 		}
-		if n := len(a.git.Changes); n > 0 {
-			ui.Textf(c, "±%d", n).Font(a.monoFont()).FontSize(textSmall).TextColor(faint).Shrink(0)
-		}
+		paneBar("branch-line").Style(s.Gap(6)).Children(func() {
+			// Where the sidebar's buttons have their icons.
+			icon("branch").Style(s.Width(14), s.Height(14), s.Margin(0, 0, 0, 6), themeStyle(func() s.Attr {
+				return s.TextColor(faint)
+			}))
+
+			ui.Text(name).Style(s.Font(modelValue(a.monoFont)), themeStyle(func() s.Attr {
+				return s.FontSize(textSmall)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(muted)
+			}), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(modelValue(func() string {
+				return a.git.Branch
+			}))
+			if sync != "" {
+				ui.Text(sync).Style(s.Font(modelValue(a.monoFont)), themeStyle(func() s.Attr {
+					return s.FontSize(textSmall)
+				}), themeStyle(func() s.Attr {
+					return s.TextColor(faint)
+				}), s.SingleLine(true), s.NoShrink(true))
+			}
+			if n := len(a.git.Changes); n > 0 {
+				ui.Textf("±%d", n).Style(s.Font(modelValue(a.monoFont)), themeStyle(func() s.Attr {
+					return s.FontSize(textSmall)
+				}), themeStyle(func() s.Attr {
+					return s.TextColor(faint)
+				}), s.NoShrink(true))
+			}
+		})
 	})
 }
 
@@ -165,90 +190,103 @@ func branchParts(line string) (name, sync string) {
 	return name, strings.TrimSpace(sync)
 }
 
-func (a *App) emptyPanel(c *ui.Context, ic, text string) {
-	ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Padding(20).Children(func() {
-		emptyIcon(c, ic, muted)
-		ui.Text(c, text).FontSize(textBody).TextColor(muted).TextAlign(ui.Center)
+func (a *App) emptyPanel(ic, text string) {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(20)).Children(func() {
+		emptyIcon(ic, muted)
+		ui.Text(text).Style(themeStyle(func() s.Attr {
+			return s.FontSize(textBody)
+		}), themeStyle(func() s.Attr {
+			return s.TextColor(muted)
+		}), s.TextAlign(s.Center))
 	})
 }
 
 // emptyIcon is the icon of an empty or problem state, on a soft tile.
-func emptyIcon(c *ui.Context, ic string, col ui.Color) {
-	ui.Box(c).Size(44, 44).Radius(radiusDialog).Background(bgRaised.Alpha(.7)).Center().Children(func() { icon(c, ic).Size(20, 20).TextColor(col) })
+func emptyIcon(ic string, col s.Color) {
+	ui.Box().Style(s.Width(44), s.Height(44), s.Radius(radiusDialog), themeStyle(func() s.Attr {
+		return s.Background(bgRaised.Alpha(.7))
+	}), s.Align(s.Center), s.Justify(s.Center)).Children(func() { icon(ic).Style(s.Width(20), s.Height(20), s.TextColor(col)) })
 }
 
-func (a *App) changesView(c *ui.Context) {
-	scoped := a.reviewSession()
-	if scoped != nil {
-		a.scopeBar(c, scoped)
-		if a.changeScope == "session" {
-			a.sessionChangesView(c)
+func (a *App) changesView() {
+	modelSection(func() any {
+		return []any{a.root, a.gitError, a.loading && len(a.git.Changes) == 0, a.reviewSession(), a.changeScope}
+	}, func() {
+		scoped := a.reviewSession()
+		if scoped != nil {
+			a.scopeBar(scoped)
+			if a.changeScope == "session" {
+				a.sessionChangesView()
+				return
+			}
+		} else {
+			a.changeScope = ""
+		}
+		if a.loading && len(a.git.Changes) == 0 {
+			a.emptyPanel("refresh", T("Reading changes…"))
 			return
 		}
-	} else {
-		a.changeScope = ""
-	}
-	if a.loading && len(a.git.Changes) == 0 {
-		a.emptyPanel(c, "refresh", T("Reading changes…"))
-		return
-	}
-	if a.gitError != "" {
-		title, detail := gitProblem(a.gitError)
-		a.problemPanel(c, "branch", title, detail, nil)
-		return
-	}
-	a.changesToolbar(c)
-	a.worktreeChangesView(c)
-	a.commitComposer(c)
+		if a.gitError != "" {
+			title, detail := gitProblem(a.gitError)
+			a.problemPanel("branch", title, detail, nil)
+			return
+		}
+		a.changesToolbar()
+		a.worktreeChangesView()
+		a.commitComposer()
+	})
 }
 
-func (a *App) worktreeChangesView(c *ui.Context) {
-	if len(a.git.Changes) == 0 {
-		a.emptyPanel(c, "check", T("Nothing changed"))
-		return
-	}
-	a.groupedChanges(c)
+func (a *App) worktreeChangesView() {
+	modelSection(func() any { return len(a.git.Changes) == 0 }, func() {
+		if len(a.git.Changes) == 0 {
+			a.emptyPanel("check", T("Nothing changed"))
+			return
+		}
+		a.groupedChanges()
+	})
 }
 
 // graphColor is a lane's color in the palette in use.
-func graphColor(i int) ui.Color {
-	colors := []ui.Color{accent, green, yellow, ui.Hex("#b77fd0"), ui.Hex("#4e9fd6"), red}
+func graphColor(i int) s.Color {
+	colors := []s.Color{accent, green, yellow, s.Hex("#b77fd0"), s.Hex("#4e9fd6"), red}
 	return colors[i%len(colors)]
 }
 
-func (a *App) graphView(c *ui.Context) {
+func (a *App) graphView() {
 	if a.graphStale && !a.loading {
 		a.loadGit()
 	}
 	// A commit opens sliding in from the right; the graph comes back from
 	// the left.
 	slideIn := func(key string, x float32, fn func()) {
-		ui.Column(c.Key(key)).Grow(1).MinHeight(0).FillWidth().
-			Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Enter: &ui.Motion{X: x}}).Children(fn)
+		ui.Column().Key(key).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Style(s.Of(s.Enter(s.Opacity(0), s.X(x)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true}))).Children(fn)
 	}
-	if a.commit != nil {
-		slideIn("commit-view", 24, func() { a.commitPanel(c, a.commit) })
-		return
-	}
-	if len(a.graph) > 0 && a.gitError == "" {
-		slideIn("graph-view", -24, func() { a.graphList(c) })
-		return
-	}
-	switch {
-	case a.loading:
-		a.emptyPanel(c, "refresh", T("Reading commits…"))
-	case a.gitError != "":
-		title, detail := gitProblem(a.gitError)
-		a.problemPanel(c, "branch", title, detail, nil)
-	default:
-		a.emptyPanel(c, "branch", T("No commits yet"))
-	}
+	modelSection(func() any { return []any{a.commit, len(a.graph) > 0, a.gitError, a.loading && len(a.graph) == 0} }, func() {
+		if a.commit != nil {
+			slideIn("commit-view", 24, func() { a.commitPanel(a.commit) })
+			return
+		}
+		if len(a.graph) > 0 && a.gitError == "" {
+			slideIn("graph-view", -24, func() { a.graphList() })
+			return
+		}
+		switch {
+		case a.loading:
+			a.emptyPanel("refresh", T("Reading commits…"))
+		case a.gitError != "":
+			title, detail := gitProblem(a.gitError)
+			a.problemPanel("branch", title, detail, nil)
+		default:
+			a.emptyPanel("branch", T("No commits yet"))
+		}
+	})
 }
 
 // refChip is a name pointing at a commit, tinted by kind: the branch
 // checked out in the primary, other branches green, tags yellow, remotes'
 // outlined.
-func refChip(c *ui.Context, key int, r gitrepo.Ref) {
+func refChip(key int, r gitrepo.Ref) {
 	col, glyph := green, "branch"
 	switch r.Kind {
 	case gitrepo.RefHead:
@@ -260,19 +298,23 @@ func refChip(c *ui.Context, key int, r gitrepo.Ref) {
 	case gitrepo.RefOther:
 		col, glyph = muted, ""
 	}
-	chip := ui.Row(c.Key(key)).Height(18).Padding(0, 6, 0, 5).Gap(4).Radius(radiusSmall).Shrink(0).TextColor(col).Tooltip(r.Name)
+	chip := ui.Row().Key(key).Style(s.Height(18), s.Padding(0, 6, 0, 5), s.Gap(4), s.Radius(radiusSmall), s.NoShrink(true), s.TextColor(col)).Tooltip(r.Name)
 	if r.Kind == gitrepo.RefRemote || r.Kind == gitrepo.RefOther {
-		chip.Border(1, edge)
+		chip.Style(s.BorderWidth(1), themeStyle(func() s.Attr {
+			return s.BorderColor(edge)
+		}))
 	} else {
-		chip.Background(col.Alpha(.12))
+		chip.Style(s.Background(col.Alpha(.12)))
 	}
 	chip.Children(func() {
 		if glyph != "" {
-			icon(c, glyph).Size(10, 10)
+			icon(glyph).Style(s.Width(10), s.Height(10))
 		}
-		t := ui.Text(c, r.Name).FontSize(textMicro).SingleLine()
+		t := ui.Text(r.Name).Style(themeStyle(func() s.Attr {
+			return s.FontSize(textMicro)
+		}), s.SingleLine(true))
 		if r.Kind == gitrepo.RefHead {
-			t.FontWeight(600)
+			t.Style(s.FontWeight(600))
 		}
 	})
 }
@@ -321,7 +363,7 @@ func (a *App) drawGraph(p *ui.Painter, r ui.Rect, row gitrepo.GraphRow, index in
 
 // repoSelect chooses the repository the Git panels show, among the
 // project's folders and those right under a folder in no repository.
-func (a *App) repoSelect(c *ui.Context, p workspace.Project) {
+func (a *App) repoSelect(p workspace.Project) {
 	labels := make([]string, len(a.gitRoots))
 	for i, r := range a.gitRoots {
 		labels[i] = filepath.Base(r)
@@ -332,7 +374,9 @@ func (a *App) repoSelect(c *ui.Context, p workspace.Project) {
 			a.gitChoice = labels[i]
 		}
 	}
-	dropdown(c, "git-root", &a.gitChoice, labels).Label(T("Git folder")).Height(heightRow).FontSize(textSmall).Margin(4, 4, 6, 4).OnChange(func() {
+	dropdown("git-root", &a.gitChoice, labels).Label(T("Git folder")).Style(s.Height(heightRow), themeStyle(func() s.Attr {
+		return s.FontSize(textSmall)
+	}), s.Margin(4, 4, 6, 4)).OnChange(modelAction(func() {
 		if i := slices.Index(labels, a.gitChoice); i >= 0 {
 			a.root = a.gitRoots[i]
 			a.rememberRepo(p, a.root)
@@ -343,7 +387,7 @@ func (a *App) repoSelect(c *ui.Context, p workspace.Project) {
 			a.graphUI.scope, a.graphUI.query = "", ""
 			a.loadGit()
 		}
-	})
+	}))
 }
 
 // rememberRepo keeps the repository chosen for p's checkout, for when the

@@ -14,6 +14,7 @@ import (
 	"carrel/internal/i18n"
 	"carrel/internal/remote"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -290,198 +291,223 @@ func (a *App) openSettingsAt(s settingsSection) {
 // settingRow is a setting: its name, then its controls, centered on one
 // line. Settings are parted by room alone, the same above and below each.
 // While searching, only those found show.
-func (a *App) settingRow(c *ui.Context, label string, fn func()) {
+func (a *App) settingRow(label string, fn func()) {
 	if !a.settingShown(label) {
 		return
 	}
-	ui.Row(c.Key("setting-"+label)).MinHeight(48).Padding(8, 0).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).Width(settingLabel).Shrink(0).FontSize(textBody).TextColor(muted)
+	ui.Row().Key("setting-"+label).Style(style.MinHeight(48), style.Padding(8, 0), style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Text(label).Style(style.Width(settingLabel), style.NoShrink(true), themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 		fn()
 	})
 }
 
 // settingBlock is a setting whose controls take several lines: its name
 // sits level with the first, line high.
-func (a *App) settingBlock(c *ui.Context, label string, line float32, fn func()) {
+func (a *App) settingBlock(label string, line float32, fn func()) {
 	if !a.settingShown(label) {
 		return
 	}
-	ui.Row(c.Key("setting-"+label)).Padding(8, 0).Gap(12).AlignItems(ui.Start).Children(func() {
-		ui.Row(c).Width(settingLabel).Height(line).Shrink(0).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(textBody).TextColor(muted)
+	ui.Row().Key("setting-"+label).Style(style.Padding(8, 0), style.Gap(12), style.Align(style.Start)).Children(func() {
+		ui.Row().Style(style.Width(settingLabel), style.Height(line), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+			ui.Text(label).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		})
-		ui.Row(c).Grow(1).MinWidth(0).Gap(12).AlignItems(ui.Start).Children(fn)
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(12), style.Align(style.Start)).Children(fn)
 	})
 }
 
 // settingsDialog is the sections on the left and the one chosen on the
 // right, which scrolls on its own, its bar in a gutter clear of the
 // controls.
-func (a *App) settingsDialog(c *ui.Context) {
-	ui.DialogBase(c.Key("settings-dialog"), &a.settingsOpen, func(backdrop, panel ui.Element) {
-		dialogLook(c, backdrop, panel)
-		panel.Width(800).Height(600).MaxWidthPercent(92).MaxHeightPercent(90).Clip().Label(T("Settings"))
-		ui.Row(c.Key("settings-layout")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
-			a.settingsNav(c)
-			ui.Column(c.Key("settings-pane")).Grow(1).MinWidth(0).Children(func() {
-				found := a.findSettings()
-				// A key per section, and for the search: each opens at its top.
-				body := fmt.Sprintf("settings-body-%d", a.settingsSection)
-				if found != nil {
-					body = "settings-body-found"
-				}
-				ui.Scroll(c.Key(body)).Grow(1).MinHeight(0).Padding(16, 32, 16, 28).Children(func() {
-					if found == nil {
-						a.settingGroup(c, a.settingsSection)
-						return
+func (a *App) settingsDialog() {
+	ui.DialogBase(bindField(&a.settingsOpen), func(backdrop, panel ui.Element) {
+		panel.Key(
+
+			// A key per section, and for the search: each opens at its top.
+
+			"settings-dialog")
+		dialogLook(backdrop, panel)
+
+		panel.Style(style.Width(800)).Style(style.Height(600)).Style(style.MaxWidth(style.Percent(92))).Style(style.MaxHeight(style.Percent(90))).Style(style.Overflow(style.Clip)).Label(T("Settings"))
+		ui.Row().Key("settings-layout").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
+			a.settingsNav()
+			ui.Column().Key("settings-pane").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				modelSection(func() any { return []any{a.settingsSection, a.settings.query, i18n.Lang()} }, func() {
+					found := a.findSettings()
+
+					body := fmt.Sprintf("settings-body-%d", a.settingsSection)
+					if found != nil {
+						body = "settings-body-found"
 					}
-					a.foundSettings(c, found)
+					ui.ScrollView().Key(body).Style(style.Grow(1), style.MinHeight(0), style.Padding(16, 32, 16, 28)).Children(func() {
+						if found == nil {
+							a.settingGroup(a.settingsSection)
+							return
+						}
+						a.foundSettings(found)
+					})
 				})
-				ui.Row(c.Key("settings-footer")).Shrink(0).Justify(ui.End).Padding(8, 28, 20, 28).Children(func() {
-					primaryButton(c, "settings-done", T("Done")).OnClick(func() { a.settingsOpen = false })
+				ui.Row().Key("settings-footer").Style(style.NoShrink(true), style.Justify(style.End), style.Padding(8, 28, 20, 28)).Children(func() {
+					primaryButton("settings-done", T("Done")).OnClick(modelAction(func() { a.settingsOpen = false }))
 				})
 			})
 		})
 	})
+
 }
 
-func (a *App) settingsNav(c *ui.Context) {
-	ui.Column(c.Key("settings-nav")).Width(196).Shrink(0).Padding(20, 12).Gap(2).Background(settingsNavGround()).Children(func() {
-		ui.Text(c, T("Settings")).FontSize(textHeading).FontWeight(700).Margin(0, 8, 14, 8)
-		a.settingsSearchField(c)
-		searching := strings.TrimSpace(a.settings.query) != ""
+func (a *App) settingsNav() {
+	ui.Column().Key("settings-nav").Style(style.Width(196), style.NoShrink(true), style.Padding(20, 12), style.Gap(2), themeStyle(func() style.Attr { return style.Background(settingsNavGround()) })).Children(func() {
+		ui.Text(T("Settings")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textHeading)
+		}), style.FontWeight(700), style.Margin(0, 8, 14, 8))
+		a.settingsSearchField()
 		for i, s := range settingsSections {
 			id := settingsSection(i)
-			on := id == a.settingsSection && !searching
-			e := ui.ButtonBase(c.Key("section-"+s.icon)).Label(T(s.name)).Height(heightControl).Justify(ui.Start).Padding(0, 10).Gap(10).Radius(radiusControl).TextColor(muted).Background(fillHover.Alpha(0))
-			switch {
-			case on:
-				e.Background(fillSelected).TextColor(fg)
-			case e.Hovered():
-				e.Background(fillHover).TextColor(fg)
-			}
-			e.Transition(fade).Children(func() {
-				icon(c, s.icon).Size(15, 15)
-				t := ui.Text(c, T(s.name)).FontSize(textBody).SingleLine()
-				if on {
-					t.FontWeight(500)
-				}
-			}).OnClick(func() { a.settingsSection, a.settings.query = id, "" })
+			on := func() bool { return id == a.settingsSection && strings.TrimSpace(a.settings.query) == "" }
+			e := ui.ButtonBase().Key("section-"+s.icon).Label(T(s.name)).Style(style.Height(heightControl), style.Justify(style.Start), style.Padding(0, 10), style.Gap(10), style.Radius(radiusControl), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}), themeStyle(func() style.Attr {
+				return style.Background(fillHover.Alpha(0))
+			}))
+			e.Style(styleWhen(on, func() style.Attr { return style.Of(style.Background(fillSelected), style.TextColor(fg)) }),
+				styleWhen(func() bool { return !on() }, func() style.Attr { return style.Hover(style.Background(fillHover), style.TextColor(fg)) }))
+
+			e.Style(fade).Children(func() {
+				icon(s.icon).Style(style.Width(15), style.Height(15))
+				t := ui.Text(T(s.name)).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), style.SingleLine(true))
+				t.Style(styleWhen(on, func() style.Attr { return style.FontWeight(500) }))
+			}).OnClick(modelAction(func() { a.settingsSection, a.settings.query = id, "" }))
 		}
 	})
 }
 
 // settingGroup is a section's settings.
-func (a *App) settingGroup(c *ui.Context, s settingsSection) {
-	ui.Column(c.Key(fmt.Sprintf("settings-rows-%d", s))).Children(func() { a.settingRows(c, &a.settings, s) })
+func (a *App) settingGroup(s settingsSection) {
+	ui.Column().Key(fmt.Sprintf("settings-rows-%d", s)).Children(func() { a.settingRows(&a.settings, s) })
 }
 
 // settingsNavGround sets the sections apart from the page by its shade
 // alone, with no line between them.
-func settingsNavGround() ui.Color {
+func settingsNavGround() style.Color {
 	if dark {
 		return gray.step(1)
 	}
 	return gray.step(2)
 }
 
-func (a *App) settingRows(c *ui.Context, f *settingsForm, section settingsSection) {
+func (a *App) settingRows(f *settingsForm, section settingsSection) {
 	switch section {
 	case settingsGeneral:
-		a.settingRow(c, T("Language"), func() {
+		a.settingRow(T("Language"), func() {
 			names := make([]string, len(i18n.Languages))
 			for i, l := range i18n.Languages {
 				names[i] = l.Name
 			}
-			segmented(c.Key("language"), &f.lang, names...).Label(T("Language")).OnChange(func() { a.setLanguage(i18n.Languages[f.lang].Code) })
+			segmented(&f.lang, names...).Label(T("Language")).OnChange(modelAction(func() { a.setLanguage(i18n.Languages[f.lang].Code) }))
 		})
-		a.settingRow(c, T("Notifications"), func() {
-			ui.Switch(c.Key("notify"), &f.notify).Label(T("Notify me when an agent needs me")).OnChange(func() {
+		a.settingRow(T("Notifications"), func() {
+			ui.Switch(bindField(&f.notify), "").Key("notify").Label(T("Notify me when an agent needs me")).OnChange(modelAction(func() {
 				a.state.Quiet = !f.notify
 				a.save()
-			})
+			}))
 		})
-		a.dataDirectorySetting(c)
+		a.dataDirectorySetting()
 	case settingsAppearance:
-		a.settingRow(c, T("Theme"), func() {
-			segmented(c.Key("theme"), &f.theme, T("System"), T("Dark"), T("Light")).Label(T("Theme")).OnChange(func() {
+		a.settingRow(T("Theme"), func() {
+			segmented(&f.theme, T("System"), T("Dark"), T("Light")).Label(T("Theme")).OnChange(modelAction(func() {
 				a.state.Theme = themeValues[f.theme]
 				a.save()
-			})
+			}))
 		})
-		a.paletteSetting(c)
-		a.settingRow(c, T("Text size"), func() {
-			segmented(c.Key("text-size"), &f.textSize, T("Smaller"), T("Small"), T("Default"), T("Large"), T("Larger")).Label(T("Text size")).OnChange(func() {
+		a.paletteSetting()
+		a.settingRow(T("Text size"), func() {
+			segmented(&f.textSize, T("Smaller"), T("Small"), T("Default"), T("Large"), T("Larger")).Label(T("Text size")).OnChange(modelAction(func() {
 				a.setTextSize(uiTextSizes[f.textSize])
-			})
+			}))
 		})
-		a.settingRow(c, T("Interface font"), func() {
-			combo(c, "ui-font", T("Interface font"), &f.uiFont, fontChoices(f.uiFonts, f.uiFont), func() { a.applyUIFont(f.uiFont) }).Grow(1)
+		a.settingRow(T("Interface font"), func() {
+			comboOfSource("ui-font", T("Interface font"), &f.uiFont, func() []string { return fontChoices(f.uiFonts, f.uiFont) }, func(v string) string { return v }, "", func() { a.applyUIFont(f.uiFont) }).Style(style.Grow(1))
 		})
-		a.settingRow(c, T("Terminal font"), func() {
-			combo(c, "mono-font", T("Terminal font"), &f.monoFont, fontChoices(f.monoFonts, f.monoFont), func() { a.applyMonoFont(f.monoFont) }).Grow(1)
-			ui.NumberInput(c.Key("font-size"), &f.font, 10, 24, 1).Label(T("Terminal font size")).Width(110).OnChange(func() { a.applyFont(float32(f.font)) })
+		a.settingRow(T("Terminal font"), func() {
+			comboOfSource("mono-font", T("Terminal font"), &f.monoFont, func() []string { return fontChoices(f.monoFonts, f.monoFont) }, func(v string) string { return v }, "", func() { a.applyMonoFont(f.monoFont) }).Style(style.Grow(1))
+			ui.NumberInput(bindField(&f.font), 10, 24, 1).Key("font-size").Label(T("Terminal font size")).Style(style.Width(110)).OnChange(modelAction(func() { a.applyFont(float32(f.font)) }))
 		})
-		a.settingRow(c, T("Letter spacing"), func() {
-			ui.NumberInput(c.Key("letter-spacing"), &f.spacing, 80, 130, 5).Label(T("Letter spacing")).Width(110).OnChange(func() {
+		a.settingRow(T("Letter spacing"), func() {
+			ui.NumberInput(bindField(&f.spacing), 80, 130, 5).Key("letter-spacing").Label(T("Letter spacing")).Style(style.Width(110)).OnChange(modelAction(func() {
 				a.state.LetterSpacing = float32(f.spacing)
 				if f.spacing == 100 {
 					a.state.LetterSpacing = 0
 				}
 				a.applyFont(a.state.FontSize)
-			})
-			ui.Text(c, "%").FontSize(textBody).TextColor(muted)
+			}))
+			ui.Text("%").Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		})
 	case settingsEditor:
-		a.settingRow(c, T("Open files"), func() {
-			segmented(c.Key("file-open"), &f.fileOpen, T("In tabs"), T("Over the window")).Label(T("Open files")).OnChange(func() {
+		a.settingRow(T("Open files"), func() {
+			segmented(&f.fileOpen, T("In tabs"), T("Over the window")).Label(T("Open files")).OnChange(modelAction(func() {
 				a.state.FilePopup = f.fileOpen == 1
 				a.save()
-			})
+			}))
 		})
-		a.settingRow(c, T("Auto save"), func() {
-			ui.Switch(c.Key("auto-save"), &f.autoSave).Label(T("Auto save")).OnChange(func() {
+		a.settingRow(T("Auto save"), func() {
+			ui.Switch(bindField(&f.autoSave), "").Key("auto-save").Label(T("Auto save")).OnChange(modelAction(func() {
 				a.state.AutoSave = f.autoSave
 				a.save()
-			})
+			}))
 		})
-		a.settingRow(c, T("Word wrap"), func() {
-			ui.Switch(c.Key("word-wrap"), &f.wordWrap).Label(T("Word wrap")).OnChange(func() {
+		a.settingRow(T("Word wrap"), func() {
+			ui.Switch(bindField(&f.wordWrap), "").Key("word-wrap").Label(T("Word wrap")).OnChange(modelAction(func() {
 				a.state.WordWrap = f.wordWrap
 				a.save()
-			})
+			}))
 		})
-		a.openerSetting(c)
+		a.openerSetting()
 	case settingsTerminal:
-		a.settingRow(c, T("Shell"), func() {
-			names := make([]string, len(f.shells))
-			for i, s := range f.shells {
-				names[i] = s.Name
-			}
-			dropdown(c, "shell", &f.shell, names).Label("Shell").Width(240).OnChange(func() {
-				if i := slices.IndexFunc(f.shells, func(s shellChoice) bool { return s.Name == f.shell }); i >= 0 {
-					a.state.Shell = f.shells[i].Argv
-					a.save()
+		modelSection(func() []shellChoice { return slices.Clone(f.shells) }, func() {
+			a.settingRow(T("Shell"), func() {
+				names := make([]string, len(f.shells))
+				for i, s := range f.shells {
+					names[i] = s.Name
 				}
+				dropdown("shell", &f.shell, names).Label("Shell").Style(style.Width(240)).OnChange(modelAction(func() {
+					if i := slices.IndexFunc(f.shells, func(s shellChoice) bool { return s.Name == f.shell }); i >= 0 {
+						a.state.Shell = f.shells[i].Argv
+						a.save()
+					}
+				}))
 			})
 		})
-		a.coreSettings(c)
+		a.coreSettings()
 	case settingsAgents:
-		a.settingRow(c, T("Plus button"), func() {
+		a.settingRow(T("Plus button"), func() {
 			choices := append([]string{T("Terminal")}, defaultAgents...)
-			dropdown(c, "add-action", &f.addAction, choices).Label(T("Plus button")).Width(240).OnChange(func() {
+			dropdown("add-action", &f.addAction, choices).Label(T("Plus button")).Style(style.Width(240)).OnChange(modelAction(func() {
 				a.state.AddAction = ""
 				if slices.Contains(defaultAgents, f.addAction) {
 					a.state.AddAction = f.addAction
 				}
 				a.save()
-			})
+			}))
 		})
-		a.agentCommandSettings(c, f)
+		a.agentCommandSettings(f)
 	case settingsPhone:
-		a.phoneSettings(c)
+		a.phoneSettings()
 	case settingsAbout:
-		a.aboutSettings(c)
+		a.aboutSettings()
 	}
 }
 
@@ -503,19 +529,25 @@ func (a *App) setLanguage(code string) {
 // agentCommandSettings sets the command line each agent starts with, as
 // "codex --yolo": its program, then arguments added to every start. Empty
 // is the agent's program alone, which the field shows.
-func (a *App) agentCommandSettings(c *ui.Context, f *settingsForm) {
+func (a *App) agentCommandSettings(f *settingsForm) {
 	for _, name := range defaultAgents {
 		line := f.commands[name]
 		if line == nil {
 			continue
 		}
 		d, _ := findAgentDef(name)
-		a.settingRow(c, name, func() {
-			ui.TextInput(c.Key("command"), line).Label(Tf("%s command", name)).Placeholder(d.Program).Font(a.monoFont()).FontSize(textBody).Height(heightControl).Grow(1).OnChange(func() {
+		a.settingRow(name, func() {
+			ui.TextInput(bindField(line)).Placeholder(d.Program).Key("command").Label(Tf("%s command", name)).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), style.Height(heightControl), style.Grow(1)).OnChange(modelAction(func() {
 				a.setAgentCommand(name, *line)
-			})
+			}))
 			if found, known := a.agentsFound[name]; known && !found {
-				ui.Text(c, T("Not installed")).FontSize(textSmall).TextColor(yellow).Shrink(0)
+				ui.Text(T("Not installed")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(yellow)
+				}), style.NoShrink(true))
 			}
 		})
 	}

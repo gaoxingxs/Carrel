@@ -11,7 +11,6 @@ import (
 	"carrel/internal/agents"
 	"carrel/internal/remote"
 	"carrel/internal/workspace"
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
@@ -33,7 +32,7 @@ type deviceConversation struct {
 	bytes                          int
 	draft, err, diagnostic         string
 	loading, unavailable, snapshot bool
-	list                           ui.ListState
+	list                           listView
 	md                             markdown.Options
 	question                       chatView // question widget state only; no disk readers or local IDs
 	questionAfter                  time.Time
@@ -132,7 +131,7 @@ func (a *App) syncDeviceConversation() {
 	}
 	chat := v.chats[entry.ID]
 	if chat == nil {
-		chat = &deviceConversation{id: entry.ID, terminal: !entry.Chat, list: ui.ListState{FollowEnd: true}}
+		chat = &deviceConversation{id: entry.ID, terminal: !entry.Chat, list: listView{FollowEnd: true}}
 		v.chats[entry.ID] = chat
 	}
 	if a.syncDeviceTerminal(v, entry) {

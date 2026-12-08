@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,30 +36,22 @@ func menuIcon(name string) *mygo.MenuIcon {
 // contextMenu is e's menu on a right click, drawn in the window with the
 // look of its other menus and lists (menuLook).
 func contextMenu(e ui.Element, build func(m *ui.Menu)) ui.Element {
-	o := menuLook(ui.PopoverMenuButtonOptions{})
-	return e.PopoverMenu(build, ui.PopoverMenuOptions{Panel: o.Panel, Item: o.Item})
+	return e.PopoverMenu(func(m *ui.Menu) {
+		o := menuLook(ui.PopoverMenuButtonOptions{})
+		m.Style(o.Panel)
+		m.ItemStyle(o.Item)
+		build(m)
+	})
 }
 
-// menuLook gives a menu the look of the window's lists of options: a
-// raised panel, and the pointer's row a tint rather than the accent.
 func menuLook(o ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
-	o.Panel = func(panel ui.Element) {
-		popoverLook(panel.NoShadow()).Transition(ui.ElementTransition{
-			Colors:       true,
-			Duration:     220 * time.Millisecond,
-			Ease:         easeFluid,
-			ExitDuration: 140 * time.Millisecond,
-			ExitEase:     easeFluid,
-			Enter:        &ui.Motion{Y: -6, Scale: .94},
-			Exit:         &ui.Motion{Y: -4, Scale: .96},
-		})
-	}
-	o.Item = func(item ui.Element) {
-		item.Radius(radiusControl).MinHeight(heightRow).Transition(fade)
-		if item.Highlighted() {
-			item.Background(fillHover).TextColor(fg)
-		}
-	}
+	o.Panel = style.Of(popoverStyle(), style.Enter(style.Y(-6), style.Scale(.94), style.Opacity(0)),
+		style.Exit(style.Y(-4), style.Scale(.96), style.Opacity(0)),
+		ui.Animate(&ui.Transition{Colors: true, Pose: true, Opacity: true,
+			Animation:    ui.Animation{Duration: 220 * time.Millisecond, Ease: easeFluid},
+			ExitDuration: 140 * time.Millisecond, ExitEase: easeFluid}))
+	o.Item = style.Of(style.Radius(radiusControl), style.MinHeight(heightRow), fade,
+		style.Hover(style.Background(fillHover), style.TextColor(fg)))
 	return o
 }
 
@@ -68,31 +61,31 @@ func menuLook(o ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
 // primary marks only what is in front or needs the person. Every color is
 // a step of a scale (colors.go).
 var (
-	bg, bgSide, bgCenter, bgRaised, bgElevated, border, fg, muted, faint ui.Color
+	bg, bgSide, bgCenter, bgRaised, bgElevated, border, fg, muted, faint style.Color
 	// accent fills (step 9); accentInk is text and icons in the primary
 	// (step 11), which reads on every ground; onAccent is text on a fill.
-	accent, accentHover, accentPressed, accentInk, onAccent ui.Color
-	green, red, yellow                                      ui.Color
+	accent, accentHover, accentPressed, accentInk, onAccent style.Color
+	green, red, yellow                                      style.Color
 	// lamp is the one warm light in the window, the lamp of the app's
 	// mark: an agent waiting on the person. It is a mark, never a ground,
 	// a tinted row or a border round a card, so that it stands alone.
-	lamp ui.Color
+	lamp style.Color
 	// edge is the hairline round the cards: the text, faint, so that it
 	// lets the ground through.
-	edge ui.Color
+	edge style.Color
 	dark bool
 )
 
-// Motion shared by the whole window: hovers fade, things that move spring.
+// Shared transitions retain their explicit timings across the 1.0 default change.
 var (
-	fade      = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond}
+	fade      = ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 120 * time.Millisecond}})
 	easeFluid = ui.CubicBezier(.32, .72, 0, 1)
-	slide     = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: 0.12}}
-	// paneEnter: a view taking a pane's place fades up rather than
-	// replacing the one before at once.
-	paneEnter = ui.ElementTransition{Duration: 140 * time.Millisecond, Enter: &ui.Motion{}}
-	tabMotion = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond,
-		Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}
+	slide     = ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: .12}}
+	paneEnter = style.Of(style.Enter(style.Opacity(0)), ui.Animate(&ui.Transition{
+		Opacity: true, Animation: ui.Animation{Duration: 140 * time.Millisecond}}))
+	tabMotion = style.Of(style.Enter(style.Width(0), style.Opacity(0)),
+		style.Exit(style.Width(0), style.Opacity(0)), ui.Animate(&ui.Transition{
+			Colors: true, Width: true, Opacity: true, Animation: ui.Animation{Duration: 120 * time.Millisecond}}))
 )
 
 // The marks under the tab in front: one each, sliding from tab to tab.
@@ -127,9 +120,9 @@ func usePreset(p themePreset, isDark bool) {
 	accent, accentHover, accentInk = primary.step(9), primary.step(10), primary.step(11)
 	// Text on the primary is white, or near black on a light one, as on
 	// Lody's cyan.
-	onAccent = ui.Hex("#ffffff")
+	onAccent = style.Hex("#ffffff")
 	if 0.2126*float64(accent.R)+0.7152*float64(accent.G)+0.0722*float64(accent.B) > 160 {
-		onAccent = ui.Hex("#0b0c0d")
+		onAccent = style.Hex("#0b0c0d")
 	}
 	accentPressed = primary.step(11)
 	if isDark {
@@ -137,7 +130,7 @@ func usePreset(p themePreset, isDark bool) {
 	}
 	green, red, yellow = sc.green.step(11), sc.red.step(11), sc.amber.step(11)
 	lamp = sc.amber.step(9)
-	edge = ui.RGBA(255, 255, 255, .085)
+	edge = style.RGBA(255, 255, 255, .085)
 	if !isDark {
 		edge = fg.Alpha(.085)
 	}
@@ -204,13 +197,18 @@ func terminalTheme() *terminal.Theme {
 }
 
 // panelSearchField gives panel filters the same idle and focused appearance.
-func panelSearchField(c *ui.Context) ui.Element {
-	e := ui.Row(c).Height(heightControl).Padding(0, 2, 0, 9).Gap(4).Radius(radiusControl).
-		Background(fg.Alpha(.04)).Border(1, ui.Transparent).Shrink(0)
-	if e.FocusWithin() {
-		e.Border(1, accent).Background(controlFace)
-	}
-	return e.Transition(fade)
+func panelSearchField() ui.Element {
+	e := ui.Row().Style(style.Height(heightControl), style.Padding(0, 2, 0, 9), style.Gap(4), style.Radius(radiusControl), themeStyle(func() style.Attr {
+		return style.Background(fg.Alpha(.04))
+	}), style.BorderWidth(1), style.BorderColor(style.Transparent), style.NoShrink(true))
+	e.Style(themeStyle(func() style.
+		Attr {
+		return style.FocusWithin(
+
+			style.BorderWidth(1), style.BorderColor(accent), style.Background(controlFace))
+	}))
+
+	return e.Style(fade)
 }
 
 // minContrast keeps program colors chosen for a dark terminal readable on
@@ -223,7 +221,7 @@ func minContrast() float32 {
 }
 
 // isDarkColor: a background dark enough for light text.
-func isDarkColor(c ui.Color) bool {
+func isDarkColor(c style.Color) bool {
 	return 0.2126*float64(c.R)+0.7152*float64(c.G)+0.0722*float64(c.B) < 128
 }
 
@@ -303,59 +301,52 @@ var icons = map[string]*ui.SVG{
 	"alert":           svg(`<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>`),
 }
 
-func icon(c *ui.Context, name string) ui.Element {
+func icon(name string) ui.Element {
 	i := icons[name]
 	if i == nil {
 		i = icons["file"]
 	}
-	return ui.Icon(c, i).Size(16, 16).Shrink(0)
+	return ui.Icon(i).Style(style.Width(16), style.Height(16), style.NoShrink(true))
 }
-func iconButton(c *ui.Context, key, name, label string) ui.Element {
-	return iconButtonWith(c, key, label, func() { icon(c, name) })
+func iconButton[V ui.StringValue](key, name string, label V) ui.Element {
+	return iconButtonWith(key, label, func() { icon(name) })
 }
 
 // iconButtonWith is an icon button showing what pic builds.
-func iconButtonWith(c *ui.Context, key, label string, pic func()) ui.Element {
-	return toneButton(c, key, label, muted, pic)
+func iconButtonWith[V ui.StringValue](key string, label V, pic func()) ui.Element {
+	return toneButton(key, label, muted, pic)
 }
 
 // toneButton is an icon button in tone at rest, in the text's color under
 // the pointer.
-func toneButton(c *ui.Context, key, label string, tone ui.Color, pic func()) ui.Element {
-	e := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).Size(28, 28).Center().Radius(radiusControl).TextColor(tone).Background(fillHover.Alpha(0))
-	// A tint of the text shows on the ground and on any card alike.
-	if e.Pressed() {
-		e.Background(fillPressed).TextColor(fg)
-	} else if e.Hovered() {
-		e.Background(fillHover).TextColor(fg)
-	}
-	e.Transition(fade).Children(pic)
-	return e
+func toneButton[V ui.StringValue](key string, label V, tone style.Color, pic func()) ui.Element {
+	return ui.ButtonBase().Key(key).Label(label).Tooltip(label).Style(
+		style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center),
+		style.Radius(radiusControl), style.TextColor(tone), themeStyle(func() style.Attr {
+			return style.Background(fillHover.Alpha(0))
+		}), themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover), style.TextColor(fg))
+		}), themeStyle(func() style.Attr {
+			return style.Pressed(style.Background(fillPressed), style.TextColor(fg))
+		}), fade).Children(pic)
 }
 
-// appear brings an element in from a pose the first time it is built, as a
-// panel rising and fading in; it rests once there.
-func appear(c *ui.Context, e ui.Element, from ui.Pose) ui.Element {
-	entered := ui.Local(e, "entered", func() bool { return false })
-	to := ui.Pose{}
-	if entered != nil && !*entered {
-		to, *entered = from, true
-		c.Invalidate()
-	}
-	return e.AnimatePose(to, ui.Snappy)
+func appear(e ui.Element, from style.Transform) ui.Element {
+	return e.Style(style.Enter(style.Pose(from), style.Opacity(0)),
+		ui.Animate(&ui.Transition{Animation: ui.Snappy, Pose: true, Opacity: true}))
 }
 
 // brand is an agent's mark and tint: the color of its mark, or the text's
 // for a mark in black and white.
-func brand(name string) (*ui.SVG, ui.Color) {
+func brand(name string) (*ui.SVG, style.Color) {
 	mark, col := logos[name], fg
 	switch name {
 	case "Claude Code":
-		col = ui.Hex("#d97757")
+		col = style.Hex("#d97757")
 	case "Gemini CLI", "Antigravity CLI":
-		col = ui.Hex("#4893fc")
+		col = style.Hex("#4893fc")
 	case "CodeBuddy Code":
-		col = ui.Hex("#7b61ff")
+		col = style.Hex("#7b61ff")
 	case agentCustom:
 		mark, col = icons["terminal"], yellow
 	}
@@ -366,26 +357,33 @@ func brand(name string) (*ui.SVG, ui.Color) {
 }
 
 // agentIcon is an agent's mark on a tile of its tint, or a neutral one.
-func agentIcon(c *ui.Context, name string, size float32) {
-	mark, col := brand(name)
-	tint := col.Alpha(.14)
-	if col == muted || col == fg {
-		tint = bgRaised
-	}
-	ui.Box(c).Size(size, size).Center().Radius(size/4 + 1).Background(tint).Shrink(0).Children(func() {
-		ui.Icon(c, mark).Size(size*.6, size*.6).Shrink(0).TextColor(col)
+func agentIcon(name string, size float32) {
+	mark, _ := brand(name)
+	ui.Box().Style(style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.Radius(size/4+1), themeStyle(func() style.Attr {
+		_, col := brand(name)
+		tint := col.Alpha(.14)
+		if col == muted || col == fg {
+			tint = bgRaised
+		}
+		return style.Background(tint)
+	}), style.NoShrink(true)).Children(func() {
+		ui.Icon(mark).Style(style.Width(size*.6), style.Height(size*.6), style.NoShrink(true), themeStyle(func() style.Attr { _, col := brand(name); return style.TextColor(col) }))
 	})
 }
 
-// followTheme picks the palette the setting asks for, or the system's, as
-// the frame starts: before SetTheme, the context has the system's theme.
-func (a *App) followTheme(c *ui.Context) {
-	want := isDarkColor(c.Theme().Background)
+// followTheme resolves the saved preference or system appearance before a
+// model publication; mounted theme attributes subscribe to that appearance.
+func (a *App) followTheme() {
+	want := a.systemDark
 	switch a.state.Theme {
 	case "dark":
 		want = true
 	case "light":
 		want = false
+	default:
+		if a.win != nil {
+			want = mygo.Theme.IsDark()
+		}
 	}
 	a.syncAppIcon(want)
 	preset := presetFor(a.state.Palette)

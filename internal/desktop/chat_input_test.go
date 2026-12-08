@@ -10,6 +10,7 @@ import (
 )
 
 func TestChatPasteEchoRequiresNewCompleteInput(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, c := range []struct {
 		screen, before, text string
 		want                 bool
@@ -33,10 +34,11 @@ func TestChatPasteEchoRequiresNewCompleteInput(t *testing.T) {
 }
 
 func TestChatPasteCancelledBeforeEnter(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, action := range []string{"input", "terminal", "hidden", "exit"} {
 		t.Run(action, func(t *testing.T) {
 			a, id, conn := chatFixture(t, 1)
-			tt := ui.NewTester(a.view, 1200, 900)
+			tt := newTester(t, a.view, 1200, 900)
 			v := waitChat(t, a, id, tt, 1)
 			v.draft = "keep this answer"
 			a.sendChat(id, v, v.draft)
@@ -63,8 +65,9 @@ func TestChatPasteCancelledBeforeEnter(t *testing.T) {
 }
 
 func TestChatRetrySubmitsWithoutPastingAgain(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	v.draft = "retry the pasted answer"
 	checks := 0

@@ -12,6 +12,7 @@ import (
 	"carrel/internal/relay"
 	"carrel/internal/tunnel"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -215,84 +216,131 @@ func (a *App) startPhoneTunnel(login, github bool) {
 	}()
 }
 
-func (a *App) phoneTunnelSettings(c *ui.Context) {
+func (a *App) phoneTunnelSettings() {
+	c := ui.Current()
 	provider := tunnel.Provider(a.state.Phone.Provider)
 	if !provider.Valid() {
 		return
 	}
 	p := &a.phone
 	if provider == tunnel.Cloudflare {
-		a.cloudflareSettings(c)
+		a.cloudflareSettings()
 	} else if provider == tunnel.Relay {
-		a.relaySettings(c)
+		a.relaySettings()
 	}
-	a.settingBlock(c, T("Tunnel connection"), heightControl, func() {
-		ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
-			switch {
-			case p.cloudflareBusy:
-				ui.Text(c, T("Configuring Cloudflare…")).FontSize(textBody).TextColor(muted)
-				ui.Row(c).Children(func() { button(c, "cloudflare-cancel", T("Cancel")).OnClick(a.stopPhoneTunnel) })
-			case p.tunnelLogin:
-				ui.Text(c, T("Complete sign-in in your browser")).FontSize(textBody)
-				if p.tunnelMessage != "" {
-					ui.Text(c, strings.TrimSpace(p.tunnelMessage)).FontSize(textSmall).Selectable().Wrap().FillWidth()
-				}
-				ui.Row(c).Gap(8).Children(func() {
-					button(c, "tunnel-copy-login", T("Copy sign-in instructions")).OnClick(func() { c.WriteClipboard(p.tunnelMessage) })
-					button(c, "tunnel-cancel-login", T("Cancel")).OnClick(a.stopPhoneTunnel)
-				})
-			case p.tunnelStarting:
-				ui.Text(c, T("Starting tunnel…")).FontSize(textBody).TextColor(muted)
-				ui.Row(c).Children(func() { button(c, "tunnel-cancel", T("Cancel")).OnClick(a.stopPhoneTunnel) })
-			case p.tunnelURL != "":
-				ui.Text(c, p.tunnelURL).FontSize(textSmall).Selectable().SingleLine().FillWidth().Tooltip(p.tunnelURL)
-				ui.Row(c).Children(func() {
-					button(c, "tunnel-reconnect", T("Reconnect")).OnClick(func() { a.startPhoneTunnel(false, false) })
-				})
-			default:
-				if p.cloudflareStatus != "" {
-					ui.Text(c, p.cloudflareStatus).FontSize(textSmall).TextColor(muted).Wrap().FillWidth()
-				}
-				if p.tunnelErr != nil {
-					message := T("Couldn't start the tunnel")
-					if errors.Is(p.tunnelErr, tunnel.ErrMissingCLI) {
-						message = Tf("Install %s to continue", provider.Command())
-					}
-					if errors.Is(p.tunnelErr, tunnel.ErrLoginRequired) {
-						message = T("Sign in to Dev Tunnels first")
-					}
-					if errors.Is(p.tunnelErr, tunnel.ErrCloudflareLogin) {
-						message = T("Sign in to Cloudflare first")
-					}
-					if errors.Is(p.tunnelErr, tunnel.ErrStartupTimeout) {
-						message = T("Tunnel connection timed out")
-					}
-					if errors.Is(p.tunnelErr, relay.ErrUnauthorized) {
-						message = T("Relay rejected the token")
-					}
-					if errors.Is(p.tunnelErr, relay.ErrInvalidRelay) {
-						message = T("Enter a valid relay URL")
-					}
-					ui.Text(c, message).FontSize(textBody).TextColor(red).Wrap().FillWidth().Tooltip(p.tunnelErr.Error())
-				}
-				ui.Row(c).Gap(8).Children(func() {
-					button(c, "tunnel-start", T("Connect")).OnClick(func() { a.startPhoneTunnel(false, false) })
-					if errors.Is(p.tunnelErr, tunnel.ErrMissingCLI) {
-						if command := provider.InstallCommand(); command != "" {
-							button(c, "tunnel-install", T("Copy install command")).OnClick(func() { c.WriteClipboard(command) })
-						}
-						button(c, "tunnel-docs", T("Installation guide")).OnClick(func() { go func() { _ = mygo.Shell.OpenExternal(provider.Docs()) }() })
-					} else if p.tunnelErr != nil {
-						button(c, "tunnel-error", T("Copy error")).OnClick(func() { c.WriteClipboard(p.tunnelErr.Error()) })
-					}
-				})
-				if provider == tunnel.DevTunnel && !errors.Is(p.tunnelErr, tunnel.ErrMissingCLI) {
-					ui.Row(c).Gap(8).Children(func() {
-						button(c, "tunnel-login-ms", T("Sign in with Microsoft")).OnClick(func() { a.startPhoneTunnel(true, false) })
-						button(c, "tunnel-login-gh", T("Sign in with GitHub")).OnClick(func() { a.startPhoneTunnel(true, true) })
+	modelSection(func() any {
+		err := ""
+		if p.tunnelErr != nil {
+			err = p.tunnelErr.Error()
+		}
+		return struct {
+			Busy, Login, Starting, Connected bool
+			Err, Status                      string
+		}{p.cloudflareBusy, p.tunnelLogin, p.tunnelStarting, p.tunnelURL != "", err, p.cloudflareStatus}
+	}, func() {
+		a.settingBlock(T("Tunnel connection"), heightControl, func() {
+			ui.Column().Style(s.Gap(8), s.Grow(1), s.MinWidth(0)).Children(func() {
+				switch {
+				case p.cloudflareBusy:
+					ui.Text(T("Configuring Cloudflare…")).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textBody)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(muted)
+					}))
+					ui.Row().Children(func() { button("cloudflare-cancel", T("Cancel")).OnClick(modelAction(a.stopPhoneTunnel)) })
+				case p.tunnelLogin:
+					ui.Text(T("Complete sign-in in your browser")).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textBody)
+					}))
+					modelShow(func() bool { return p.tunnelMessage != "" }, func() {
+						ui.Text(modelValue(func() string {
+							return strings.TrimSpace(p.tunnelMessage)
+						})).Style(themeStyle(func() s.Attr {
+							return s.FontSize(textSmall)
+						}), s.Width(s.Fill)).Selectable()
 					})
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						button("tunnel-copy-login", T("Copy sign-in instructions")).OnClick(modelAction(func() { c.WriteClipboard(p.tunnelMessage) }))
+						button("tunnel-cancel-login", T("Cancel")).OnClick(modelAction(a.stopPhoneTunnel))
+					})
+				case p.tunnelStarting:
+					ui.Text(T("Starting tunnel…")).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textBody)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(muted)
+					}))
+					ui.Row().Children(func() { button("tunnel-cancel", T("Cancel")).OnClick(modelAction(a.stopPhoneTunnel)) })
+				case p.tunnelURL != "":
+					ui.Text(modelValue(func() string {
+						return p.tunnelURL
+					})).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), s.SingleLine(true), s.Width(s.Fill)).Selectable().Tooltip(modelValue(func() string {
+						return p.tunnelURL
+					}))
+					ui.Row().Children(func() {
+						button("tunnel-reconnect", T("Reconnect")).OnClick(modelAction(func() { a.startPhoneTunnel(false, false) }))
+					})
+				default:
+					if p.cloudflareStatus != "" {
+						ui.Text(modelValue(func() string {
+							return p.cloudflareStatus
+						})).Style(themeStyle(func() s.Attr {
+							return s.FontSize(textSmall)
+						}), themeStyle(func() s.Attr {
+							return s.TextColor(muted)
+						}), s.Width(s.Fill))
+					}
+					if p.tunnelErr != nil {
+						message := T("Couldn't start the tunnel")
+						if errors.Is(p.tunnelErr, tunnel.ErrMissingCLI) {
+							message = Tf("Install %s to continue", provider.Command())
+						}
+						if errors.Is(p.tunnelErr, tunnel.ErrLoginRequired) {
+							message = T("Sign in to Dev Tunnels first")
+						}
+						if errors.Is(p.tunnelErr, tunnel.ErrCloudflareLogin) {
+							message = T("Sign in to Cloudflare first")
+						}
+						if errors.Is(p.tunnelErr, tunnel.ErrStartupTimeout) {
+							message = T("Tunnel connection timed out")
+						}
+						if errors.Is(p.tunnelErr, relay.ErrUnauthorized) {
+							message = T("Relay rejected the token")
+						}
+						if errors.Is(p.tunnelErr, relay.ErrInvalidRelay) {
+							message = T("Enter a valid relay URL")
+						}
+						ui.Text(message).Style(themeStyle(func() s.Attr {
+							return s.FontSize(textBody)
+						}), themeStyle(func() s.Attr {
+							return s.TextColor(red)
+						}), s.Width(s.Fill)).Tooltip(modelValue(func() string {
+							if p.tunnelErr == nil {
+								return ""
+							}
+							return p.tunnelErr.Error()
+						}))
+					}
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						button("tunnel-start", T("Connect")).OnClick(modelAction(func() { a.startPhoneTunnel(false, false) }))
+						if errors.Is(p.tunnelErr, tunnel.ErrMissingCLI) {
+							if command := provider.InstallCommand(); command != "" {
+								button("tunnel-install", T("Copy install command")).OnClick(modelAction(func() { c.WriteClipboard(command) }))
+							}
+							button("tunnel-docs", T("Installation guide")).OnClick(modelAction(func() { go func() { _ = mygo.Shell.OpenExternal(provider.Docs()) }() }))
+						} else if p.tunnelErr != nil {
+							button("tunnel-error", T("Copy error")).OnClick(modelAction(func() { c.WriteClipboard(p.tunnelErr.Error()) }))
+						}
+					})
+					if provider == tunnel.DevTunnel && !errors.Is(p.tunnelErr, tunnel.ErrMissingCLI) {
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							button("tunnel-login-ms", T("Sign in with Microsoft")).OnClick(modelAction(func() { a.startPhoneTunnel(true, false) }))
+							button("tunnel-login-gh", T("Sign in with GitHub")).OnClick(modelAction(func() { a.startPhoneTunnel(true, true) }))
+						})
+					}
 				}
-			}
+			})
 		})
 	})
 }

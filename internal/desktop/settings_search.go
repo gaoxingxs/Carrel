@@ -3,6 +3,7 @@ package desktop
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -120,11 +121,17 @@ func (a *App) settingShown(label string) bool {
 }
 
 // foundSettings shows what the search found, under their sections' names.
-func (a *App) foundSettings(c *ui.Context, found []settingsSection) {
+func (a *App) foundSettings(found []settingsSection) {
 	if len(found) == 0 {
-		ui.Column(c.Key("settings-none")).FillWidth().Padding(48, 0).Center().Gap(10).Children(func() {
-			icon(c, "search").Size(20, 20).TextColor(faint)
-			ui.Text(c, T("No matching settings")).FontSize(textBody).TextColor(muted)
+		ui.Column().Key("settings-none").Style(style.Width(style.Fill), style.Padding(48, 0), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+			icon("search").Style(style.Width(20), style.Height(20), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}))
+			ui.Text(T("No matching settings")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		})
 		return
 	}
@@ -133,23 +140,42 @@ func (a *App) foundSettings(c *ui.Context, found []settingsSection) {
 		if i == 0 {
 			top = 4
 		}
-		ui.Text(c, T(settingsSections[s].name)).FontSize(textSmall).FontWeight(600).TextColor(faint).Margin(top, 0, 2, 0)
-		a.settingGroup(c, s)
+		ui.Text(T(settingsSections[s].name)).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), style.FontWeight(600), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}), style.Margin(top, 0, 2, 0))
+		a.settingGroup(s)
 	}
 }
 
 // settingsSearchField filters the settings of every section as it is typed.
-func (a *App) settingsSearchField(c *ui.Context) {
+func (a *App) settingsSearchField() {
 	f := &a.settings
-	field := ui.Row(c.Key("settings-search")).Height(heightControl).Shrink(0).Margin(0, 0, 10, 0).Padding(0, 4, 0, 10).Gap(8).Radius(radiusControl).Background(controlFace).Border(1, controlBorder)
-	if field.FocusWithin() {
-		field.Border(1, accent)
-	}
-	field.Transition(fade).Children(func() {
-		icon(c, "search").Size(14, 14).TextColor(faint)
-		ui.TextInputBase(c.Key("settings-query"), &f.query).Placeholder(T("Search")).Label(T("Search settings")).Grow(1).MinWidth(0).FontSize(textBody).AutoFocus()
-		if f.query != "" {
-			iconButton(c, "settings-clear", "close", T("Clear")).Size(22, 22).OnClick(func() { f.query = "" })
-		}
+	field := ui.Row().Key("settings-search").Style(style.Height(heightControl), style.NoShrink(true), style.Margin(0, 0, 10, 0), style.Padding(0, 4, 0, 10), style.Gap(8), style.Radius(radiusControl), themeStyle(func() style.Attr {
+		return style.Background(controlFace)
+	}), style.BorderWidth(1), themeStyle(func() style.Attr {
+		return style.BorderColor(controlBorder)
+	}))
+	field.Style(themeStyle(func() style.
+		Attr {
+		return style.FocusWithin(
+
+			style.BorderWidth(1), style.BorderColor(accent))
+	}))
+
+	field.Style(fade).Children(func() {
+		icon("search").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
+
+		ui.TextInputBase(bindField(&f.query)).Placeholder(T("Search")).Key("settings-query").Label(T("Search settings")).Style(style.Grow(1), style.MinWidth(0), themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		})).AutoFocus()
+		modelShow(func() bool {
+			return f.query != ""
+		}, func() {
+			iconButton("settings-clear", "close", T("Clear")).Style(style.Width(22), style.Height(22)).OnClick(modelAction(func() { f.query = "" }))
+		})
 	})
 }

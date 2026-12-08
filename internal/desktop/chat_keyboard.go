@@ -160,7 +160,7 @@ func (v *chatView) chatHistoryKey(k ui.TextKey, frameText string, start, end int
 	return true
 }
 
-func (a *App) chatHistoryInput(v *chatView, input ui.Element) {
+func (a *App) chatHistoryInput(v *chatView, input *ui.TextAreaElement) {
 	h := &v.history
 	if !h.pending {
 		return

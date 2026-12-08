@@ -17,9 +17,10 @@ func fakeInstaller(text string, code int) []string {
 }
 
 func TestFirstRunSetup(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.agentsFound = map[string]bool{"Claude Code": true, "Codex": false, "Gemini CLI": false, "OpenCode": false}
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	for _, want := range []string{"让每个 Agent，各就其位。", "本地终端", "安装 herdr-core"} {
 		if !tt.HasText(want) {
 			t.Fatalf("first screen lacks %q", want)
@@ -32,8 +33,9 @@ func TestFirstRunSetup(t *testing.T) {
 }
 
 func TestCoreInstallFailureThenSuccess(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	a.installerArgv = fakeInstaller("INSTALL_BOOM", 1)
 	click(t, tt, "安装 herdr-core")
 	// The fixture can finish before the click's final frame is painted.
@@ -56,7 +58,7 @@ func TestCoreInstallFailureThenSuccess(t *testing.T) {
 	a.installerArgv = fakeInstaller("INSTALLED", 0)
 	click(t, tt, "重试")
 	waitUI(t, tt, func() bool { return a.core != nil })
-	tt.Frame()
+	publishFrame(tt)
 	if a.coreVersion == "" || tt.HasText("安装 herdr-core") {
 		t.Fatal("connected core still offers installation")
 	}

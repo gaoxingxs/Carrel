@@ -72,23 +72,24 @@ func selectDeviceUI(t *testing.T, tt *ui.Tester, name string) {
 	if !ok {
 		t.Fatal("device selector missing")
 	}
-	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	tt.Advance(time.Second)
-	option, ok := tt.AccessByRole(ui.RoleOption, name)
+	option, ok := tt.AccessByRole(ui.RoleListItem, name)
 	if !ok {
 		t.Fatalf("device option %s missing", name)
 	}
-	tt.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: option.Bounds.X + option.Bounds.W/2, Y: option.Bounds.Y + option.Bounds.H/2})
 }
 
 func TestDeviceNativeNavigationIsolation(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.Projects = []workspace.Project{{ID: "project", Name: "LOCAL", Root: t.TempDir()}}
 	a.state.Sessions = []workspace.Session{{ID: "s-0000", ProjectID: "project", Name: "LOCAL session"}}
 	a.state.ActiveProject, a.state.ActiveSession = "project", "s-0000"
 	a.state.SidebarWidth = 252
 	projects, sessions := slices.Clone(a.state.Projects), slices.Clone(a.state.Sessions)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	s1, h1 := testDeviceServer(t, "Alpha", 1000)
 	s2, _ := testDeviceServer(t, "Beta", 1)
 	id1 := pairDeviceUI(t, a, tt, s1)
@@ -126,13 +127,13 @@ func TestDeviceNativeNavigationIsolation(t *testing.T) {
 	// Queue an old connection callback after switching; it must not touch Beta.
 	delivered := make(chan bool, 1)
 	go func() { delivered <- a.postDevice(oldRun, 0, func(v *deviceView) { v.session = "WRONG" }) }()
-	tt.Frame()
+	publishFrame(tt)
 	select {
 	case <-delivered:
 	case <-time.After(time.Second):
 		t.Fatal("cancelled delivery blocked")
 	}
-	tt.Frame()
+	publishFrame(tt)
 	if a.deviceView().session != "s-0000" {
 		t.Fatal("late event crossed device boundary")
 	}
@@ -151,8 +152,9 @@ func TestDeviceNativeNavigationIsolation(t *testing.T) {
 }
 
 func TestDeviceAddressUpdateRemoveAndReopen(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	s, _ := testDeviceServer(t, "Target", 1)
 	id := pairDeviceUI(t, a, tt, s)
 	before := a.devices.targets[0]
@@ -183,7 +185,7 @@ func TestDeviceAddressUpdateRemoveAndReopen(t *testing.T) {
 		t.Fatal("saved targets did not survive reopen")
 	}
 	a.editDevice(id)
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	click(t, tt, T("Remove device"))
 	waitUI(t, tt, func() bool { return !a.devices.busy })
@@ -193,9 +195,10 @@ func TestDeviceAddressUpdateRemoveAndReopen(t *testing.T) {
 }
 
 func TestDeviceOfflinePermissionAndNativeLayout(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.SidebarWidth = 240
-	tt := ui.NewTester(a.view, 800, 600)
+	tt := newTester(t, a.view, 800, 600)
 	s, _ := testDeviceServer(t, "Office", 2)
 	s.SetPairRole(remote.RoleWatch)
 	id := pairDeviceUI(t, a, tt, s)
@@ -211,7 +214,7 @@ func TestDeviceOfflinePermissionAndNativeLayout(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		for _, size := range [][2]int{{640, 480}, {1100, 720}} {
 			a.state.Theme = theme
-			view := ui.NewTester(a.view, size[0], size[1])
+			view := newTester(t, a.view, float32(size[0]), float32(size[1]))
 			view.Advance(time.Second)
 			for _, label := range []string{T("Devices"), T("This computer"), T("Edit device")} {
 				r, ok := view.Find(label)
@@ -233,6 +236,7 @@ func TestDeviceOfflinePermissionAndNativeLayout(t *testing.T) {
 }
 
 func TestDeviceDirectoryCollectorAndHierarchy(t *testing.T) {
+	ui.TakeTurn(t)
 	var d deviceDirectory
 	if err := d.add(remote.DirectoryPage{Revision: 1, Reset: true, Entries: []remote.DirectoryEntry{{ID: "a"}}, Next: "1"}, 100); err != nil {
 		t.Fatal(err)
@@ -270,8 +274,9 @@ func TestDeviceDirectoryCollectorAndHierarchy(t *testing.T) {
 }
 
 func TestDevicePairingFailureAndLegacyDirectory(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 900, 650)
+	tt := newTester(t, a.view, 900, 650)
 	waitUI(t, tt, func() bool { return a.devices.loaded })
 	s, _ := testDeviceServer(t, "Legacy", 0)
 	s.SetHost(nil)

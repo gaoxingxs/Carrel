@@ -33,9 +33,13 @@ func waitUIFor(t *testing.T, tt *ui.Tester, timeout time.Duration, done func() b
 	if !done() {
 		t.Fatal("background work did not finish")
 	}
+	// Worker completion can insert animated rows. Advance MyGo's fixed
+	// clock so interaction begins with the completed layout.
+	tt.Advance(250 * time.Millisecond)
 }
 
 func TestFileDiffGraphAndWatch(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	ctx := context.Background()
@@ -69,7 +73,7 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "Carrel"}
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitUI(t, tt, func() bool { return !a.loading && len(a.fileRows) >= 4 })
 	click(t, tt, "文件 "+root+"/main.go")
 	waitUI(t, tt, func() bool { return a.preview != nil })
@@ -118,6 +122,7 @@ func TestFileDiffGraphAndWatch(t *testing.T) {
 }
 
 func TestTerminalLifecycleAndHistory(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires bundled terminal library")
 	}
@@ -139,7 +144,7 @@ func TestTerminalLifecycleAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.syncProcessTargets()
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	term := a.live[s.ID].Term
 	tt.Type("echo PERSISTED_TERMINAL_MARKER")
 	tt.Key(0, ui.KeyEnter)
@@ -158,7 +163,7 @@ func TestTerminalLifecycleAndHistory(t *testing.T) {
 	}
 	for range 4 {
 		time.Sleep(10 * time.Millisecond)
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if !a.live[a.state.ActiveSession].Running {
 		t.Fatal("previous process exit callback corrupted restarted session")
@@ -174,6 +179,7 @@ func (a *App) restartForTest(id string) error {
 }
 
 func TestInstalledAgentLaunch(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_CLI") != "1" {
 		t.Skip("opt-in local CLI --version checks")
 	}
@@ -196,7 +202,7 @@ func TestInstalledAgentLaunch(t *testing.T) {
 			if err = a.launch(s, p); err != nil {
 				t.Fatal(err)
 			}
-			tt := ui.NewTester(a.view, 1200, 700)
+			tt := newTester(t, a.view, 1200, 700)
 			waitUI(t, tt, func() bool { return !a.live[s.ID].Running })
 			if a.live[s.ID].ExitCode != 0 || strings.TrimSpace(a.live[s.ID].Term.Text()) == "" {
 				t.Fatal("CLI version command failed", a.live[s.ID].Term.Text())
@@ -218,10 +224,10 @@ func BenchmarkNativeWorkspace1000Sessions(b *testing.B) {
 	for i := 0; i < 1000; i++ {
 		a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Name: fmt.Sprintf("会话 %d", i), Agent: "Claude Code", Updated: time.Unix(int64(i), 0)})
 	}
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(b, a.view, 1440, 900)
 	// Measure the window at rest, after what comes in has come in.
 	tt.Advance(time.Second)
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		b.Fatal("the window does not come to rest")
 	}
 	b.ResetTimer()
@@ -232,6 +238,7 @@ func BenchmarkNativeWorkspace1000Sessions(b *testing.B) {
 }
 
 func TestEditAndSaveFile(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	path := filepath.Join(root, "notes.md")
@@ -241,13 +248,13 @@ func TestEditAndSaveFile(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "edit"}
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitUI(t, tt, func() bool { return len(a.fileRows) >= 2 })
 	click(t, tt, "文件 "+root+"/notes.md")
 	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc != nil })
 	d := a.preview.Doc
 	d.state.Buffer.Edit(editor.Edit{Start: d.state.Buffer.Len(), End: d.state.Buffer.Len(), Text: "第二行\n"})
-	tt.Frame()
+	publishFrame(tt)
 	if !d.dirty() || !tt.HasText("保存") {
 		t.Fatal("edit not shown as unsaved")
 	}
@@ -277,7 +284,7 @@ func TestEditAndSaveFile(t *testing.T) {
 	// Unsaved edits survive the center changing, and come back.
 	d.state.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
 	a.preview = nil
-	tt.Frame()
+	publishFrame(tt)
 	if a.docs[d.Path] != d || a.unsaved() != 1 {
 		t.Fatal("unsaved document dropped")
 	}
@@ -286,7 +293,7 @@ func TestEditAndSaveFile(t *testing.T) {
 
 	// A document without edits follows the file.
 	d.state.Buffer.Undo()
-	tt.Frame()
+	publishFrame(tt)
 	if err := os.WriteFile(path, []byte("reloaded\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -295,6 +302,7 @@ func TestEditAndSaveFile(t *testing.T) {
 }
 
 func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
@@ -305,7 +313,7 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "files"}
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitUI(t, tt, func() bool { return len(a.fileRows) >= 4 })
 
 	// Tabs: each file its own, opening one again brings its tab back.
@@ -331,7 +339,7 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 	// Auto save writes once typing pauses, and shows no save button.
 	d := a.preview.Doc
 	d.state.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "auto "})
-	tt.Frame()
+	publishFrame(tt)
 	if tt.HasText("保存") {
 		t.Fatal("save button shown with auto save")
 	}
@@ -349,7 +357,7 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 	}
 	pd := a.popup.Doc
 	pd.state.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second) // the popup risen in
 	click(t, tt, "关闭 c.txt")
 	if !a.confirmOpen || a.popup == nil {
@@ -368,12 +376,12 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 	a.docs[d.Path] = d
 	before := editor.NewBuffer("old\n")
 	a.showDocument(&preview{Title: "c.txt · 变更", Doc: d, Changes: &editor.DiffState{Old: before, New: d.state.Buffer, Layout: editor.DiffSplit}})
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "关闭 c.txt · 变更")
 	for i := 0; i < 20; i++ {
-		tt.Move(float32(300+i*10), 300)
+		tt.MoveTo(ui.Point{X: float32(300 + i*10), Y: 300})
 		tt.Advance(20 * time.Millisecond)
 	}
 	if a.popup != nil {
@@ -382,6 +390,7 @@ func TestFileTabsPopupAutoSaveAndWrap(t *testing.T) {
 }
 
 func TestMarkdownPreviewAndSource(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# 标题\n\n正文 **加粗**\n"), 0600); err != nil {
@@ -390,18 +399,18 @@ func TestMarkdownPreviewAndSource(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Root: root, Name: "md"}
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitUI(t, tt, func() bool { return len(a.fileRows) >= 2 })
 	click(t, tt, "文件 "+root+"/README.md")
 	waitUI(t, tt, func() bool { return a.preview != nil && a.preview.Doc != nil })
 	d := a.preview.Doc
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("标题") || tt.HasText("# 标题") {
 		t.Fatal("Markdown not shown as it reads")
 	}
 	// It follows edits.
 	d.state.Buffer.Edit(editor.Edit{Start: d.state.Buffer.Len(), End: d.state.Buffer.Len(), Text: "\n新段落\n"})
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("新段落") {
 		t.Fatal("preview did not follow the edit")
 	}

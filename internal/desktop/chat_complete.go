@@ -3,7 +3,7 @@ package desktop
 import (
 	"bufio"
 	"context"
-	"fmt"
+
 	"io"
 	"io/fs"
 	"os"
@@ -17,6 +17,7 @@ import (
 	"carrel/internal/agentregistry"
 	"carrel/internal/gitrepo"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -59,7 +60,7 @@ const chatIndexFresh = 30 * time.Second
 
 // chatCompletion finds the word at the caret of input and what completes
 // it, and writes the one chosen.
-func (a *App) chatCompletion(id string, v *chatView, input ui.Element) {
+func (a *App) chatCompletion(id string, v *chatView, input *ui.TextAreaElement) {
 	cp := &v.complete
 	start, end := input.TextSelection()
 	if cp.accept {
@@ -71,11 +72,17 @@ func (a *App) chatCompletion(id string, v *chatView, input ui.Element) {
 			if !strings.HasSuffix(s, "/") {
 				s += " "
 			}
+			text := []rune(v.draft)
+			v.draft = string(text[:cp.start]) + s + string(text[cp.end:])
 			input.ReplaceText(cp.start, cp.end, s)
 			input.Focus()
 			cp.sigil, cp.items = 0, nil
 			if submit {
-				a.sendChat(id, v, v.draft)
+				length := len([]rune(v.draft))
+				if a.sendChat(id, v, v.draft) {
+					input.ReplaceText(0, length, "")
+					v.draft = ""
+				}
 			}
 			return
 		}
@@ -141,7 +148,7 @@ func (v *chatView) chatCompleteKey(k ui.TextKey) bool {
 }
 
 // chatSuggestions shows the completion above the composer's card.
-func (a *App) chatSuggestions(c *ui.Context, v *chatView, card ui.Element) {
+func (a *App) chatSuggestions(v *chatView, card ui.Element) {
 	cp := &v.complete
 	if cp.sigil == 0 || len(cp.items) == 0 {
 		return
@@ -155,26 +162,43 @@ func (a *App) chatSuggestions(c *ui.Context, v *chatView, card ui.Element) {
 	}
 	cp.top = max(0, min(cp.top, len(cp.items)-rows))
 	shown := cp.items[cp.top:min(len(cp.items), cp.top+rows)]
-	w := card.Bounds().W
-	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("chat-complete")).AttachTo(card, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0).Width(max(w, 280))
+	ui.AttachTo(card, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 6, MatchWidth: true}, func(panel ui.Element) {
+		panel.Key("chat-complete").Style(style.Direction(style.Vertical), style.MinWidth(280))
 		popoverLook(panel).Children(func() {
 			for k, s := range shown {
 				i := cp.top + k
-				row := ui.ButtonBase(c.Key(s.insert)).Label(s.label).FillWidth().Height(30).Padding(0, 8).Gap(8).Radius(radiusControl)
+				row := ui.ButtonBase().Key(s.insert).Label(s.label).Style(style.Width(style.Fill), style.Height(30), style.Padding(0, 8), style.Gap(8), style.Radius(radiusControl))
 				if i == cp.hi {
-					row.Background(fillHover)
-				} else if row.Hovered() {
-					row.Background(fillHover.Alpha(.5))
+					row.Style(themeStyle(func() style.Attr {
+						return style.Background(fillHover)
+					}))
+				} else {
+					row.Style(themeStyle(func() style.
+						Attr {
+						return style.Hover(
+
+							style.Background(fillHover.Alpha(.5)))
+					}))
 				}
+
 				row.Children(func() {
-					icon(c, s.icon).Size(14, 14).TextColor(muted)
-					a.matchText(c, s.label, cp.query).Shrink(0).MaxWidthPercent(60)
-					ui.Text(c, s.detail).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
-				}).OnClick(func() { cp.hi, cp.accept = i, true })
+					icon(s.icon).Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
+					a.matchText(s.label, cp.query).Style(style.NoShrink(true), style.MaxWidth(style.Percent(60)))
+					ui.Text(s.detail).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+				}).OnClick(modelAction(func() { cp.hi, cp.accept = i, true }))
 			}
 			if len(cp.items) > rows {
-				ui.Text(c, fmt.Sprintf("%d / %d", cp.hi+1, len(cp.items))).FontSize(textMicro).TextColor(faint).Padding(2, 8)
+				ui.Textf("%d / %d", cp.hi+1, len(cp.items)).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textMicro)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}), style.Padding(2, 8))
 			}
 		})
 	})
@@ -182,18 +206,34 @@ func (a *App) chatSuggestions(c *ui.Context, v *chatView, card ui.Element) {
 }
 
 // matchText is a suggestion's name, what was typed in it stressed.
-func (a *App) matchText(c *ui.Context, label, query string) ui.Element {
+func (a *App) matchText(label, query string) ui.Element {
 	i := -1
 	if lower := strings.ToLower(label); query != "" && len(lower) == len(label) {
 		i = strings.Index(lower, strings.ToLower(query))
 	}
 	font := a.monoFont()
 	if i < 0 {
-		return ui.Text(c, label).Font(font).FontSize(textSmall).TextColor(fg).SingleLine()
+		return ui.Text(label).Style(style.Font(font), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(fg)
+		}), style.SingleLine(true))
 	}
 	j := i + len(query)
-	return ui.RichText(c, ui.Span{Text: label[:i], Color: muted}, ui.Span{Text: label[i:j], Color: fg, Weight: 600}, ui.Span{Text: label[j:], Color: muted}).
-		Font(font).FontSize(textSmall).SingleLine()
+	return ui.RichText(func() {
+		ui.Text(label[:i]).Style(themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+		ui.Text(label[i:j]).Style(themeStyle(func() style.Attr {
+			return style.TextColor(fg)
+		}), style.FontWeight(600))
+		ui.Text(label[j:]).Style(themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+	}).
+		Style(style.Font(font), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), style.SingleLine(true))
 }
 
 // matchSuggestions are those of items that query names, the closest first:

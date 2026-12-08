@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -294,50 +295,62 @@ func cutRunes(s string, n int) string {
 
 // jsonView is a JSON body in the conversation: as fields, or with raw as
 // its colored text. Folds are keyed under key in v.open.
-func (a *App) jsonView(c *ui.Context, v *chatView, key string, j *chatJSON, command bool) {
-	raw := v.open["raw:"+key]
-	ui.Column(c.Key("json")).FillWidth().Gap(6).Children(func() {
-		box := ui.Column(c.Key("json-box")).FillWidth().Padding(8, 10).Gap(2).Radius(radiusControl).Background(fg.Alpha(.035)).Border(1, edge)
-		hot := box.Hovered()
-		box.Children(func() {
-			// Fields or JSON, and copy, over the box's top corner.
-			tools := ui.Row(c.Key("json-tools")).Absolute().Top(4).Right(4).Gap(2).Padding(2).Radius(radiusControl).Background(bgCenter)
-			tools.Opacity(tools.Animate("shown", map[bool]float32{true: 1, false: 0}[hot], 120*time.Millisecond)).Children(func() {
-				for _, m := range [...]struct {
-					icon, label string
-					on          bool
-				}{{"list", T("Show fields"), !raw}, {"braces", T("Show JSON"), raw}} {
-					b := iconButton(c, m.icon, m.icon, m.label).Size(22, 22).Radius(radiusSmall)
-					if m.on {
-						b.Background(fillSelected).TextColor(fg)
-					}
-					b.OnClick(func() { v.list.HoldPlace(); v.open["raw:"+key] = m.icon == "braces" })
-				}
-				iconButton(c, "copy-json", "copy", T("Copy")).Size(22, 22).Radius(radiusSmall).OnClick(func() { c.WriteClipboard(j.pretty) })
-			})
-			if raw {
-				a.jsonText(c, v, j)
-				return
-			}
-			root := &j.root
-			if command {
-				if cmd := commandText(root); cmd != "" {
-					a.jsonCommand(c, cmd)
-					for i := range root.kids {
-						if k := &root.kids[i]; k.key != "command" && k.key != "cmd" {
-							a.jsonField(c, v, key+"/"+k.key, k, 0)
+func (a *App) jsonView(v *chatView, key string, j *chatJSON, command bool) {
+	modelDynamic(func() bool { return v.open["raw:"+key] }, func(raw bool) {
+		c := ui.Current()
+		ui.Column().Key("json").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			box := ui.Column().Key("json-box").Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(2), style.Radius(radiusControl), themeStyle(func() style.Attr {
+				return style.Background(fg.Alpha(.035))
+			}), style.BorderWidth(1), themeStyle(func() style.Attr {
+				return style.BorderColor(edge)
+			}))
+			box.Group()
+			box.Children(func() {
+				// Fields or JSON, and copy, over the box's top corner.
+				tools := ui.Row().Key("json-tools").Style(style.Position(style.Absolute), style.ZIndex(1), style.Top(4), style.Right(4), style.Gap(2), style.Padding(2), style.Radius(radiusControl), themeStyle(func() style.Attr {
+					return style.Background(bgCenter)
+				}))
+				tools.Style(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.FocusWithin(style.Opacity(1)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond}, Opacity: true})).Children(func() {
+					for _, m := range [...]struct {
+						icon, label string
+						on          bool
+					}{{"list", T("Show fields"), !raw}, {"braces", T("Show JSON"), raw}} {
+						b := iconButton(m.icon, m.icon, m.label).Style(style.Width(22), style.Height(22), style.Radius(radiusSmall))
+						if m.on {
+							b.Style(themeStyle(func() style.Attr {
+								return style.Background(fillSelected)
+							})).Style(themeStyle(func() style.Attr {
+								return style.TextColor(fg)
+							}))
 						}
+						b.OnClick(modelAction(func() { v.list.HoldPlace(); v.open["raw:"+key] = m.icon == "braces" }))
 					}
+					iconButton("copy-json", "copy", T("Copy")).Style(style.Width(22), style.Height(22), style.Radius(radiusSmall)).OnClick(modelAction(func() { c.WriteClipboard(j.pretty) }))
+				})
+				if raw {
+					a.jsonText(v, j)
 					return
 				}
-			}
-			if root.kind == jsonArray || len(root.kids) == 0 {
-				a.jsonField(c, v, key, root, 0)
-				return
-			}
-			for i := range root.kids {
-				a.jsonField(c, v, key+"/"+root.kids[i].key, &root.kids[i], 0)
-			}
+				root := &j.root
+				if command {
+					if cmd := commandText(root); cmd != "" {
+						a.jsonCommand(cmd)
+						for i := range root.kids {
+							if k := &root.kids[i]; k.key != "command" && k.key != "cmd" {
+								a.jsonField(v, key+"/"+k.key, k, 0)
+							}
+						}
+						return
+					}
+				}
+				if root.kind == jsonArray || len(root.kids) == 0 {
+					a.jsonField(v, key, root, 0)
+					return
+				}
+				for i := range root.kids {
+					a.jsonField(v, key+"/"+root.kids[i].key, &root.kids[i], 0)
+				}
+			})
 		})
 	})
 }
@@ -367,148 +380,205 @@ func commandText(n *jsonNode) string {
 	return ""
 }
 
-func (a *App) jsonCommand(c *ui.Context, cmd string) {
+func (a *App) jsonCommand(cmd string) {
 	shown, _ := foldText(cmd, 4000, 20)
-	ui.RichText(c.Key("command"),
-		ui.Span{Text: "$ ", Color: faint},
-		ui.Span{Text: shown, Color: fg},
-	).Font(a.monoFont()).FontSize(textSmall).Selectable().FillWidth().Padding(2, 64, 6, 0)
+	ui.RichText(func() {
+		ui.Text("$ ").Style(themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
+		ui.Text(shown).Style(themeStyle(func() style.Attr {
+			return style.TextColor(fg)
+		}))
+	}).Key("command").
+		Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), style.Width(style.Fill), style.Padding(2, 64, 6, 0)).Selectable()
 }
 
 // jsonField is one field: its name and its value on a line, a long text
 // under its name, an object or list folding open under a line that
 // previews it.
-func (a *App) jsonField(c *ui.Context, v *chatView, path string, n *jsonNode, depth int) {
+func (a *App) jsonField(v *chatView, path string, n *jsonNode, depth int) {
 	name := jsonKey(n.key)
 	if n.key == "" && depth > 0 {
 		name = ""
 	}
 	if n.kind == jsonObject || n.kind == jsonArray {
 		if len(n.kids) == 0 {
-			a.jsonScalar(c, name, map[jsonKind]string{jsonObject: "{}", jsonArray: "[]"}[n.kind], jsonNull)
+			a.jsonScalar(name, map[jsonKind]string{jsonObject: "{}", jsonArray: "[]"}[n.kind], jsonNull)
 			return
 		}
 		if depth == 0 && n.key == "" {
 			for i := range n.kids {
-				a.jsonField(c, v, path+"/"+strconv.Itoa(i), &n.kids[i], depth+1)
+				a.jsonField(v, path+"/"+strconv.Itoa(i), &n.kids[i], depth+1)
 			}
 			return
 		}
 		// Open to the second level at first, as the reader starts there.
 		fold := "jfold:" + path
-		open := v.open[fold] != (depth < 2)
-		ui.Column(c.Key(path)).FillWidth().Children(func() {
-			head := ui.ButtonBase(c.Key("fold")).Label(strings.TrimSpace(name+" "+n.preview())).FillWidth().MinHeight(24).Padding(2, 4).Gap(6).Radius(radiusSmall)
-			if head.Hovered() {
-				head.Background(fillHover)
-			}
-			p := head.AnimateTo("open", map[bool]float32{true: 1, false: 0}[open], ui.Snappy)
-			head.Transition(fade).Children(func() {
-				chev := icon(c, "chevron").Size(11, 11).TextColor(faint)
-				chev.Rotate(90 * p)
+		ui.Column().Key(path).Style(style.Width(style.Fill)).Children(func() {
+			head := ui.ButtonBase().Key("fold").Label(strings.TrimSpace(name+" "+n.preview())).Style(style.Width(style.Fill), style.MinHeight(24), style.Padding(2, 4), style.Gap(6), style.Radius(radiusSmall))
+			head.Style(themeStyle(func() style.
+				Attr {
+				return style.Hover(
+
+					style.Background(fillHover))
+			}))
+
+			p := foldProgress(func() bool { return v.open[fold] != (depth < 2) })
+			head.Style(fade).Children(func() {
+				chev := icon("chevron").Style(style.Width(11), style.Height(11), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}))
+				chev.Style(style.Rotate(func() float32 { return 90 * p.Get() }))
 				if name != "" {
-					ui.Text(c, name).FontSize(textSmall).FontWeight(500).TextColor(muted).SingleLine().Shrink(0)
+					ui.Text(name).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), style.FontWeight(500), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}), style.SingleLine(true), style.NoShrink(true))
 				}
-				label := n.preview()
-				if open && n.kind == jsonObject {
-					label = ""
-				}
-				if id := n.identity(); open && id != "" {
-					label = id
-				}
-				ui.Text(c, label).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
-			}).OnClick(func() { v.list.HoldPlace(); v.open[fold] = !v.open[fold] })
-			revealPanel(c, "kids", p, func() {
-				ui.Column(c).FillWidth().Margin(0, 0, 0, 9).Padding(0, 0, 2, 10).BorderWidth(0, 0, 0, 1).BorderColor(border).Children(func() {
+				label := modelValue(func() string {
+					open := v.open[fold] != (depth < 2)
+					label := n.preview()
+					if open && n.kind == jsonObject {
+						label = ""
+					}
+					if id := n.identity(); open && id != "" {
+						label = id
+					}
+					return label
+				})
+				ui.Text(label).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+			}).OnClick(modelAction(func() { v.list.HoldPlace(); v.open[fold] = !v.open[fold] }))
+			revealPanel("kids", p, func() {
+				ui.Column().Style(style.Width(style.Fill), style.Margin(0, 0, 0, 9), style.Padding(0, 0, 2, 10), themeStyle(func() style.Attr {
+					return style.BorderColor(border)
+				}), style.BorderWidth(0, 0, 0, 1)).Children(func() {
 					for i := range n.kids {
 						k := &n.kids[i]
 						if n.kind == jsonArray {
-							a.jsonItem(c, v, path+"/"+strconv.Itoa(i), i, k, depth+1)
+							a.jsonItem(v, path+"/"+strconv.Itoa(i), i, k, depth+1)
 							continue
 						}
-						a.jsonField(c, v, path+"/"+k.key, k, depth+1)
+						a.jsonField(v, path+"/"+k.key, k, depth+1)
 					}
 				})
 			})
 		})
 		return
 	}
-	a.jsonScalar(c, name, n.text, n.kind)
+	a.jsonScalar(name, n.text, n.kind)
 }
 
 // jsonItem is an item of a list: a value by its number, an object by what
 // names it.
-func (a *App) jsonItem(c *ui.Context, v *chatView, path string, i int, n *jsonNode, depth int) {
+func (a *App) jsonItem(v *chatView, path string, i int, n *jsonNode, depth int) {
 	if n.kind == jsonObject || n.kind == jsonArray {
 		item := *n
 		item.key = strconv.Itoa(i + 1)
-		a.jsonField(c, v, path, &item, depth)
+		a.jsonField(v, path, &item, depth)
 		return
 	}
-	a.jsonScalar(c, strconv.Itoa(i+1), n.text, n.kind)
+	a.jsonScalar(strconv.Itoa(i+1), n.text, n.kind)
 }
 
 // jsonScalar is a name and its value: beside it on a line, or under it
 // when it runs to several.
-func (a *App) jsonScalar(c *ui.Context, name, text string, kind jsonKind) {
-	color := fg
-	switch kind {
-	case jsonNumber:
-		color = a.codeTheme().Tokens[editor.TokenNumber].Color
-	case jsonBool, jsonNull:
-		color = a.codeTheme().Tokens[editor.TokenConstant].Color
-	}
+func (a *App) jsonScalar(name, text string, kind jsonKind) {
+	color := themeStyle(func() style.Attr {
+		color := fg
+		switch kind {
+		case jsonNumber:
+			color = a.codeTheme().Tokens[editor.TokenNumber].Color
+		case jsonBool, jsonNull:
+			color = a.codeTheme().Tokens[editor.TokenConstant].Color
+		}
+		if kind == jsonString && text == "" {
+			color = faint
+		}
+		return style.TextColor(color)
+	})
 	long := kind == jsonString && (strings.Contains(text, "\n") || utf8.RuneCountInString(text) > 160)
-	ui.Row(c.Key(name)).FillWidth().MinHeight(24).Gap(10).Padding(2, 4).AlignItems(ui.Start).Wrap().Children(func() {
+	ui.Row().Key(name).Style(style.Width(style.Fill), style.MinHeight(24), style.Gap(10), style.Padding(2, 4), style.Align(style.Start), style.Wrap(true)).Children(func() {
 		if name != "" {
-			ui.Text(c, name).FontSize(textSmall).TextColor(muted).SingleLine().Width(112).Shrink(0).Margin(1, 0, 0, 0).Tooltip(name)
+			ui.Text(name).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}), style.SingleLine(true), style.Width(112), style.NoShrink(true), style.Margin(1, 0, 0, 0)).Tooltip(name)
 		}
 		if long {
 			shown, cut := foldText(text, 6000, 30)
-			ui.Box(c.Key("long")).FillWidth().Padding(6, 8).Radius(radiusSmall).Background(fg.Alpha(.03)).Children(func() {
-				ui.Text(c, shown).Font(a.monoFont()).FontSize(textSmall).TextColor(fg).Selectable().FillWidth()
+			ui.Box().Key("long").Style(style.Width(style.Fill), style.Padding(6, 8), style.Radius(radiusSmall), themeStyle(func() style.Attr {
+				return style.Background(fg.Alpha(.03))
+			})).Children(func() {
+				ui.Text(shown).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(fg)
+				}), style.Width(style.Fill)).Selectable()
 			})
 			if cut {
-				ui.Text(c, Tf("%d lines", strings.Count(text, "\n")+1)).FontSize(textMicro).TextColor(faint)
+				ui.Text(Tf("%d lines", strings.Count(text, "\n")+1)).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textMicro)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}))
 			}
 			return
 		}
 		value := text
 		if kind == jsonString && value == "" {
-			value, color = `""`, faint
+			value = `""`
 		}
-		ui.Text(c, value).Font(a.monoFont()).FontSize(textSmall).TextColor(color).Selectable().Grow(1).Basis(0).MinWidth(120)
+		ui.Text(value).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), color, style.Grow(1), style.Basis(0), style.MinWidth(120)).Selectable()
 	})
 }
 
 // jsonText is the JSON itself, colored, its first lines while long.
-func (a *App) jsonText(c *ui.Context, v *chatView, j *chatJSON) {
+func (a *App) jsonText(v *chatView, j *chatJSON) {
 	const lines = 60
-	theme := a.codeTheme()
-	spans := make([]ui.Span, 0, len(j.toks))
-	n := 0
-	for _, t := range j.toks {
-		text := t.text
-		if k := strings.Count(text, "\n"); n+k >= lines {
-			cut := 0
-			for left := lines - n; left > 0; left-- {
-				cut += strings.IndexByte(text[cut:], '\n') + 1
+	m := currentModel()
+	spans := func() []ui.Span {
+		m.appearance.Get()
+		theme := a.codeTheme()
+		spans := make([]ui.Span, 0, len(j.toks))
+		n := 0
+		for _, t := range j.toks {
+			text := t.text
+			if k := strings.Count(text, "\n"); n+k >= lines {
+				cut := 0
+				for left := lines - n; left > 0; left-- {
+					cut += strings.IndexByte(text[cut:], '\n') + 1
+				}
+				spans = append(spans, ui.Span{Text: strings.TrimRight(text[:cut], "\n"), Style: style.TextColor(jsonColor(theme, t.kind))})
+				n = lines
+				break
+			} else {
+				n += k
 			}
-			spans = append(spans, ui.Span{Text: strings.TrimRight(text[:cut], "\n"), Color: jsonColor(theme, t.kind)})
-			n = lines
-			break
-		} else {
-			n += k
+			spans = append(spans, ui.Span{Text: text, Style: style.TextColor(jsonColor(theme, t.kind))})
 		}
-		spans = append(spans, ui.Span{Text: text, Color: jsonColor(theme, t.kind)})
+		return spans
 	}
-	ui.RichText(c.Key("json-text"), spans...).Font(a.monoFont()).FontSize(textSmall).Selectable().FillWidth().Padding(0, 72, 0, 0)
+	ui.Spans(spans).Key("json-text").Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+		return style.FontSize(textSmall)
+	}), style.Width(style.Fill), style.Padding(0, 72, 0, 0)).Selectable()
 	if j.lines > lines {
-		button(c, "full-json", T("Read full message")).Height(heightSmall).FontSize(textSmall).Margin(6, 0, 0, 0).OnClick(func() { a.openChatSource(v, j.pretty) })
+		button("full-json", T("Read full message")).Style(style.Height(heightSmall), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), style.Margin(6, 0, 0, 0)).OnClick(modelAction(func() { a.openChatSource(v, j.pretty) }))
 	}
 }
 
-func jsonColor(t *editor.Theme, k editor.TokenKind) ui.Color {
+func jsonColor(t *editor.Theme, k editor.TokenKind) style.Color {
 	switch k {
 	case editor.TokenPunctuation:
 		return faint

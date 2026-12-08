@@ -100,8 +100,9 @@ func openDeviceChat(t *testing.T, a *App, tt *ui.Tester, name string) *deviceCon
 }
 
 func TestDeviceChatDraftsReceiptsAndIsolation(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1100, 780)
+	tt := newTester(t, a.view, 1100, 780)
 	s1, h1 := chatDeviceServer(t, "Alpha")
 	s2, _ := chatDeviceServer(t, "Beta")
 	id1 := pairDeviceUI(t, a, tt, s1)
@@ -163,8 +164,9 @@ func TestDeviceChatDraftsReceiptsAndIsolation(t *testing.T) {
 }
 
 func TestDeviceChatQuestionAndReadOnly(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1100, 800)
+	tt := newTester(t, a.view, 1100, 800)
 	s, h := chatDeviceServer(t, "Office")
 	h.question = remote.ParseQuestion(chatChoice)
 	pairDeviceUI(t, a, tt, s)
@@ -199,6 +201,7 @@ func TestDeviceChatQuestionAndReadOnly(t *testing.T) {
 }
 
 func TestDeviceChatRejectsLateSubscriptionAndBoundsContent(t *testing.T) {
+	ui.TakeTurn(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	chat := &deviceConversation{id: "same", wireID: "same", token: "new", ctx: ctx, generation: 2}
@@ -228,6 +231,7 @@ func TestDeviceChatRejectsLateSubscriptionAndBoundsContent(t *testing.T) {
 }
 
 func TestDeviceChatQuestionNavigationAndReopening(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	ctx, cancel := context.WithCancel(a.ctx)
 	defer cancel()
@@ -265,11 +269,12 @@ func TestDeviceChatQuestionNavigationAndReopening(t *testing.T) {
 }
 
 func TestPhoneQuestionRunAndQueuedRevocation(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, change := range []string{"valid", "stale", "run", "revoked"} {
 		t.Run(change, func(t *testing.T) {
 			a, tid, conn := chatFixture(t, 1)
 			a.live[tid].RunID = "run"
-			tt := ui.NewTester(a.view, 1100, 800)
+			tt := newTester(t, a.view, 1100, 800)
 			v := waitChat(t, a, tid, tt, 1)
 			v.terminal = true
 			term := a.live[tid].Term
@@ -312,12 +317,13 @@ func TestPhoneQuestionRunAndQueuedRevocation(t *testing.T) {
 }
 
 func TestDeviceChatRendererScreenshot(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_DEVICE_SHOTS") == "" {
 		t.Skip("optional rendered artifact")
 	}
 	a := testApp(t)
 	a.state.SidebarWidth = 240
-	tt := ui.NewTester(a.view, 1100, 800)
+	tt := newTester(t, a.view, 1100, 800)
 	s, h := chatDeviceServer(t, "Office")
 	h.question = remote.ParseQuestion(chatMulti)
 	pairDeviceUI(t, a, tt, s)
@@ -325,7 +331,7 @@ func TestDeviceChatRendererScreenshot(t *testing.T) {
 	waitUI(t, tt, func() bool { return chat.question.question != nil })
 	for _, theme := range []string{"light", "dark"} {
 		a.state.Theme = theme
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		shot(t, tt, filepath.Join(os.Getenv("CARREL_DEVICE_SHOTS"), fmt.Sprintf("remote-chat-%s.png", theme)))
 	}

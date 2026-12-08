@@ -6,6 +6,7 @@ import (
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,7 +14,7 @@ type taskMergeForm struct {
 	Open, Loading, Busy, Valid    bool
 	ID, ProjectID, Message, Error string
 	Plan                          gitrepo.MergePlan
-	files                         ui.ListState
+	files                         listView
 }
 
 func (a *App) taskMergeBusy() bool { return a.taskMerge != nil && a.taskMerge.Busy }
@@ -234,77 +235,164 @@ func (a *App) abortTaskMerge() {
 	})
 }
 
-func (a *App) taskMergeDialog(c *ui.Context) {
-	f := a.taskMerge
-	if f == nil {
-		return
-	}
-	if f.Busy {
-		f.Open = true
-	}
-	modal(c, "task-merge", &f.Open, 600, func() {
-		dialogTitle(c, T("Review & merge"))
-		if f.Loading {
-			ui.Text(c, T("Checking branches…")).TextColor(muted)
+func (a *App) taskMergeDialog() {
+	modelDynamic(func() *taskMergeForm { return a.taskMerge }, func(f *taskMergeForm) {
+		if f == nil {
+			return
 		}
-		if f.Valid {
-			p := f.Plan
-			ui.Text(c, p.From+" → "+p.Into).FontSize(textTitle).FontWeight(600).MaxLines(2)
-			ui.Text(c, Tf("%d commits · %d files", p.Ahead, len(p.Files))).FontSize(textSmall).TextColor(muted)
-			if len(p.Files) > 0 {
-				ui.List(c.Key("merge-files"), &f.files, len(p.Files), func(i int) { ui.Text(c, p.Files[i]).FontSize(textSmall).SingleLine().Tooltip(p.Files[i]) }).Height(90).FillWidth()
-			}
-			if len(p.SourceDirty) > 0 {
-				ui.Text(c, Tf("Commit or stash task changes first: %s", gitrepo.PathList(p.SourceDirty))).TextColor(red).FontSize(textSmall).MaxLines(3)
-			}
-			if p.MergeHead == "" && len(p.TargetDirty) > 0 {
-				ui.Text(c, Tf("Commit or stash target changes first: %s", gitrepo.PathList(p.TargetDirty))).TextColor(red).FontSize(textSmall).MaxLines(3)
-			}
-			if len(p.Ignored) > 0 {
-				ui.Text(c, Tf("Move ignored files that overlap the merge: %s", gitrepo.PathList(p.Ignored))).TextColor(red).FontSize(textSmall).MaxLines(3)
-			}
-			if p.MergeHead != "" {
-				text := T("Resolve and stage conflicts in the main workspace, then finish the merge.")
-				if !a.ownsTaskMerge(f) {
-					text = T("Another merge is pending in the main workspace")
-				}
-				ui.Text(c, text).FontSize(textSmall).TextColor(muted).MaxLines(3)
-			}
+		if f.Busy {
+			f.Open = true
 		}
-		ui.TextArea(c.Key("merge-message"), &f.Message).Label(T("Merge commit message")).Placeholder(T("Merge commit message")).Height(70).Disabled(f.Busy)
-		if f.Error != "" {
-			ui.Scroll(c.Key("merge-error")).MaxHeight(78).FillWidth().Children(func() { ui.Text(c, f.Error).FontSize(textSmall).TextColor(red).Selectable() })
-		}
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			button(c, "merge-source", T("Open task workspace")).Disabled(f.Busy).OnClick(func() { f.Open = false; a.openTaskWorkspace(f.ID) })
-			button(c, "merge-target", T("Open main workspace")).Disabled(f.Busy).OnClick(func() { f.Open = false; a.tasks.Open = false; a.chooseWorktree(f.ProjectID, "") })
-			ui.Box(c).Grow(1)
-			iconButton(c, "merge-refresh", "refresh", T("Refresh")).Disabled(f.Busy || f.Loading).OnClick(func() { a.readTaskMerge(f) })
+		modal("task-merge", &f.Open, 600, func() {
+			dialogTitle(T("Review & merge"))
+			modelShow(
+				func() bool {
+					return f.Loading
+				}, func() {
+					ui.Text(T("Checking branches…")).Style(themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
+				})
+			modelShow(
+				func() bool {
+					return f.Valid
+				}, func() {
+					p := f.Plan
+					ui.Text(modelValue(func() string {
+						return p.From + " → " + p.Into
+					})).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textTitle)
+					}), style.FontWeight(600), style.MaxLines(2))
+					ui.Text(modelValue(func() string {
+						return Tf("%d commits · %d files", p.Ahead, len(p.Files))
+					})).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
+					if len(p.Files) > 0 {
+						indexedList(
+							&f.files, func() int {
+								return len(p.Files)
+							}, func(i int) {
+								ui.Text(modelValue(func() string {
+									return p.Files[i]
+								})).Style(themeStyle(func() style.Attr {
+									return style.FontSize(textSmall)
+								}), style.SingleLine(true)).Tooltip(modelValue(func() string {
+									return p.Files[i]
+								}))
+							}).Key("merge-files").Style(style.Height(90), style.Width(style.Fill))
+					}
+					modelShow(func() bool {
+						return len(p.SourceDirty) > 0
+					}, func() {
+						ui.Text(modelValue(func() string {
+							return Tf("Commit or stash task changes first: %s", gitrepo.PathList(p.SourceDirty))
+						})).Style(themeStyle(func() style.Attr {
+							return style.TextColor(red)
+						}), themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), style.MaxLines(3))
+					})
+					modelShow(func() bool {
+						return p.MergeHead == "" && len(p.TargetDirty) > 0
+					}, func() {
+						ui.Text(modelValue(func() string {
+							return Tf("Commit or stash target changes first: %s", gitrepo.PathList(p.TargetDirty))
+						})).Style(themeStyle(func() style.Attr {
+							return style.TextColor(red)
+						}), themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), style.MaxLines(3))
+					})
+					modelShow(func() bool {
+						return len(p.Ignored) > 0
+					}, func() {
+						ui.Text(modelValue(func() string {
+							return Tf("Move ignored files that overlap the merge: %s", gitrepo.PathList(p.Ignored))
+						})).Style(themeStyle(func() style.Attr {
+							return style.TextColor(red)
+						}), themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), style.MaxLines(3))
+					})
+					modelShow(func() bool {
+						return p.MergeHead != ""
+					}, func() {
+						text := T("Resolve and stage conflicts in the main workspace, then finish the merge.")
+						if !a.ownsTaskMerge(f) {
+							text = T("Another merge is pending in the main workspace")
+						}
+						ui.Text(text).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(muted)
+						}), style.MaxLines(3))
+					})
+				})
+			ui.TextArea(bindField(&f.Message)).Placeholder(T("Merge commit message")).Key("merge-message").Label(T("Merge commit message")).Style(style.Height(70)).Disabled(modelValue(
+				func() bool {
+					return f.Busy
+				}))
+			modelShow(func() bool {
+				return f.Error != ""
+			}, func() {
+				ui.ScrollView().Key("merge-error").Style(style.MaxHeight(78), style.Width(style.Fill)).Children(func() {
+					ui.Text(modelValue(func() string {
+						return f.Error
+					})).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(red)
+					})).Selectable()
+				})
+			})
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				button("merge-source", T("Open task workspace")).Disabled(modelValue(func() bool {
+					return f.Busy
+				})).OnClick(modelAction(func() { f.Open = false; a.openTaskWorkspace(f.ID) }))
+				button("merge-target", T("Open main workspace")).Disabled(modelValue(func() bool {
+					return f.Busy
+				})).OnClick(modelAction(func() { f.Open = false; a.tasks.Open = false; a.chooseWorktree(f.ProjectID, "") }))
+				ui.Box().Style(style.Grow(1))
+				iconButton("merge-refresh", "refresh", T("Refresh")).Disabled(modelValue(func() bool {
+					return f.Busy || f.Loading
+				})).OnClick(modelAction(func() { a.readTaskMerge(f) }))
+			})
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				modelShow(func() bool {
+					return a.ownsTaskMerge(f)
+				}, func() {
+					button("merge-abort", T("Abort merge")).Disabled(modelValue(func() bool {
+						return f.Busy
+					})).OnClick(modelAction(a.abortTaskMerge))
+				})
+				ui.Box().Style(style.Grow(1))
+				button("merge-close", T("Cancel")).Disabled(modelValue(func() bool {
+					return f.Busy
+				})).OnClick(modelAction(func() { f.Open = false }))
+				modelSection(func() any { return []any{f.Valid, f.Loading, f.Busy, strings.TrimSpace(f.Message) == "", f.Plan} }, func() {
+					label := T("Merge & complete")
+					blocked := !f.Valid || f.Loading || f.Busy || strings.TrimSpace(f.Message) == ""
+					if a.ownsTaskMerge(f) {
+						label = T("Finish merge")
+						blocked = blocked || len(f.Plan.Conflicts) > 0
+					} else {
+						blocked = blocked || f.Plan.MergeHead != "" || len(f.Plan.SourceDirty) > 0 || len(f.Plan.TargetDirty) > 0 || len(f.Plan.Ignored) > 0
+					}
+					if f.Valid && f.Plan.Ahead == 0 && f.Plan.MergeHead == "" {
+						label = T("Complete merged task")
+					}
+					if f.Busy {
+						label = T("Merging…")
+					}
+					primaryButton("merge-confirm", label).Disabled(blocked).OnClick(modelAction(a.mergeTask))
+				})
+			})
 		})
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			if a.ownsTaskMerge(f) {
-				button(c, "merge-abort", T("Abort merge")).Disabled(f.Busy).OnClick(a.abortTaskMerge)
-			}
-			ui.Box(c).Grow(1)
-			button(c, "merge-close", T("Cancel")).Disabled(f.Busy).OnClick(func() { f.Open = false })
-			label := T("Merge & complete")
-			blocked := !f.Valid || f.Loading || f.Busy || strings.TrimSpace(f.Message) == ""
-			if a.ownsTaskMerge(f) {
-				label = T("Finish merge")
-				blocked = blocked || len(f.Plan.Conflicts) > 0
-			} else {
-				blocked = blocked || f.Plan.MergeHead != "" || len(f.Plan.SourceDirty) > 0 || len(f.Plan.TargetDirty) > 0 || len(f.Plan.Ignored) > 0
-			}
-			if f.Valid && f.Plan.Ahead == 0 && f.Plan.MergeHead == "" {
-				label = T("Complete merged task")
-			}
-			if f.Busy {
-				label = T("Merging…")
-			}
-			primaryButton(c, "merge-confirm", label).Disabled(blocked).OnClick(a.mergeTask)
-		})
+		if f.Busy {
+			f.Open = true
+		}
 	})
-	if f.Busy {
-		f.Open = true
-	}
 }

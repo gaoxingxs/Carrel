@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"carrel/internal/remote"
-	"github.com/egoist/mygo/ui"
 )
 
 // Device navigation never writes remote entities into workspace.State. All
@@ -49,7 +48,7 @@ type deviceView struct {
 	project, checkout, session  string
 	folded                      map[string]bool
 	rows                        []deviceRow
-	list                        ui.ListState
+	list                        listView
 	chats                       map[string]*deviceConversation
 	chatID                      string
 	terminal                    *deviceTerminal
@@ -539,4 +538,15 @@ func deviceStateLabel(state remote.ConnectionState) string {
 	default:
 		return T("Offline")
 	}
+}
+
+// selectedEntry resolves the latest directory metadata without replacing a
+// terminal or conversation when only its name or running state changes.
+func (v *deviceView) selectedEntry() remote.DirectoryEntry {
+	for _, e := range v.entries {
+		if e.Kind == "session" && e.ID == v.session || v.session == "" && e.Kind == "checkout" && e.ID == v.checkout || v.session == "" && v.checkout == "" && e.Kind == "project" && e.ID == v.project {
+			return e
+		}
+	}
+	return remote.DirectoryEntry{}
 }

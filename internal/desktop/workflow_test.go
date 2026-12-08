@@ -30,6 +30,7 @@ func fakeProgram(t *testing.T, name string) {
 }
 
 func TestAgentCommandsFollowTheRegistryAndSettings(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, name := range []string{"agy", "cbc", "codex"} {
 		fakeProgram(t, name)
 	}
@@ -65,7 +66,7 @@ func TestAgentCommandsFollowTheRegistryAndSettings(t *testing.T) {
 	}
 	// Resuming goes through the registry and the setting.
 	a.findAgents()
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	waitUI(t, tt, func() bool { return a.codexBriefAllowed })
 	s := workspace.Session{ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", ExternalID: "conv-1", Name: "x"}
 	cmd, err = a.resumeCommand(s, p)
@@ -77,6 +78,7 @@ func TestAgentCommandsFollowTheRegistryAndSettings(t *testing.T) {
 // Conversations CodeBuddy Code and Antigravity CLI had outside Carrel come
 // in under their projects, and resume in their agents.
 func TestOutsideSessionsOfNewAgentsAreImported(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, name := range []string{"agy", "cbc"} {
 		fakeProgram(t, name)
 	}
@@ -109,7 +111,7 @@ func TestOutsideSessionsOfNewAgentsAreImported(t *testing.T) {
 	a.state.ActiveProject, a.open[p.ID] = p.ID, true
 	a.catalogRecords, a.catalogLoaded = items, true
 	a.mergeCatalog()
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	if !tt.HasText("整理部署说明") || !tt.HasText("改写讲稿") {
 		t.Fatal("imported sessions not in the sidebar")
 	}
@@ -123,13 +125,14 @@ func TestOutsideSessionsOfNewAgentsAreImported(t *testing.T) {
 }
 
 func TestSettingsSetAnAgentsCommand(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1300, 1000)
+	tt := newTester(t, a.view, 1300, 1000)
 	tt.Key(ui.Cmd, ui.KeyComma)
 	click(t, tt, "Agent")
 	click(t, tt, "Codex 启动命令")
 	tt.Type("codex --yolo")
-	tt.Frame()
+	publishFrame(tt)
 	if a.state.AgentCommands["Codex"] != "codex --yolo" {
 		t.Fatalf("command not kept: %v", a.state.AgentCommands)
 	}
@@ -151,7 +154,7 @@ func fileApp(t *testing.T) (*App, *ui.Tester, string) {
 	p := workspace.Project{ID: workspace.ID(), Name: "demo", Root: root}
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	waitFor(t, tt, func() bool { return len(a.fileRows) > 3 })
 	return a, tt, root
 }
@@ -167,16 +170,18 @@ func waitFor(t *testing.T, tt *ui.Tester, ok func() bool) {
 		time.Sleep(10 * time.Millisecond)
 		tt.Frame()
 	}
+	tt.Advance(250 * time.Millisecond)
 }
 
 func fileLabel(root, rel string) string { return "文件 " + root + "/" + rel }
 
 func TestFilePanelMakesRenamesAndDeletes(t *testing.T) {
+	ui.TakeTurn(t)
 	a, tt, root := fileApp(t)
 
 	// A new file goes where the person is: beside the file chosen.
 	click(t, tt, fileLabel(root, "src"))
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "新建文件")
 	if !a.fileForm.Open || a.fileForm.Dir != "src" {
 		t.Fatalf("form %+v", a.fileForm)
@@ -195,14 +200,14 @@ func TestFilePanelMakesRenamesAndDeletes(t *testing.T) {
 	if err := tt.RightClick(fileLabel(root, filepath.Join("src", "util", "strings.go"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("重命名…"); err != nil {
+	if err := chooseMenuItem(tt, "重命名…"); err != nil {
 		t.Fatal(err)
 	}
 	if a.fileForm.Name != "strings.go" {
 		t.Fatalf("rename form %+v", a.fileForm)
 	}
 	a.fileForm.Name = "text.go"
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "保存名称")
 	renamed := filepath.Join(root, "src", "util", "text.go")
 	waitFor(t, tt, func() bool { _, err := os.Stat(renamed); return err == nil })
@@ -222,6 +227,7 @@ func TestFilePanelMakesRenamesAndDeletes(t *testing.T) {
 		t.Fatal("refused rename closed the form")
 	}
 	a.fileForm.Open = false
+	publishFrame(tt)
 	tt.Advance(time.Second) // past the dialog closing
 
 	// Delete moves to the trash, once agreed, and closes the file's tab.
@@ -232,7 +238,7 @@ func TestFilePanelMakesRenamesAndDeletes(t *testing.T) {
 	if err := tt.RightClick(fileLabel(root, filepath.Join("src", "util", "text.go"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("删除"); err != nil {
+	if err := chooseMenuItem(tt, "删除"); err != nil {
 		t.Fatal(err)
 	}
 	if !a.confirmOpen {
@@ -248,13 +254,14 @@ func TestFilePanelMakesRenamesAndDeletes(t *testing.T) {
 	if err := tt.RightClick(fileLabel(root, "")); err != nil {
 		t.Fatal(err)
 	}
-	if menu := tt.Menu(); slices.Contains(menu, "删除") || slices.Contains(menu, "重命名…") || !slices.Contains(menu, "编辑项目目录…") {
+	if menu := menuItems(tt); slices.Contains(menu, "删除") || slices.Contains(menu, "重命名…") || !slices.Contains(menu, "编辑项目目录…") {
 		t.Fatalf("root menu %v", menu)
 	}
-	tt.CloseMenu()
+	closeMenu(tt)
 }
 
 func TestFileIconsByKind(t *testing.T) {
+	ui.TakeTurn(t)
 	for name, want := range map[string]string{
 		"main.go": "kind-GO", "App.tsx": "kind-TS", "app.cpp": "kind-C++", "README.md": "kind-info", "notes.md": "kind-markdown",
 		"go.sum": "kind-lock", "go.mod": "kind-package", "Dockerfile": "kind-docker", "compose.yaml": "kind-docker",
@@ -272,6 +279,7 @@ func TestFileIconsByKind(t *testing.T) {
 }
 
 func TestAgentsBoardGroupsEveryRunningAgent(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.alertDelay = 0
 	a.alertFn = func(string, string, string) {}
@@ -308,7 +316,7 @@ func TestAgentsBoardGroupsEveryRunningAgent(t *testing.T) {
 	if len(cards) != 3 || cards[0].ID != waiting || cards[1].ID != working || cards[2].ID != quiet {
 		t.Fatalf("cards %+v", cards)
 	}
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	tt.Key(appMod, ui.KeyA)
 	if !a.overviewShown() || !tt.HasText("beta") || !tt.HasText("等待你的确认") || !tt.HasText("修复登录") {
 		t.Fatal("board does not show the agents")

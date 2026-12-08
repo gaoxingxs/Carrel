@@ -32,13 +32,14 @@ func clickCommitGenerate(t *testing.T, tt *ui.Tester) {
 	// The repository watcher may still be refreshing after the dialog opens.
 	// A click on the disabled control is ignored; wait for actual UI readiness.
 	waitCommitUI(t, tt, func() bool {
-		button, ok := tt.Access(T("Generate commit message"))
+		button, ok := tt.AccessNamed(T("Generate commit message"))
 		return ok && !button.Disabled
 	})
 	click(t, tt, T("Generate commit message"))
 }
 
 func TestCommitGenerationUI(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	a.panel = panelChanges
 	a.state.LastAgent = "Codex"
@@ -53,7 +54,7 @@ func TestCommitGenerationUI(t *testing.T) {
 	waitCommitUI(t, tt, func() bool { return !a.loading })
 	click(t, tt, T("Commit…"))
 	click(t, tt, T("Commit message agent"))
-	if err := tt.ChooseMenuItem("Pi"); err != nil {
+	if err := chooseMenuItem(tt, "Pi"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second) // let the menu finish its exit transition
@@ -112,6 +113,7 @@ func TestCommitGenerationUI(t *testing.T) {
 }
 
 func TestCommitGenerationDoesNotOverwriteChanges(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, mode := range []string{"draft", "index", "head", "cancel", "repository", "error"} {
 		t.Run(mode, func(t *testing.T) {
 			a, p, tt := worktreeFixture(t)
@@ -170,7 +172,7 @@ func TestCommitGenerationDoesNotOverwriteChanges(t *testing.T) {
 				// Ensure the worker has had a chance to post its obsolete result.
 				until := time.Now().Add(300 * time.Millisecond)
 				for time.Now().Before(until) {
-					tt.Frame()
+					publishFrame(tt)
 					time.Sleep(10 * time.Millisecond)
 				}
 			} else {

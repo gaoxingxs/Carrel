@@ -7,6 +7,7 @@ import (
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -106,45 +107,78 @@ func (a *App) switchChatBranch(id string, v *chatView, branch string) {
 	}()
 }
 
-func (a *App) chatBranchDialog(c *ui.Context, id string, v *chatView) {
+func (a *App) chatBranchDialog(id string, v *chatView) {
 	f := &v.branches
-	if !f.open {
-		return
-	}
-	keep := f.busy && f.open
-	modal(c, "chat-branches-"+id, &f.open, 420, func() {
-		dialogTitle(c, T("Choose branch"))
-		ui.TextInput(c.Key("branch-filter"), &f.query).Label(T("Filter branches")).Placeholder(T("Filter branches")).FillWidth().Height(heightControl).Disabled(f.busy)
-		busy := f.loading || f.busy || a.chatBranchBusy(f.root)
-		if f.loading {
-			spinner(c, 16)
-		}
-		ui.Scroll(c.Key("branch-list")).FillWidth().MaxHeight(280).Children(func() {
-			for _, branch := range f.local {
-				if !strings.Contains(strings.ToLower(branch), strings.ToLower(f.query)) {
-					continue
-				}
-				ui.ButtonBase(c.Key(branch)).Label(Tf("Switch to branch %s", branch)).FillWidth().Height(34).PaddingX(10).Gap(8).Radius(radiusControl).Disabled(busy || branch == f.current).Children(func() {
-					icon(c, "branch").Size(14, 14).TextColor(muted)
-					ui.Text(c, branch).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
-					if branch == f.current {
-						icon(c, "check").Size(14, 14).TextColor(accentInk)
+	modal("chat-branches-"+id, &f.open, 420, func() {
+		dialogTitle(T("Choose branch"))
+		ui.TextInput(bindField(&f.query)).Placeholder(T("Filter branches")).Key("branch-filter").Label(T("Filter branches")).Style(style.Width(style.Fill), style.Height(heightControl)).Disabled(modelValue(func() bool {
+			return f.busy
+		}))
+		busy := func() bool { return f.loading || f.busy || a.chatBranchBusy(f.root) }
+		modelShow(func() bool { return f.loading }, func() { spinner(16) })
+		ui.ScrollView().Key("branch-list").Style(style.Width(style.Fill), style.MaxHeight(280)).Children(func() {
+			modelItems(func() []string {
+				var branches []string
+				for _, branch := range f.local {
+					if strings.Contains(strings.ToLower(branch), strings.ToLower(f.query)) {
+						branches = append(branches, branch)
 					}
-				}).OnClick(func() { a.switchChatBranch(id, v, branch) })
-			}
+				}
+				return branches
+			}, func(branch string) string { return branch }, func(branch string) {
+				ui.ButtonBase().Key(branch).Label(Tf("Switch to branch %s", branch)).Style(style.Width(style.Fill), style.Height(34), style.Padding(0, 10, 0, 10), style.Gap(8), style.Radius(radiusControl)).Disabled(modelValue(func() bool {
+					return busy() || branch == f.current
+				})).Children(func() {
+					icon("branch").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
+					ui.Text(branch).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textBody)
+					}), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+					if branch == f.current {
+						icon("check").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+							return style.TextColor(accentInk)
+						}))
+					}
+				}).OnClick(modelAction(func() { a.switchChatBranch(id, v, branch) }))
+			})
 		})
-		if !f.loading && f.err == "" && len(f.local) == 0 {
-			ui.Text(c, T("No local branches")).FontSize(textSmall).TextColor(muted)
-		}
-		if busy && !f.loading && !f.busy {
-			ui.Text(c, T("Wait for the agent or Git operation to finish")).FontSize(textSmall).TextColor(muted)
-		}
-		if f.err != "" {
-			ui.Text(c, f.err).FontSize(textSmall).TextColor(red).FillWidth().Selectable()
-		}
-		ui.Row(c).Justify(ui.End).Children(func() { button(c, "branch-close", T("Close")).Disabled(f.busy).OnClick(func() { f.open = false }) })
+		modelShow(
+			func() bool {
+				return !f.loading && f.err == "" && len(f.local) == 0
+			}, func() {
+				ui.Text(T("No local branches")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}))
+			})
+		modelShow(
+			func() bool {
+				return busy() && !f.loading && !f.busy
+			}, func() {
+				ui.Text(T("Wait for the agent or Git operation to finish")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}))
+			})
+		modelShow(
+			func() bool {
+				return f.err != ""
+			}, func() {
+				ui.Text(modelValue(func() string {
+					return f.err
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(red)
+				}), style.Width(style.Fill)).Selectable()
+			})
+		ui.Row().Style(style.Justify(style.End)).Children(func() {
+			button("branch-close", T("Close")).Disabled(modelValue(func() bool {
+				return f.busy
+			})).OnClick(modelAction(func() { f.open = false }))
+		})
 	})
-	if keep {
-		f.open = true
-	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -156,29 +157,33 @@ func (a *App) checkoutRows(rows []sidebarRow, p *workspace.Project, indices []in
 	return rows, total
 }
 
-func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
+func (a *App) checkoutHeader(g *checkoutGroup, count int) {
 	name := g.Label
 	if g.Key.cwd == "" && name == "" {
 		name = T("Main checkout")
 	}
 	selected := a.state.ActiveProject == g.Key.project && a.selectedWorktree() == g.Key.cwd
-	ui.Row(c.Key(g.MoreKey)).Height(heightRow).Padding(0, 0, 0, sessionIndent).Gap(2).Children(func() {
-		ui.Box(c).Absolute().Left(guideX).Top(-1).Bottom(0).Width(1).Background(fg.Alpha(.08)).IgnoreInput(true)
-		turn := float32(90)
+	ui.Row().Key(g.MoreKey).Style(style.Height(heightRow), style.Padding(0, 0, 0, sessionIndent), style.Gap(2)).Children(func() {
+		ui.Box().Style(style.Position(style.Absolute), style.Left(guideX), style.Top(-1), style.Bottom(0), style.Width(1), themeStyle(func() style.Attr {
+			return style.Background(fg.Alpha(.08))
+		})).IgnoreInput(true)
+
 		label := Tf("Collapse worktree %s", name)
 		if a.checkoutCollapsed[g.Key] {
-			turn = 0
+
 			label = Tf("Expand worktree %s", name)
 		}
-		ui.ButtonBase(c.Key("fold")).Label(label).Size(18, heightDense).Center().TextColor(faint).Children(func() {
-			chevron := icon(c, "chevron").Size(11, 11)
-			chevron.Rotate(chevron.AnimateTo("turn", turn, ui.Snappy))
-		}).OnClick(func() {
+		ui.ButtonBase().Key("fold").Label(label).Style(style.Width(18), style.Height(heightDense), style.Align(style.Center), style.Justify(style.Center), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		})).Children(func() {
+			chevron := icon("chevron").Style(style.Width(11), style.Height(11))
+			foldChevron(chevron, func() bool { return !a.checkoutCollapsed[g.Key] })
+		}).OnClick(modelAction(func() {
 			if a.checkoutCollapsed == nil {
 				a.checkoutCollapsed = map[checkoutKey]bool{}
 			}
 			a.checkoutCollapsed[g.Key] = !a.checkoutCollapsed[g.Key]
-		})
+		}))
 		w := a.state.Worktree(g.Key.project, g.Key.cwd)
 		removable := removableWorktree(w)
 		unusable := a.worktrees.Busy
@@ -196,57 +201,93 @@ func (a *App) checkoutHeader(c *ui.Context, g *checkoutGroup, count int) {
 		}
 		addKey := "new-in-checkout-" + g.MoreKey
 		// The row is lit as a whole: its buttons lie in it.
-		item := ui.Row(c.Key("item")).Height(heightRow).Grow(1).MinWidth(0).Padding(0, 2, 0, 0).Radius(radiusControl).Background(fillHover.Alpha(0))
+		item := ui.Row().Key("item").Style(style.Height(heightRow), style.Grow(1), style.MinWidth(0), style.Padding(0, 2, 0, 0), style.Radius(radiusControl), themeStyle(func() style.Attr {
+			return style.Background(fillHover.Alpha(0))
+		}))
 		// One selection in the sidebar: the checkout only when the session
 		// in front is not listed under it.
 		front := a.frontSession()
 		if selected && (a.checkoutCollapsed[g.Key] || front == nil || front.ProjectID != g.Key.project || a.checkoutFor(*front) != g.Key.cwd) {
-			item.Background(fillSelected)
-		} else if item.Hovered() {
-			item.Background(fillHover)
+			item.Style(themeStyle(func() style.Attr {
+				return style.Background(fillSelected)
+			}))
+		} else {
+			item.Style(themeStyle(func() style.
+				Attr {
+				return style.Hover(
+
+					style.Background(fillHover))
+			}))
 		}
-		item.Transition(fade).Children(func() {
-			e := ui.ButtonBase(c.Key("checkout")).Label(Tf("Switch to worktree %s", name)).Tooltip(g.Path).Height(heightRow).Grow(1).MinWidth(0).Padding(0, 6).Gap(6).TextColor(muted).Disabled(unusable)
-			if selected || item.Hovered() {
-				e.TextColor(fg)
+
+		hovered := hoverSignal(item)
+		item.Style(fade).Children(func() {
+			e := ui.ButtonBase().Key("checkout").Label(Tf("Switch to worktree %s", name)).Tooltip(g.Path).Style(style.Height(heightRow), style.Grow(1), style.MinWidth(0), style.Padding(0, 6), style.Gap(6), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			})).Disabled(unusable)
+			item.Group()
+			e.Style(themeStyle(func() style.Attr {
+				return style.GroupHover(style.TextColor(fg))
+			}))
+			if selected {
+				e.Style(themeStyle(func() style.Attr {
+					return style.TextColor(fg)
+				}))
 			}
 			e.Children(func() {
-				icon(c, "branch").Size(13, 13)
-				ui.Text(c, name).SingleLine().FontSize(textSmall).Shrink(1).MinWidth(0)
+				icon("branch").Style(style.Width(13), style.Height(13))
+				ui.Text(name).Style(style.SingleLine(true), themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), style.Shrink(1), style.MinWidth(0))
 				if g.Key.cwd == "" {
-					ui.Text(c, T("Main")).FontSize(textMicro).TextColor(faint)
+					ui.Text(T("Main")).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
 				}
-				ui.Box(c).Grow(1)
+				ui.Box().Style(style.Grow(1))
 				// Folded, the worktree still says what its agents are doing.
 				if a.checkoutCollapsed[g.Key] {
-					activityMarks(c, a.checkoutActivity[g.Key])
+					activityMarks(a.checkoutActivity[g.Key])
 				}
-			}).OnClick(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) })
+			}).OnClick(modelAction(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) }))
 			contextMenu(e, func(m *ui.Menu) {
-				if m.Item(T("New terminal")).Icon(menuIcon("plus")).Disabled(unusable).Chosen() {
+				m.Item(T("New terminal")).Icon(menuIcon("plus")).Disabled(unusable).OnClick(modelAction(func() {
 					newTerminal()
-				}
-				if removable && m.Item(T("Remove worktree")).Icon(menuIcon("trash")).Disabled(a.worktreeLaunchBlocked()).Chosen() {
-					remove()
+				}))
+				if removable {
+					m.Item(T("Remove worktree")).Icon(menuIcon("trash")).Disabled(a.worktreeLaunchBlocked()).OnClick(modelAction(func() {
+						remove()
+					}))
 				}
 				m.Separator()
-				if m.Item(T("Worktrees")).Icon(menuIcon("branch")).Chosen() {
+				m.Item(T("Worktrees")).Icon(menuIcon("branch")).OnClick(modelAction(func() {
 					a.openProjectWorktrees(g.Key.project)
+				}))
+			})
+			ui.Dynamic(func() {
+				currentModel().version.Get()
+				switch {
+				case hovered.Get() || a.addMenuShown(addKey):
+					if !unusable {
+						a.addButton(addKey, name, 22, inCheckout)
+					}
+					if removable {
+						iconButton("remove-checkout", "trash", Tf("Remove worktree %s", name)).Style(style.Width(22), style.Height(22)).Disabled(modelValue(func() bool {
+							return a.worktreeLaunchBlocked()
+						})).OnClick(modelAction(remove))
+					}
+				case a.checkoutCollapsed[g.Key] && count > 0:
+					ui.Box().Key("count").Style(style.Width(22), style.Height(22), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Textf("%d", count).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textMicro)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						})).ContentTransition(ui.ContentTransition{Numeric: true})
+					})
 				}
 			})
-			switch {
-			case item.Hovered() || a.addMenuShown(addKey):
-				if !unusable {
-					a.addButton(c, addKey, name, 22, inCheckout)
-				}
-				if removable {
-					iconButton(c, "remove-checkout", "trash", Tf("Remove worktree %s", name)).Size(22, 22).Disabled(a.worktreeLaunchBlocked()).OnClick(remove)
-				}
-			case a.checkoutCollapsed[g.Key] && count > 0:
-				ui.Box(c.Key("count")).Size(22, 22).Center().Children(func() {
-					ui.Textf(c, "%d", count).FontSize(textMicro).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
-				})
-			}
 		})
 	})
 }

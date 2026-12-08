@@ -4,132 +4,201 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // tabs are the Agents board, the project's terminals, then the files it has
 // open in tabs, in the title bar.
-func (a *App) tabs(c *ui.Context) {
-	index := 0
-	beside, _ := a.besideTerminal()
-	if a.overview || a.newChat.Open || a.tasks.Open || a.usage.Open {
-		beside = ""
-	}
-	for _, t := range a.terminals {
-		if t.ProjectID != a.state.ActiveProject || !a.inCurrentWorktree(t) {
-			continue
-		}
-		index++
-		name := t.Name
-		if t.Agent == "Shell" {
-			name = Tf("Terminal %d", index)
-		}
-		l := a.live[t.ID]
-		name = a.terminalTitle(t.ID, name)
-		front := a.state.ActiveSession == t.ID && a.preview == nil && !a.overview && !a.newChat.Open && !a.tasks.Open && !a.usage.Open
-		tab := tabLook(c, t.ID, front, t.ID == beside)
-		tab.Children(func() {
-			tabMarks(c, front, t.ID == beside)
-			e := ui.ButtonBase(c.Key("select")).Label(Tf("Terminal tab %s", name)).Height(28).Gap(8).TextColor(muted)
-			if front {
-				e.TextColor(fg)
-			} else if t.ID == beside || tab.Hovered() {
-				e.TextColor(fg.Mix(muted, .3))
+func (a *App) tabs() {
+	modelItems(a.projectTabs, func(id string) string { return id }, func(id string) {
+		modelSection(func() any {
+			t := a.terminalInfo(id)
+			if t == nil {
+				return nil
 			}
-			contextMenu(e, func(m *ui.Menu) {
-				if m.Item(T("Open on the right")).Icon(menuIcon("split")).Disabled(t.ID == a.state.ActiveSession || t.ID == beside).Chosen() {
-					a.openBeside(t.ID)
+			l := a.live[id]
+			var status any
+			if l != nil {
+				status = []any{l.Detected, l.Status, l.Running, l.History}
+			}
+			return []any{*t, status, a.state.ActiveSession, a.preview, a.splitID, a.overview, a.newChat.Open, a.tasks.Open, a.usage.Open, a.terminalTitle(id, t.Name)}
+		}, func() {
+			t := a.terminalInfo(id)
+			if t == nil {
+				return
+			}
+			index := slices.Index(a.projectTabs(), id) + 1
+			beside, _ := a.besideTerminal()
+			if a.overview || a.newChat.Open || a.tasks.Open || a.usage.Open {
+				beside = ""
+			}
+
+			name := t.Name
+			if t.Agent == "Shell" {
+				name = Tf("Terminal %d", index)
+			}
+			l := a.live[t.ID]
+			name = a.terminalTitle(t.ID, name)
+			front := a.state.ActiveSession == t.ID && a.preview == nil && !a.overview && !a.newChat.Open && !a.tasks.Open && !a.usage.Open
+			tab := tabLook(t.ID, front, t.ID == beside).Group()
+			hovered := hoverSignal(tab)
+			tab.Children(func() {
+				tabMarks(front, t.ID == beside)
+				e := ui.ButtonBase().Key("select").Label(Tf("Terminal tab %s", name)).Style(style.Height(28), style.Gap(8), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}))
+				if front {
+					e.Style(themeStyle(func() style.Attr {
+						return style.TextColor(fg)
+					}))
+				} else if t.ID == beside {
+					e.Style(themeStyle(func() style.Attr {
+						return style.TextColor(fg.Mix(muted, .3))
+					}))
 				}
-				if beside != "" && m.Item(T("Close split")).Icon(menuIcon("close")).Chosen() {
-					a.splitID = ""
-				}
-				m.Separator()
-				if s := a.state.Session(t.ID); s != nil && m.Item(resumeLabel(*s)).Icon(menuIcon("play")).Disabled(l != nil && l.Running).Chosen() {
-					a.restartSession(s.ID)
-				}
-				if m.Item(T("Stop process")).Icon(menuIcon("stop")).Disabled(l == nil || !l.Running).Chosen() {
-					a.ask(T("Stop this terminal's process?"), func() { a.stopLocalTerminal(t.ID, true) })
-				}
-			})
-			e.Transition(fade).Children(func() {
-				if l != nil && l.Detected.Name != "" {
-					agentIcon(c, l.Detected.Name, 18)
-				} else {
-					icon(c, "terminal").Size(14, 14)
-				}
-				ui.Text(c, name).FontSize(textBody).SingleLine().MaxWidth(170)
-			}).OnClick(func() { a.selectTab(t.ID) })
-			// The close button takes the place of the status dot under the pointer.
-			ui.Box(c.Key("end")).Size(20, 20).Center().Shrink(0).Children(func() {
-				if front || tab.Hovered() || l == nil {
-					iconButton(c, "close", "close", Tf("Close terminal %s", name)).Size(20, 20).OnClick(func() {
-						if l != nil && l.Running && l.Detected.Name != "" {
-							a.ask(T("Close the terminal and stop the agent in it?"), func() { a.stopLocalTerminal(t.ID, false) })
-						} else {
-							a.stopLocalTerminal(t.ID, false)
-						}
+				contextMenu(e, func(m *ui.Menu) {
+					m.Item(T("Open on the right")).Icon(menuIcon("split")).Disabled(t.ID == a.state.ActiveSession || t.ID == beside).OnClick(modelAction(func() {
+						a.openBeside(t.ID)
+					}))
+					if beside != "" {
+						m.Item(T("Close split")).Icon(menuIcon("close")).OnClick(modelAction(func() {
+							a.splitID = ""
+						}))
+					}
+					m.Separator()
+					if s := a.state.Session(t.ID); s != nil {
+						m.Item(resumeLabel(*s)).Icon(menuIcon("play")).Disabled(l != nil && l.Running).OnClick(modelAction(func() {
+							a.restartSession(s.ID)
+						}))
+					}
+					m.Item(T("Stop process")).Icon(menuIcon("stop")).Disabled(l == nil || !l.Running).OnClick(modelAction(func() {
+						a.ask(T("Stop this terminal's process?"), func() { a.stopLocalTerminal(t.ID, true) })
+					}))
+				})
+				e.Style(themeStyle(func() style.Attr {
+					return style.GroupHover(style.TextColor(fg.Mix(muted, .3)))
+				}), fade).Children(func() {
+					if l != nil && l.Detected.Name != "" {
+						agentIcon(l.Detected.Name, 18)
+					} else {
+						icon("terminal").Style(style.Width(14), style.Height(14))
+					}
+					ui.Text(name).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textBody)
+					}), style.SingleLine(true), style.MaxWidth(170))
+				}).OnClick(modelAction(func() { a.selectTab(t.ID) }))
+				// The close button takes the place of the status dot under the pointer.
+				ui.Box().Key("end").Style(style.Width(20), style.Height(20), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+					ui.Show(func() bool { return front || hovered.Get() || l == nil }, func() {
+						iconButton("close", "close", Tf("Close terminal %s", name)).Style(style.Width(20), style.Height(20)).OnClick(modelAction(func() {
+							if l != nil && l.Running && l.Detected.Name != "" {
+								a.ask(T("Close the terminal and stop the agent in it?"), func() { a.stopLocalTerminal(t.ID, false) })
+							} else {
+								a.stopLocalTerminal(t.ID, false)
+							}
+						}))
+					}, func() {
+						statusDot(l.Status, 6)
 					})
-				} else {
-					statusDot(c, l.Status, 6)
-				}
+				})
 			})
 		})
-	}
-	for _, p := range a.fileTabs {
-		if p.ProjectID != a.state.ActiveProject || p.Worktree != a.selectedWorktree() {
-			continue
-		}
-		front := a.preview == p && !a.newChat.Open && !a.tasks.Open && !a.usage.Open
-		tab := tabLook(c, p, front, false)
-		tab.Children(func() {
-			tabMarks(c, front, false)
-			e := ui.ButtonBase(c.Key("select")).Label(Tf("File tab %s", p.Title)).Height(28).Gap(8).TextColor(muted)
-			if front {
-				e.TextColor(fg)
-			} else if tab.Hovered() {
-				e.TextColor(fg.Mix(muted, .3))
+	})
+	modelItems(func() []*preview {
+		var tabs []*preview
+		for _, p := range a.fileTabs {
+			if p.ProjectID == a.state.ActiveProject && p.Worktree == a.selectedWorktree() {
+				tabs = append(tabs, p)
 			}
-			e.Transition(fade).Children(func() {
-				fileGlyph(c, p.Doc.Path, 14)
-				ui.Text(c, p.Title).FontSize(textBody).SingleLine().MaxWidth(200)
-			}).Tooltip(p.Doc.Path).OnClick(func() { a.hideUsage(); a.tasks.Open = false; a.newChat.Open = false; a.preview = p })
-			ui.Box(c.Key("end")).Size(20, 20).Center().Shrink(0).Children(func() {
-				if front || tab.Hovered() || !p.Doc.dirty() {
-					iconButton(c, "close", "close", Tf("Close %s", p.Title)).Size(20, 20).OnClick(func() { a.closeFileTab(p) })
+		}
+		return tabs
+	}, func(p *preview) *preview { return p }, func(p *preview) {
+		modelSection(func() any {
+			return []any{p.Title, p.Doc.dirty(), a.preview == p, a.newChat.Open, a.tasks.Open, a.usage.Open}
+		}, func() {
+
+			front := a.preview == p && !a.newChat.Open && !a.tasks.Open && !a.usage.Open
+			tab := tabLook(p, front, false).Group()
+			hovered := hoverSignal(tab)
+			tab.Children(func() {
+				tabMarks(front, false)
+				e := ui.ButtonBase().Key("select").Label(modelValue(func() string {
+					return Tf("File tab %s", p.Title)
+				})).Style(style.Height(28), style.Gap(8), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}))
+				if front {
+					e.Style(themeStyle(func() style.Attr {
+						return style.TextColor(fg)
+					}))
 				} else {
-					ui.Box(c).Size(7, 7).Radius(4).Background(muted).Tooltip(T("Unsaved"))
+					tab.Group()
+					e.Style(themeStyle(func() style.Attr {
+						return style.GroupHover(style.TextColor(fg.Mix(muted, .3)))
+					}))
 				}
+				e.Style(themeStyle(func() style.Attr {
+					return style.GroupHover(style.TextColor(fg.Mix(muted, .3)))
+				}), fade).Children(func() {
+					fileGlyph(p.Doc.Path, 14)
+					ui.Text(modelValue(func() string {
+						return p.Title
+					})).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textBody)
+					}), style.SingleLine(true), style.MaxWidth(200))
+				}).Tooltip(modelValue(func() string {
+					return p.Doc.Path
+				})).OnClick(modelAction(func() { a.hideUsage(); a.tasks.Open = false; a.newChat.Open = false; a.preview = p }))
+				ui.Box().Key("end").Style(style.Width(20), style.Height(20), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+					ui.Show(func() bool { return front || hovered.Get() || !p.Doc.dirty() }, func() {
+						iconButton("close", "close", modelValue(func() string {
+							return Tf("Close %s", p.Title)
+						})).Style(style.Width(20), style.Height(20)).OnClick(modelAction(func() { a.closeFileTab(p) }))
+					}, func() {
+						ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), themeStyle(func() style.Attr {
+							return style.Background(muted)
+						})).Tooltip(T("Unsaved"))
+					})
+				})
 			})
 		})
-	}
+	})
 }
 
 // tabLook is a tab's row, which grows in and collapses out.
-func tabLook(c *ui.Context, key any, front, beside bool) ui.Element {
-	tab := ui.Row(c.Key(key)).Height(28).Padding(0, 4, 0, 10).Gap(4).Radius(radiusControl).Background(fg.Alpha(0))
-	if !front && tab.Hovered() {
-		tab.Background(fillHover)
+func tabLook(key any, front, beside bool) ui.Element {
+	tab := ui.Row().Key(key).Style(style.Height(28), style.Padding(0, 4, 0, 10), style.Gap(4), style.Radius(radiusControl), themeStyle(func() style.Attr {
+		return style.Background(fg.Alpha(0))
+	}))
+	if !front {
+		tab.Style(themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover))
+		}))
 	}
-	return tab.Transition(tabMotion)
+	return tab.Style(tabMotion)
 }
 
 // tabMarks: the tab in front lies on a card that slides from tab to tab;
 // the one beside it is underlined.
-func tabMarks(c *ui.Context, front, beside bool) {
+func tabMarks(front, beside bool) {
 	if front {
-		mark := ui.Box(c.Key("mark")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(radiusControl).Background(tabFront()).Border(1, edge).
-			IgnoreInput(true).ZIndex(-1).Transition(ui.ElementTransition{Animation: &slide, Match: tabMark{}})
+		mark := ui.Box().Key("mark").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.Radius(radiusControl), style.Background(tabFront()), style.BorderWidth(1), themeStyle(func() style.Attr {
+			return style.BorderColor(edge)
+		}), style.ZIndex(-1), ui.Animate(&ui.Transition{Animation: slide, Position: true, Size: true, Colors: true, Shadow: true, Match: tabMark{}})).IgnoreInput(true)
 		if !dark {
-			mark.Shadow(0, 1, 3, 0, ui.RGBA(15, 23, 42, .08))
+			mark.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(15, 23, 42, .08)}))
 		}
 	} else if beside {
-		ui.Box(c.Key("beside-mark")).Absolute().Left(10).Right(10).Bottom(1).Height(2).Radius(1).Background(faint).IgnoreInput(true)
+		ui.Box().Key("beside-mark").Style(style.Position(style.Absolute), style.Left(10), style.Right(10), style.Bottom(1), style.Height(2), style.Radius(1), themeStyle(func() style.Attr {
+			return style.Background(faint)
+		})).IgnoreInput(true)
 	}
 }
 
 // tabFront is the card under the tab in front: the panes' canvas, a
 // shade off the ground, as the pane it opens.
-func tabFront() ui.Color {
+func tabFront() style.Color {
 	return bgCenter
 }
 

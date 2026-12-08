@@ -19,6 +19,7 @@ import (
 // and the agents' commands in Settings, in English, for reviewing them:
 // CARREL_SHOTS is the folder the pictures go to.
 func TestScreenshotBoardFilesSettings(t *testing.T) {
+	ui.TakeTurn(t)
 	dir := os.Getenv("CARREL_SHOTS")
 	if dir == "" {
 		t.Skip()
@@ -88,49 +89,49 @@ func TestScreenshotBoardFilesSettings(t *testing.T) {
 		a.setStatus(k2, a.live[k2], agentStatus{State: "working"})
 		a.setStatus(d1, a.live[d1], agentStatus{State: "done"})
 		a.live[k2].title = "✳ Reading internal/desktop/sessions.go"
-		tt := ui.NewTester(a.view, 1440, 900)
+		tt := newTester(t, a.view, 1440, 900)
 		waitFor(t, tt, func() bool { return len(a.fileRows) > 10 })
 		a.fileSel = treeKey(root, "main.go")
 		a.showOverview()
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		shot(t, tt, filepath.Join(dir, "board-"+theme+".png"))
 
 		a.panel = panelChanges
-		tt.Frame()
+		publishFrame(tt)
 		waitFor(t, tt, func() bool { return len(a.git.Changes) >= 30 })
 		a.overview = false
 		a.panel = panelChanges
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		if r, ok := tt.Find("part05.go"); ok {
-			tt.Move(r.X, r.Y) // the bars show under the pointer
-			tt.Wheel(r.X, r.Y, 0, -40)
+			tt.MoveTo(ui.Point{X: r.X, Y: r.Y}) // the bars show under the pointer
+			tt.Wheel(ui.Point{X: r.X, Y: r.Y}, 0, -40, true, 0)
 		}
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(300 * time.Millisecond)
 		shot(t, tt, filepath.Join(dir, "changes-"+theme+".png"))
 
 		a.panel = panelFiles
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		shot(t, tt, filepath.Join(dir, "files-"+theme+".png"))
 
 		tt.Key(ui.Cmd, ui.KeyComma)
 		a.settings.commands["Codex"] = ptr("codex --yolo")
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
-		tt.Move(720, 400)
-		tt.Wheel(720, 400, 0, 900)
-		tt.Frame()
+		tt.MoveTo(ui.Point{X: 720, Y: 400})
+		tt.Wheel(ui.Point{X: 720, Y: 400}, 0, 900, true, 0)
+		publishFrame(tt)
 		tt.Advance(300 * time.Millisecond)
 		shot(t, tt, filepath.Join(dir, "settings-"+theme+".png"))
 		a.settingsOpen = false
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 
 		a.newSessionForm()
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		shot(t, tt, filepath.Join(dir, "new-session-"+theme+".png"))
 	}

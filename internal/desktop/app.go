@@ -118,13 +118,15 @@ type historyWrite struct {
 }
 
 type App struct {
+	uiModel         *viewModel
+	uiContext       atomic.Pointer[ui.Context]
 	iconSynced      bool
 	iconDark        bool
 	iconApply       func(isDark bool, payload []byte)
 	searchIndex     *conversationsearch.Index
 	contentRevision uint64
 	sideSearch      contentSearch
-	searchList      ui.ListState
+	searchList      listView
 	usage           usagePanel
 	daily           dailyPanel
 	chats           map[string]*chatView
@@ -166,6 +168,7 @@ type App struct {
 	store           *workspace.Store
 	win             *mygo.Window
 	theme           *ui.Theme
+	systemDark      bool
 	ctx             context.Context
 	cancel          context.CancelFunc
 	closing         atomic.Bool
@@ -211,7 +214,7 @@ type App struct {
 	changeFolds  map[string]bool
 	foldsChanged int
 	sessionTree  changeRows
-	sessionList  ui.ListState
+	sessionList  listView
 	changePanel  changesPanel
 	// commit is the commit the graph panel shows, nil for the graph.
 	commit         *commitView
@@ -244,11 +247,11 @@ type App struct {
 	fileLoading          map[string]bool
 	fileErrors           map[string]string
 	fileRows             []treeNode
-	sideList             ui.ListState
+	sideList             listView
 	rows                 []sidebarRow  // reused each frame
 	sideItems            []sidebarItem // reused each frame
 	sessionOrder         []int
-	fileList             ui.ListState
+	fileList             listView
 	// fileSel is the row chosen in the file tree, by treeKey; fileForm
 	// names a file or folder to make or rename.
 	fileSel  string
@@ -338,7 +341,7 @@ type App struct {
 	phone                        phoneState
 	devices                      deviceState
 	palette                      commandPalette
-	paletteList                  ui.ListState
+	paletteList                  listView
 	// addMenu is the + button whose menu of terminal and agents is open.
 	addMenu struct {
 		key  string
@@ -550,7 +553,7 @@ func Run(data, legacy, project, smoke string) error {
 		a.win.OnClosed(a.shutdown)
 		a.focused = a.win.IsFocused()
 		a.alertFn = a.showAlert
-		a.win.OnBlur(func() { a.focused = false })
+		a.win.OnBlur(func() { a.post(func() { a.focused = false }) })
 		if smoke != "" {
 			a.discoveryRoots = &agents.Roots{Codex: filepath.Join(a.store.Dir, "fixture-codex"), Claude: filepath.Join(a.store.Dir, "fixture-claude")}
 		}
@@ -569,15 +572,17 @@ func Run(data, legacy, project, smoke string) error {
 			}
 		}
 		a.win.OnFocus(func() {
-			a.focused = true
-			a.markSeen()
-			if time.Since(a.lastRefresh) > 2*time.Second {
-				a.findAgents()
-				a.findOpeners()
-				a.refresh()
-				a.refreshCatalog()
-				a.rediscoverWorktrees("")
-			}
+			a.post(func() {
+				a.focused = true
+				a.markSeen()
+				if time.Since(a.lastRefresh) > 2*time.Second {
+					a.findAgents()
+					a.findOpeners()
+					a.refresh()
+					a.refreshCatalog()
+					a.rediscoverWorktrees("")
+				}
+			})
 		})
 		if a.state.Project(a.state.ActiveProject) == nil && len(a.state.Projects) > 0 {
 			a.state.ActiveProject = a.state.Projects[0].ID
@@ -639,12 +644,11 @@ func (a *App) post(fn func()) {
 		// Drain on the main event loop too, so alerts, phone input and worker
 		// acknowledgements keep flowing. Coalesce dispatches, never block a
 		// worker on the UI thread during shutdown.
-		if a.win != nil && a.updateScheduled.CompareAndSwap(false, true) {
-			go mygo.RunOnMain(func() {
+		if c := a.uiContext.Load(); c != nil && a.updateScheduled.CompareAndSwap(false, true) {
+			c.Post(func() {
 				a.updateScheduled.Store(false)
 				if !a.closing.Load() {
 					a.drain()
-					a.win.Invalidate()
 				}
 			})
 		}
@@ -653,14 +657,47 @@ func (a *App) post(fn func()) {
 }
 func (a *App) drain() {
 	if a.drainUpdates() {
+		if a.uiModel != nil {
+			a.uiModel.publish()
+			return
+		}
 		a.syncTaskTracking()
 		a.syncAgentActivities()
 		a.syncPhone()
 	}
 }
 
-// A paint publishes after its own state updates; the native event loop uses
-// drain to keep background consumers current even when painting is paused.
+// prepareView publishes a complete model snapshot after an input or worker
+// event. It runs on the UI thread even when the window is not being painted.
+func (a *App) prepareView() {
+	a.rebuildFrameIndexes()
+	defer a.clearFrameIndexes()
+	a.syncChatViews()
+	a.syncDeviceConversation()
+	a.syncSearch()
+	if p := a.currentProject(); p != nil && a.panel == panelFiles && a.showRight {
+		a.syncFileSearch(p.Roots())
+	}
+	a.releaseDocuments()
+	a.syncTaskTracking()
+	a.taskGroups()
+	a.markSeen()
+	a.syncAgentActivities()
+	a.followTheme()
+	a.syncPhone()
+	a.autoSave()
+	if a.uiModel != nil {
+		c := a.uiModel.context
+		c.SetTheme(a.theme)
+		if a.toast {
+			a.toast = false
+			c.Toast(a.message)
+		}
+	}
+}
+
+// Drain queued worker results on the native event loop, including while
+// painting is paused. The caller publishes once after the batch.
 func (a *App) drainUpdates() bool {
 	updated := false
 	for {

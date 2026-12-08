@@ -15,6 +15,7 @@ import (
 	"carrel/internal/agents"
 	"carrel/internal/usage"
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -266,35 +267,39 @@ func usagePercent(n, d int64) string {
 }
 
 // usageButton sits at the sidebar's foot, lit while usage is open.
-func (a *App) usageButton(c *ui.Context) {
-	b := iconButton(c, "usage-button", "usage", T("Usage"))
+func (a *App) usageButton() {
+	b := iconButton("usage-button", "usage", T("Usage"))
 	if a.usage.Open {
-		b.Background(fillActive).TextColor(accentInk)
+		b.Style(themeStyle(func() style.Attr {
+			return style.Background(fillActive)
+		})).Style(themeStyle(func() style.Attr {
+			return style.TextColor(accentInk)
+		}))
 	}
-	b.OnClick(func() {
+	b.OnClick(modelAction(func() {
 		if a.usage.Open {
 			a.hideUsage()
 		} else {
 			a.showUsage()
 		}
-	})
+	}))
 }
 
 // usagePeriods are the periods the page shows, in days.
 var usagePeriods = []int{1, 7, 30, 90}
 
-func (a *App) usageView(c *ui.Context) {
+func (a *App) usageView() {
 	u := &a.usage
-	if a.focused && u.Loaded && !u.Busy {
-		if time.Since(u.lastScan) >= 10*time.Second {
+	repeatEvery(10*time.Second, modelAction(func() {
+		if a.focused && u.Loaded && !u.Busy {
 			a.refreshUsage(true)
 		}
-		c.After(10 * time.Second)
-	}
-	body := card(ui.Column(c.Key("usage-panel")).Fill().MinWidth(0).MinHeight(0), bgCenter)
-	compact := body.Bounds().W < 760
+	}))
+	body := card(ui.Column().Key("usage-panel").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)), &bgCenter)
+	size := body.Size()
+	compactValue := ui.NewMemo(func() bool { return size.Get().Width < 760 })
 	body.Children(func() {
-		pageHeader(c, "usage-head", T("Usage"), func() {
+		pageHeader("usage-head", T("Usage"), func() {
 			period := max(0, slices.Index(usagePeriods, u.Days))
 			labels := make([]string, len(usagePeriods))
 			for i, days := range usagePeriods {
@@ -303,70 +308,96 @@ func (a *App) usageView(c *ui.Context) {
 					labels[i] = T("Today")
 				}
 			}
-			segmented(c.Key("usage-period"), &period, labels...).Label(T("Usage period")).Shrink(0).OnChange(func() {
+			segmented(&period, labels...).Label(T("Usage period")).Style(style.NoShrink(true)).OnChange(modelAction(func() {
 				u.Days = usagePeriods[period]
 				a.refreshUsage(false)
+			}))
+			ui.Spacer()
+			modelShow(func() bool { return u.Busy }, func() {
+				ui.Text(T("Updating…")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}), style.SingleLine(true))
 			})
-			ui.Spacer(c)
-			if u.Busy {
-				ui.Text(c, T("Updating…")).FontSize(textSmall).TextColor(faint).SingleLine()
-			}
-			iconButton(c, "usage-refresh", "refresh", T("Refresh usage")).Disabled(u.Busy).OnClick(func() { a.refreshUsage(true) })
-			iconButton(c, "usage-close", "close", T("Close usage")).OnClick(a.hideUsage)
+			iconButton("usage-refresh", "refresh", T("Refresh usage")).Disabled(modelValue(func() bool { return u.Busy })).OnClick(modelAction(func() { a.refreshUsage(true) }))
+			iconButton("usage-close", "close", T("Close usage")).OnClick(modelAction(a.hideUsage))
 		})
-		ui.Row(c.Key("usage-filters")).Shrink(0).Padding(0, 22, 16, 22).Gap(8).Children(func() { a.usageFilters(c, compact) })
-		if !u.Loaded {
-			ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Children(func() {
-				emptyIcon(c, "usage", muted)
-				ui.Text(c, T("Reading local usage…")).FontSize(textLabel).TextColor(muted)
+		ui.Row().Key("usage-filters").Style(style.NoShrink(true), style.Padding(0, 22, 16, 22), style.Gap(8)).Children(func() {
+			ui.DynamicOn(compactValue.Get, func(compact bool) {
+				modelSection(func() any {
+					return []any{u.Agent, u.Project, u.Model, slices.Clone(u.models), slices.Clone(a.state.Projects)}
+				}, func() { a.usageFilters(compact) })
 			})
-			return
-		}
-		ui.Scroll(c.Key("usage-scroll")).Grow(1).FillWidth().MinHeight(0).Padding(0, 22, 22, 22).Children(func() {
-			ui.Column(c.Key("usage-content")).FillWidth().Gap(14).Children(func() {
-				if u.report.Total.Requests == 0 {
-					ui.Column(c.Key("usage-empty")).FillWidth().Padding(56, 12).Center().Gap(10).Radius(radiusSurface).Border(1, edge).Children(func() {
-						emptyIcon(c, "usage", faint)
-						ui.Text(c, T("No usage in this period")).FontSize(textTitle).FontWeight(600)
-					})
-				} else {
-					a.usageHero(c, compact)
-					a.usageStats(c, compact)
-					a.usageTrend(c)
-					if compact {
-						a.usageBreakdown(c)
-						a.usageActivity(c)
-					} else {
-						ui.Row(c.Key("usage-pair")).FillWidth().Gap(14).AlignItems(ui.Stretch).Children(func() {
-							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.usageBreakdown(c).Grow(1) })
-							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.usageActivity(c).Grow(1) })
+		})
+		modelDynamic(func() bool { return u.Loaded }, func(bool) {
+			if !u.Loaded {
+				ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12)).Children(func() {
+					emptyIcon("usage", muted)
+					ui.Text(T("Reading local usage…")).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textLabel)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
+				})
+				return
+			}
+			ui.ScrollView().Key("usage-scroll").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Padding(0, 22, 22, 22)).Children(func() {
+				ui.DynamicOn(compactValue.Get, func(compact bool) {
+					ui.DynamicOn(currentModel().appearance.Get, func(appearanceKey) {
+						modelSection(func() any { return u.report }, func() {
+							ui.Column().Key("usage-content").Style(style.Width(style.Fill), style.Gap(14)).Children(func() {
+								if u.report.Total.Requests == 0 {
+									ui.Column().Key("usage-empty").Style(style.Width(style.Fill), style.Padding(56, 12), style.Align(style.Center), style.Justify(style.Center), style.Gap(10), style.Radius(radiusSurface), style.BorderWidth(1), themeStyle(func() style.Attr {
+										return style.BorderColor(edge)
+									})).Children(func() {
+										emptyIcon("usage", faint)
+										ui.Text(T("No usage in this period")).Style(themeStyle(func() style.Attr {
+											return style.FontSize(textTitle)
+										}), style.FontWeight(600))
+									})
+								} else {
+									a.usageHero(compact)
+									a.usageStats(compact)
+									a.usageTrend()
+									if compact {
+										a.usageBreakdown()
+										a.usageActivity()
+									} else {
+										ui.Row().Key("usage-pair").Style(style.Width(style.Fill), style.Gap(14), style.Align(style.Stretch)).Children(func() {
+											ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() { a.usageBreakdown().Style(style.Grow(1)) })
+											ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() { a.usageActivity().Style(style.Grow(1)) })
+										})
+									}
+									a.usageSessions()
+								}
+								a.usageFooter()
+							})
 						})
-					}
-					a.usageSessions(c)
-				}
-				a.usageFooter(c)
+					})
+				})
 			})
 		})
 	})
 }
 
 // usageFilters narrows the page to an agent, a project and a model.
-func (a *App) usageFilters(c *ui.Context, compact bool) {
+func (a *App) usageFilters(compact bool) {
 	u := &a.usage
 	size := func(e ui.Element) ui.Element {
 		if compact {
-			return e.Grow(1).Basis(0).MinWidth(0)
+			return e.Style(style.Grow(1)).Style(style.Basis(0)).Style(style.MinWidth(0))
 		}
-		return e.Width(200).Shrink(1).MinWidth(0)
+		return e.Style(style.Width(200)).Style(style.Shrink(1)).Style(style.MinWidth(0))
 	}
 	agent := cmp.Or(u.Agent, T("All agents"))
-	size(dropdown(c, "usage-agent", &agent, append([]string{T("All agents")}, defaultAgents...))).Label(T("Usage source")).OnChange(func() {
+	size(dropdown("usage-agent", &agent, append([]string{T("All agents")}, defaultAgents...))).Label(T("Usage source")).OnChange(modelAction(func() {
 		u.Agent = agent
 		if agent == T("All agents") {
 			u.Agent = ""
 		}
 		a.refreshUsage(false)
-	})
+	}))
 	project := T("All projects")
 	names := []string{project}
 	ids := []string{""}
@@ -381,33 +412,41 @@ func (a *App) usageFilters(c *ui.Context, compact bool) {
 			project = label
 		}
 	}
-	size(dropdown(c, "usage-project", &project, names)).Label(T("Usage project")).OnChange(func() {
+	size(dropdown("usage-project", &project, names)).Label(T("Usage project")).OnChange(modelAction(func() {
 		if at := slices.Index(names, project); at >= 0 {
 			u.Project = ids[at]
 		}
 		a.refreshUsage(false)
-	})
+	}))
 	model := cmp.Or(u.Model, T("All models"))
-	size(dropdown(c, "usage-model", &model, append([]string{T("All models")}, u.models...))).Label(T("Usage model")).OnChange(func() {
+	size(dropdown("usage-model", &model, append([]string{T("All models")}, u.models...))).Label(T("Usage model")).OnChange(modelAction(func() {
 		u.Model = model
 		if model == T("All models") {
 			u.Model = ""
 		}
 		a.refreshUsage(false)
-	})
+	}))
 	if !compact {
-		ui.Spacer(c)
-		ui.Text(c, T("Local logs")).FontSize(textSmall).TextColor(faint).SingleLine().Tooltip(T("All built-in agents. Includes subagents and archived Codex sessions."))
+		ui.Spacer()
+		ui.Text(T("Local logs")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}), style.SingleLine(true)).Tooltip(T("All built-in agents. Includes subagents and archived Codex sessions."))
 	}
 }
 
 // usageCard is a block of the page: a card with a title, what acts on it
 // at the end of the title's row, and what it shows.
-func usageCard(c *ui.Context, key, title string, actions, content func()) ui.Element {
-	return ui.Column(c.Key(key)).FillWidth().Padding(16).Gap(14).Radius(radiusSurface).Background(cardFace()).Border(1, edge).Children(func() {
-		ui.Row(c).FillWidth().Height(heightControl).Gap(10).Children(func() {
-			ui.Text(c, title).FontSize(textTitle).FontWeight(600).SingleLine()
-			ui.Spacer(c)
+func usageCard(key, title string, actions, content func()) ui.Element {
+	return ui.Column().Key(key).Style(style.Width(style.Fill), style.Padding(16), style.Gap(14), style.Radius(radiusSurface), themeStyle(func() style.Attr { return style.Background(cardFace()) }), style.BorderWidth(1), themeStyle(func() style.Attr {
+		return style.BorderColor(edge)
+	})).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(heightControl), style.Gap(10)).Children(func() {
+			ui.Text(title).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textTitle)
+			}), style.FontWeight(600), style.SingleLine(true))
+			ui.Spacer()
 			if actions != nil {
 				actions()
 			}
@@ -417,7 +456,7 @@ func usageCard(c *ui.Context, key, title string, actions, content func()) ui.Ele
 }
 
 // cardFace is the face of a card that lies on the center's: a step up.
-func cardFace() ui.Color {
+func cardFace() style.Color {
 	if dark {
 		return gray.step(3).Mix(gray.step(2), .4)
 	}
@@ -425,53 +464,83 @@ func cardFace() ui.Color {
 }
 
 // usageHero is the one number the page is about, and what the cache did.
-func (a *App) usageHero(c *ui.Context, compact bool) {
+func (a *App) usageHero(compact bool) {
 	u := &a.usage
 	r := u.report
 	t := r.Total.Tokens
 	layout := ui.Row
 	// Side by side the halves share the width; stacked, each takes its own
 	// height.
-	half := func(e ui.Element) ui.Element { return e.Grow(1).Basis(0).MinWidth(0) }
+	half := func(e ui.Element) ui.Element {
+		return e.Style(style.Grow(1)).Style(style.Basis(0)).Style(style.MinWidth(0))
+	}
 	if compact {
 		layout = ui.Column
-		half = func(e ui.Element) ui.Element { return e.FillWidth() }
+		half = func(e ui.Element) ui.Element {
+			return e.Style(style.Width(style.
+				Fill))
+		}
 	}
-	layout(c.Key("usage-hero")).FillWidth().Radius(radiusSurface).Background(cardFace()).Border(1, edge).AlignItems(ui.Stretch).Children(func() {
-		half(ui.Column(c.Key("total"))).Padding(20).Gap(8).Children(func() {
-			ui.Text(c, T("Tokens processed")).FontSize(textBody).FontWeight(500).TextColor(muted)
-			ui.Row(c).Gap(12).Children(func() {
-				ui.Text(c, tokenNumber(t.Total())).Label(T("Total tokens")).FontSize(textHero).FontWeight(700).Tooltip(fmt.Sprintf("%d", t.Total()))
-				usageDelta(c, t.Total(), u.previous.Tokens.Total())
+
+	layout().Key("usage-hero").Style(style.Width(style.Fill)).Style(style.Radius(radiusSurface)).Style(themeStyle(func() style.Attr { return style.Background(cardFace()) })).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
+		return style.BorderColor(edge)
+	})).Style(style.Align(style.Stretch)).Children(func() {
+		half(ui.Column().Key("total")).Style(style.Padding(20)).Style(style.Gap(8)).Children(func() {
+			ui.Text(T("Tokens processed")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), style.FontWeight(500), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
+			ui.Row().Style(style.Gap(12)).Children(func() {
+				ui.Text(tokenNumber(t.Total())).Label(T("Total tokens")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textHero)
+				}), style.FontWeight(700)).Tooltip(fmt.Sprintf("%d", t.Total()))
+				usageDelta(t.Total(), u.previous.Tokens.Total())
 			})
-			ui.Spacer(c)
+			ui.Spacer()
 			priced := usagePercent(r.Total.PricedTokens, t.Total())
 			hint := Tf("%s of tokens priced. Local prices or CLI-reported estimates; not an account bill.", priced)
 			if r.Total.PricedTokens > 0 {
-				ui.Text(c, Tf("≈ %s estimated · %s of tokens priced", fmt.Sprintf("$%.2f", r.Total.Cost), priced)).FontSize(textBody).TextColor(muted).Tooltip(hint)
+				ui.Text(Tf("≈ %s estimated · %s of tokens priced", fmt.Sprintf("$%.2f", r.Total.Cost), priced)).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				})).Tooltip(hint)
 			} else {
-				ui.Text(c, T("No prices for these models")).FontSize(textBody).TextColor(faint).Tooltip(hint)
+				ui.Text(T("No prices for these models")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				})).Tooltip(hint)
 			}
 		})
-		cache := half(ui.Row(c.Key("cache"))).Padding(20).Gap(18).BorderColor(edge)
+		cache := half(ui.Row().Key("cache")).Style(style.Padding(20)).Style(style.Gap(18)).Style(themeStyle(func() style.Attr {
+			return style.BorderColor(edge)
+		}))
 		if compact {
-			cache.BorderWidth(1, 0, 0, 0)
+			cache.Style(style.BorderWidth(1, 0, 0, 0))
 		} else {
-			cache.BorderWidth(0, 0, 0, 1)
+			cache.Style(style.BorderWidth(0, 0, 0, 1))
 		}
 		ratio := float32(0)
 		if p := t.Prompt(); p > 0 {
 			ratio = float32(float64(t.CacheRead) / float64(p))
 		}
 		cache.Tooltip(T("Cache reads / all input tokens, weighted by token count.")).Children(func() {
-			cacheRing(c, ratio, usagePercent(t.CacheRead, t.Prompt()))
-			ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
+			cacheRing(ratio, usagePercent(t.CacheRead, t.Prompt()))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
 				title := T("Mostly read from cache")
 				if ratio < .5 {
 					title = T("Mostly fresh input")
 				}
-				ui.Text(c, title).FontSize(textTitle).FontWeight(600)
-				ui.Text(c, Tf("%s read from cache, %s fresh and %s written to cache.", tokenNumber(t.CacheRead), tokenNumber(t.Input), tokenNumber(t.CacheWrite))).FontSize(textBody).TextColor(muted)
+				ui.Text(title).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textTitle)
+				}), style.FontWeight(600))
+				ui.Text(Tf("%s read from cache, %s fresh and %s written to cache.", tokenNumber(t.CacheRead), tokenNumber(t.Input), tokenNumber(t.CacheWrite))).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}))
 			})
 		})
 	})
@@ -479,7 +548,7 @@ func (a *App) usageHero(c *ui.Context, compact bool) {
 
 // usageDelta compares the period with the one before it. More use is
 // neither good nor bad, so it stays neutral.
-func usageDelta(c *ui.Context, now, before int64) {
+func usageDelta(now, before int64) {
 	if before == 0 || now == before {
 		return
 	}
@@ -488,16 +557,24 @@ func usageDelta(c *ui.Context, now, before int64) {
 	if change < 0 {
 		arrow = "down"
 	}
-	ui.Row(c.Key("delta")).Height(22).Padding(0, 8, 0, 5).Gap(3).Radius(11).Background(gray.step(4)).Shrink(0).Tooltip(T("Compared with the period before")).Children(func() {
-		icon(c, arrow).Size(12, 12).TextColor(muted)
-		ui.Text(c, fmt.Sprintf("%+.0f%%", change)).FontSize(textSmall).FontWeight(600).TextColor(muted)
+	ui.Row().Key("delta").Style(style.Height(22), style.Padding(0, 8, 0, 5), style.Gap(3), style.Radius(11), themeStyle(func() style.Attr {
+		return style.Background(gray.step(4))
+	}), style.NoShrink(true)).Tooltip(T("Compared with the period before")).Children(func() {
+		icon(arrow).Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+		ui.Textf("%+.0f%%", change).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), style.FontWeight(600), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 	})
 }
 
 // cacheRing shows the cache hit rate as a ring round its figure.
-func cacheRing(c *ui.Context, ratio float32, label string) {
+func cacheRing(ratio float32, label string) {
 	const size, width = 76, 7
-	ui.Column(c.Key("cache-ring")).Size(size, size).Shrink(0).Center().Label(Tf("Cache hit rate %s", label)).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Column().Key("cache-ring").Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Label(Tf("Cache hit rate %s", label)).Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, (min(r.W, r.H)-width)/2
 		var track ui.Path
 		p.StrokePath(track.Circle(cx, cy, rad), width, gray.step(4))
@@ -517,13 +594,19 @@ func cacheRing(c *ui.Context, ratio float32, label string) {
 			p.StrokePath(arc.Cap(ui.RoundCap), width, accent)
 		}
 	}).Children(func() {
-		ui.Text(c, label).FontSize(textTitle).FontWeight(700)
-		ui.Text(c, T("cache hit")).FontSize(textMicro).TextColor(muted)
+		ui.Text(label).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textTitle)
+		}), style.FontWeight(700))
+		ui.Text(T("cache hit")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textMicro)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 	})
 }
 
 // usageStats is a strip of the counts that frame the total.
-func (a *App) usageStats(c *ui.Context, compact bool) {
+func (a *App) usageStats(compact bool) {
 	r := a.usage.report
 	t := r.Total.Tokens
 	active, peak := 0, usage.Day{}
@@ -550,7 +633,9 @@ func (a *App) usageStats(c *ui.Context, compact bool) {
 	if compact {
 		cols = 2
 	}
-	ui.Grid(c.Key("usage-stats")).Columns(cols).FillWidth().Radius(radiusSurface).Background(cardFace()).Border(1, edge).Clip().Children(func() {
+	ui.Box().Key("usage-stats").Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.Width(style.Fill), style.Radius(radiusSurface), themeStyle(func() style.Attr { return style.Background(cardFace()) }), style.BorderWidth(1), themeStyle(func() style.Attr {
+		return style.BorderColor(edge)
+	}), style.Overflow(style.Clip)).Children(func() {
 		for i, v := range cells {
 			var top, left float32
 			if i >= cols {
@@ -559,14 +644,34 @@ func (a *App) usageStats(c *ui.Context, compact bool) {
 			if i%cols != 0 {
 				left = 1
 			}
-			cell := ui.Column(c.Key(v.label)).MinWidth(0).Padding(14, 18).Gap(4).BorderWidth(top, 0, 0, left).BorderColor(edge)
+			cell := ui.Column().Key(v.label).Style(style.MinWidth(0), style.Padding(14, 18), style.Gap(4), themeStyle(func() style.Attr {
+				return style.BorderColor(edge)
+			}), style.BorderWidth(top, 0, 0, left))
 			if v.tip != "" {
-				cell.Tooltip(v.tip)
+				cell.Tooltip(modelValue(func() string {
+					return v.tip
+				}))
 			}
 			cell.Children(func() {
-				ui.Text(c, v.label).FontSize(textSmall).TextColor(muted).SingleLine()
-				ui.Text(c, v.value).FontSize(textDisplay).FontWeight(600).SingleLine()
-				ui.Text(c, v.hint).FontSize(textSmall).TextColor(faint).SingleLine()
+				ui.Text(modelValue(func() string {
+					return v.label
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}), style.SingleLine(true))
+				ui.Text(modelValue(func() string {
+					return v.value
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textDisplay)
+				}), style.FontWeight(600), style.SingleLine(true))
+				ui.Text(modelValue(func() string {
+					return v.hint
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}), style.SingleLine(true))
 			})
 		}
 	})
@@ -575,7 +680,7 @@ func (a *App) usageStats(c *ui.Context, compact bool) {
 // usageKinds name the four kinds of tokens, in the order of the series.
 var usageKinds = []string{"Fresh input", "Output", "Cache read", "Cache write"}
 
-func (a *App) usageTrend(c *ui.Context) {
+func (a *App) usageTrend() {
 	r := a.usage.report
 	days := r.Days
 	colors := series()
@@ -591,11 +696,15 @@ func (a *App) usageTrend(c *ui.Context) {
 			idle++
 		}
 	}
-	usageCard(c, "usage-trend", T("Daily usage"), func() {
+	usageCard("usage-trend", T("Daily usage"), func() {
 		for j, name := range usageKinds {
-			ui.Row(c.Key(j)).Gap(6).Children(func() {
-				ui.Box(c).Size(8, 8).Radius(2).Background(colors[j])
-				ui.Text(c, T(name)).FontSize(textSmall).TextColor(muted).SingleLine()
+			ui.Row().Key(j).Style(style.Gap(6)).Children(func() {
+				ui.Box().Style(style.Width(8), style.Height(8), style.Radius(2), style.Background(colors[j]))
+				ui.Text(T(name)).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}), style.SingleLine(true))
 			})
 		}
 	}, func() {
@@ -603,18 +712,25 @@ func (a *App) usageTrend(c *ui.Context) {
 		if len(days) > 45 {
 			gap = 2
 		}
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			ui.Row(c).FillWidth().Children(func() {
-				ui.Spacer(c)
-				ui.Text(c, tokenNumber(peak)).FontSize(textMicro).TextColor(faint)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill)).Children(func() {
+				ui.Spacer()
+				ui.Text(tokenNumber(peak)).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textMicro)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}))
 			})
-			ui.Row(c.Key("bars")).FillWidth().Height(150).Gap(gap).Justify(ui.Center).AlignItems(ui.Stretch).Children(func() {
+			ui.Row().Key("bars").Style(style.Width(style.Fill), style.Height(150), style.Gap(gap), style.Justify(style.Center), style.Align(style.Stretch)).Children(func() {
 				for _, d := range days {
 					t := d.Tokens
-					bar := ui.Box(c.Key(d.Date.Format("2006-01-02"))).Grow(1).Basis(0).MinWidth(0).MaxWidth(48)
-					hovered := bar.Hovered()
-					bar.Tooltip(fmt.Sprintf("%s · %s\n%s %s · %s %s\n%s %s · %s %s", d.Date.Format("Jan 02"), tokenNumber(t.Total()), T("Fresh input"), tokenNumber(t.Input), T("Output"), tokenNumber(t.Output), T("Cache read"), tokenNumber(t.CacheRead), T("Cache write"), tokenNumber(t.CacheWrite))).Draw(func(p *ui.Painter, r ui.Rect) {
-						if hovered {
+					bar := ui.Box().Key(d.Date.Format("2006-01-02")).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MaxWidth(48))
+					hovered := hoverSignal(bar)
+					ui.Effect(func() { hovered.Get(); bar.Repaint() })
+					bar.Tooltip(modelValue(func() string {
+						return fmt.Sprintf("%s · %s\n%s %s · %s %s\n%s %s · %s %s", d.Date.Format("Jan 02"), tokenNumber(t.Total()), T("Fresh input"), tokenNumber(t.Input), T("Output"), tokenNumber(t.Output), T("Cache read"), tokenNumber(t.CacheRead), T("Cache write"), tokenNumber(t.CacheWrite))
+					})).Draw(func(p *ui.Painter, r ui.Rect) {
+						if hovered.Peek() {
 							p.Fill(r, fillHover, 3)
 						}
 						p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, border, 0)
@@ -646,22 +762,42 @@ func (a *App) usageTrend(c *ui.Context) {
 				}
 			})
 			if len(days) > 0 {
-				ui.Row(c).FillWidth().Children(func() {
-					ui.Text(c, days[0].Date.Format("Jan 02")).FontSize(textMicro).TextColor(faint)
-					ui.Spacer(c)
+				ui.Row().Style(style.Width(style.Fill)).Children(func() {
+					ui.Text(days[0].Date.Format("Jan 02")).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
+					ui.Spacer()
 					if len(days) > 2 {
-						ui.Text(c, days[len(days)/2].Date.Format("Jan 02")).FontSize(textMicro).TextColor(faint)
-						ui.Spacer(c)
+						ui.Text(days[len(days)/2].Date.Format("Jan 02")).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textMicro)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}))
+						ui.Spacer()
 					}
-					ui.Text(c, days[len(days)-1].Date.Format("Jan 02")).FontSize(textMicro).TextColor(faint)
+					ui.Text(days[len(days)-1].Date.Format("Jan 02")).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
 				})
 			}
 		})
-		ui.Row(c.Key("trend-notes")).FillWidth().Gap(20).Padding(12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(edge).Children(func() {
+		ui.Row().Key("trend-notes").Style(style.Width(style.Fill), style.Gap(20), style.Padding(12, 0, 0, 0), themeStyle(func() style.Attr {
+			return style.BorderColor(edge)
+		}), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			note := func(label, value string) {
-				ui.Row(c.Key(label)).Gap(6).Children(func() {
-					ui.Text(c, label).FontSize(textSmall).TextColor(muted).SingleLine()
-					ui.Text(c, value).FontSize(textSmall).FontWeight(600).SingleLine()
+				ui.Row().Key(label).Style(style.Gap(6)).Children(func() {
+					ui.Text(label).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}), style.SingleLine(true))
+					ui.Text(value).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), style.FontWeight(600), style.SingleLine(true))
 				})
 			}
 			if top.Tokens.Total() > 0 {
@@ -691,52 +827,70 @@ func busiestHour(hours [7][24]int64) int {
 }
 
 // usageBreakdown ranks the projects, agents or models by tokens.
-func (a *App) usageBreakdown(c *ui.Context) ui.Element {
+func (a *App) usageBreakdown() ui.Element {
 	u := &a.usage
 	r := u.report
 	labels := []string{T("Projects"), T("Agents"), T("Models")}
-	return usageCard(c, "usage-breakdown", T("Breakdown"), func() {
-		segmented(c.Key("usage-breakdown-by"), &u.Breakdown, labels...).Label(T("Break down by"))
+	return usageCard("usage-breakdown", T("Breakdown"), func() {
+		segmented(&u.Breakdown, labels...).Label(T("Break down by"))
 	}, func() {
 		list := [][]usage.Group{u.projects, r.Agents, r.Models}[min(u.Breakdown, 2)]
 		total := max(1, r.Total.Tokens.Total())
 		const most = 7
-		ui.Column(c.Key(u.Breakdown)).FillWidth().Gap(12).Children(func() {
+		ui.Column().Key(u.Breakdown).Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 			if len(list) == 0 {
-				ui.Text(c, T("No usage in this period")).FontSize(textBody).TextColor(faint).Padding(12, 0)
+				ui.Text(T("No usage in this period")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}), style.Padding(12, 0))
 			}
 			for i, g := range list[:min(most, len(list))] {
 				name := g.Key
 				if name == "" {
 					name = T("Unknown")
 				}
-				rankedBar(c, i, name, g.Tokens.Total(), total, u.Breakdown == 1)
+				rankedBar(i, name, g.Tokens.Total(), total, u.Breakdown == 1)
 			}
 			if len(list) > most {
 				var rest int64
 				for _, g := range list[most:] {
 					rest += g.Tokens.Total()
 				}
-				rankedBar(c, most, Tf("%d more", len(list)-most), rest, total, false)
+				rankedBar(most, Tf("%d more", len(list)-most), rest, total, false)
 			}
 		})
 	})
 }
 
 // rankedBar is a row of a ranking: its place, its name, its share as a bar.
-func rankedBar(c *ui.Context, i int, name string, n, total int64, agent bool) {
-	ui.Row(c.Key(name)).FillWidth().Gap(10).Children(func() {
-		ui.Text(c, fmt.Sprintf("%02d", i+1)).FontSize(textSmall).TextColor(faint).Width(18).Shrink(0)
+func rankedBar(i int, name string, n, total int64, agent bool) {
+	ui.Row().Key(name).Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+		ui.Textf("%02d", i+1).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}), style.Width(18), style.NoShrink(true))
 		if agent {
-			agentIcon(c, name, 20)
+			agentIcon(name, 20)
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				ui.Text(c, name).FontSize(textBody).SingleLine().Grow(1).MinWidth(0).Tooltip(name)
-				ui.Text(c, tokenNumber(n)).FontSize(textBody).FontWeight(600)
-				ui.Text(c, usagePercent(n, total)).FontSize(textSmall).TextColor(faint).Width(44).TextAlign(ui.End)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				ui.Text(name).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), style.SingleLine(true), style.Grow(1), style.MinWidth(0)).Tooltip(name)
+				ui.Text(tokenNumber(n)).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), style.FontWeight(600))
+				ui.Text(usagePercent(n, total)).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}), style.Width(44), style.TextAlign(style.End))
 			})
-			ui.Box(c).FillWidth().Height(4).Radius(2).Background(gray.step(4)).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Box().Style(style.Width(style.Fill), style.Height(4), style.Radius(2), themeStyle(func() style.Attr {
+				return style.Background(gray.step(4))
+			})).Draw(func(p *ui.Painter, r ui.Rect) {
 				r.W *= float32(float64(n) / float64(total))
 				p.Fill(r, accent, 2)
 			})
@@ -746,7 +900,7 @@ func rankedBar(c *ui.Context, i int, name string, n, total int64, agent bool) {
 
 // usageActivity is when in the week the tokens went: a cell for each hour
 // of each day, deeper in the primary as it holds more.
-func (a *App) usageActivity(c *ui.Context) ui.Element {
+func (a *App) usageActivity() ui.Element {
 	hours := a.usage.report.Hours
 	peak := int64(1)
 	for d := range 7 {
@@ -754,71 +908,117 @@ func (a *App) usageActivity(c *ui.Context) ui.Element {
 			peak = max(peak, hours[d][h])
 		}
 	}
-	shade := func(n int64) ui.Color {
+	shade := func(n int64) style.Color {
 		if n == 0 {
 			return gray.step(4)
 		}
 		return primary.step(4 + min(5, int(float64(n)/float64(peak)*5.999)))
 	}
-	return usageCard(c, "usage-activity", T("Activity"), nil, func() {
-		ui.Column(c.Key("heat")).FillWidth().Gap(3).Children(func() {
+	return usageCard("usage-activity", T("Activity"), nil, func() {
+		ui.Column().Key("heat").Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
 			for _, d := range []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday} {
-				ui.Row(c.Key(int(d))).FillWidth().Gap(3).Children(func() {
-					ui.Text(c, T(d.String()[:3])).FontSize(textMicro).TextColor(faint).Width(30).Shrink(0)
+				ui.Row().Key(int(d)).Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+					ui.Text(modelValue(func() string {
+						return T(d.String()[:3])
+					})).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}), style.Width(30), style.NoShrink(true))
 					for h := range 24 {
 						n := hours[d][h]
-						ui.Box(c.Key(h)).Grow(1).Basis(0).MinWidth(0).Height(16).Radius(3).Background(shade(n)).
-							Tooltip(fmt.Sprintf("%s %02d:00 · %s", T(d.String()[:3]), h, tokenNumber(n)))
+						ui.Box().Key(h).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(16), style.Radius(3), style.Background(shade(n))).
+							Tooltip(modelValue(func() string {
+								return fmt.Sprintf("%s %02d:00 · %s", T(d.String()[:3]), h, tokenNumber(n))
+							}))
 					}
 				})
 			}
-			ui.Row(c.Key("hours")).FillWidth().Gap(3).Margin(2, 0, 0, 0).Children(func() {
-				ui.Box(c).Width(30).Shrink(0)
+			ui.Row().Key("hours").Style(style.Width(style.Fill), style.Gap(3), style.Margin(2, 0, 0, 0)).Children(func() {
+				ui.Box().Style(style.Width(30), style.NoShrink(true))
 				for h := range 24 {
-					ui.Box(c.Key(h)).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					ui.Box().Key(h).Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 						if h%6 == 0 {
-							ui.Text(c, fmt.Sprintf("%02d", h)).FontSize(textMicro).TextColor(faint).SingleLine()
+							ui.Textf("%02d", h).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textMicro)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}), style.SingleLine(true))
 						}
 					})
 				}
 			})
 		})
-		ui.Spacer(c)
-		ui.Row(c.Key("heat-legend")).FillWidth().Gap(3).Children(func() {
-			ui.Spacer(c)
-			ui.Text(c, T("Less")).FontSize(textMicro).TextColor(faint).Margin(0, 3, 0, 0)
-			ui.Box(c).Size(12, 12).Radius(3).Background(gray.step(4))
+		ui.Spacer()
+		ui.Row().Key("heat-legend").Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+			ui.Spacer()
+			ui.Text(T("Less")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}), style.Margin(0, 3, 0, 0))
+			ui.Box().Style(style.Width(12), style.Height(12), style.Radius(3), themeStyle(func() style.Attr {
+				return style.Background(gray.step(4))
+			}))
 			for s := 4; s <= 9; s++ {
-				ui.Box(c.Key(s)).Size(12, 12).Radius(3).Background(primary.step(s))
+				ui.Box().Key(s).Style(style.Width(12), style.Height(12), style.Radius(3), themeStyle(func() style.Attr {
+					return style.Background(primary.step(s))
+				}))
 			}
-			ui.Text(c, T("More")).FontSize(textMicro).TextColor(faint).Margin(0, 0, 0, 3)
+			ui.Text(T("More")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}), style.Margin(0, 0, 0, 3))
 		})
 	})
 }
 
 // usageSessions lists the sessions that used the most.
-func (a *App) usageSessions(c *ui.Context) {
+func (a *App) usageSessions() {
 	u := &a.usage
 	rows := u.rows[:min(10, len(u.rows))]
-	usageCard(c, "usage-sessions", T("Top sessions"), func() {
-		ui.Text(c, Tf("%d sessions", len(u.rows))).FontSize(textSmall).TextColor(faint)
+	usageCard("usage-sessions", T("Top sessions"), func() {
+		ui.Text(Tf("%d sessions", len(u.rows))).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
 	}, func() {
-		ui.Column(c.Key("usage-session-list")).FillWidth().Margin(-6, 0, -6, 0).Children(func() {
+		ui.Column().Key("usage-session-list").Style(style.Width(style.Fill), style.Margin(-6, 0, -6, 0)).Children(func() {
 			for i, row := range rows {
 				var top float32
 				if i > 0 {
 					top = 1
 				}
-				ui.Row(c.Key(row.Key)).FillWidth().Height(48).Gap(10).BorderWidth(top, 0, 0, 0).BorderColor(edge).Children(func() {
-					ui.Text(c, fmt.Sprintf("%02d", i+1)).FontSize(textSmall).TextColor(faint).Width(18).Shrink(0)
-					agentIcon(c, row.Agent, 22)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-						ui.Text(c, row.Title).FontSize(textBody).SingleLine().Tooltip(row.Title)
-						ui.Text(c, row.Project).FontSize(textSmall).TextColor(faint).SingleLine().Tooltip(row.Cwd)
+				ui.Row().Key(row.Key).Style(style.Width(style.Fill), style.Height(48), style.Gap(10), themeStyle(func() style.Attr {
+					return style.BorderColor(edge)
+				}), style.BorderWidth(top, 0, 0, 0)).Children(func() {
+					ui.Textf("%02d", i+1).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}), style.Width(18), style.NoShrink(true))
+					agentIcon(row.Agent, 22)
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+						ui.Text(row.Title).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textBody)
+						}), style.SingleLine(true)).Tooltip(row.Title)
+						ui.Text(row.Project).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}), style.SingleLine(true)).Tooltip(row.Cwd)
 					})
-					ui.Column(c).AlignItems(ui.End).Gap(3).Shrink(0).Children(func() {
-						ui.Text(c, tokenNumber(row.Tokens.Total())).FontSize(textBody).FontWeight(600)
-						ui.Text(c, Tf("%d requests", row.Requests)).FontSize(textSmall).TextColor(faint)
+					ui.Column().Style(style.Align(style.End), style.Gap(3), style.NoShrink(true)).Children(func() {
+						ui.Text(tokenNumber(row.Tokens.Total())).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textBody)
+						}), style.FontWeight(600))
+						ui.Text(Tf("%d requests", row.Requests)).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}))
 					})
 				})
 			}
@@ -827,15 +1027,21 @@ func (a *App) usageSessions(c *ui.Context) {
 }
 
 // usageFooter: where the figures come from, and the prices behind them.
-func (a *App) usageFooter(c *ui.Context) {
+func (a *App) usageFooter() {
 	u := &a.usage
-	ui.Row(c.Key("usage-foot")).FillWidth().Gap(8).Children(func() {
-		button(c, "usage-sources", T("Sources")).OnClick(func() { u.Sources = true })
-		button(c, "usage-pricing", T("Model pricing")).OnClick(a.openUsagePricing)
-		ui.Text(c, Tf("%d log files", u.data.Stats.Files)).FontSize(textSmall).TextColor(faint).Margin(0, 0, 0, 4).Tooltip(Tf("Last scan: %s · Read %s", u.data.Stats.Elapsed.Round(time.Millisecond).String(), fmt.Sprintf("%d KiB", u.data.Stats.Bytes/1024)))
-		ui.Spacer(c)
+	ui.Row().Key("usage-foot").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+		button("usage-sources", T("Sources")).OnClick(modelAction(func() { u.Sources = true }))
+		button("usage-pricing", T("Model pricing")).OnClick(modelAction(a.openUsagePricing))
+		ui.Text(Tf("%d log files", u.data.Stats.Files)).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}), style.Margin(0, 0, 0, 4)).Tooltip(Tf("Last scan: %s · Read %s", u.data.Stats.Elapsed.Round(time.Millisecond).String(), fmt.Sprintf("%d KiB", u.data.Stats.Bytes/1024)))
+		ui.Spacer()
 		if len(u.data.Diagnostics) > 0 {
-			button(c, "usage-diagnostics", Tf("%d data notices", len(u.data.Diagnostics))).TextColor(yellow).OnClick(func() { u.Diagnostics = true })
+			button("usage-diagnostics", Tf("%d data notices", len(u.data.Diagnostics))).Style(themeStyle(func() style.Attr {
+				return style.TextColor(yellow)
+			})).OnClick(modelAction(func() { u.Diagnostics = true }))
 		}
 	})
 }
@@ -898,61 +1104,108 @@ func (a *App) saveUsageRate() {
 		})
 	}()
 }
-func (a *App) usageDialogs(c *ui.Context) {
-	modal(c, "usage-sources-dialog", &a.usage.Sources, 560, func() {
-		dialogTitle(c, T("Usage sources"))
-		for _, s := range a.usage.data.Sources {
-			ui.Column(c.Key(s.Agent)).FillWidth().Gap(4).Children(func() {
-				ui.Row(c).Gap(8).Children(func() {
-					agentIcon(c, s.Agent, 20)
-					ui.Text(c, s.Agent).FontSize(textLabel)
-					ui.Box(c).Grow(1)
-					label := Tf("%d requests", s.Requests)
-					if s.Files == 0 {
-						label = T("No local logs")
-					} else if s.Requests == 0 {
-						label = T("No recorded usage")
-					}
-					ui.Text(c, label).FontSize(textSmall).TextColor(muted)
+func (a *App) usageDialogs() {
+	modal("usage-sources-dialog", &a.usage.Sources, 560, func() {
+		dialogTitle(T("Usage sources"))
+		modelSection(func() any { return slices.Clone(a.usage.data.Sources) }, func() {
+			for _, s := range a.usage.data.Sources {
+				ui.Column().Key(s.Agent).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						agentIcon(s.Agent, 20)
+						ui.Text(s.Agent).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textLabel)
+						}))
+						ui.Box().Style(style.Grow(1))
+						label := Tf("%d requests", s.Requests)
+						if s.Files == 0 {
+							label = T("No local logs")
+						} else if s.Requests == 0 {
+							label = T("No recorded usage")
+						}
+						ui.Text(label).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(muted)
+						}))
+					})
+					ui.Text(s.Path).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}), style.SingleLine(true)).Tooltip(s.Path)
 				})
-				ui.Text(c, s.Path).FontSize(textMicro).TextColor(faint).SingleLine().Tooltip(s.Path)
-			})
-		}
-		button(c, "close", T("Close")).OnClick(func() { a.usage.Sources = false })
+			}
+		})
+		button("close", T("Close")).OnClick(modelAction(func() { a.usage.Sources = false }))
 	})
-	modal(c, "usage-prices", &a.usage.pricing.Open, 440, func() {
+	modal("usage-prices", &a.usage.pricing.Open, 440, func() {
 		f := &a.usage.pricing
-		dialogTitle(c, T("Model pricing"))
-		ui.Text(c, T("USD per million tokens")).FontSize(textBody).TextColor(muted)
-		dropdown(c, "price-model", &f.Model, a.usage.models).Label(T("Price model")).Disabled(f.Busy).OnChange(a.loadUsageRate)
+		dialogTitle(T("Model pricing"))
+		ui.Text(T("USD per million tokens")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+		dropdown("price-model", &f.Model, a.usage.models).Label(T("Price model")).Disabled(modelValue(func() bool {
+			return f.Busy
+		})).OnChange(modelAction(a.loadUsageRate))
 		for _, v := range []struct {
 			name  string
 			value *string
 		}{{"Fresh input", &f.Input}, {"Output", &f.Output}, {"Cache read", &f.Read}, {"Cache write", &f.Write}} {
-			field(c, T(v.name), func() {
-				ui.TextInput(c.Key(v.name), v.value).Label(Tf("%s price", T(v.name))).Placeholder("0.00").Height(heightControl).Disabled(f.Busy)
+			field(T(v.name), func() {
+				ui.TextInput(bindField(v.value)).Placeholder("0.00").Key(v.name).Label(modelValue(func() string {
+					return Tf("%s price", T(v.name))
+				})).Style(style.Height(heightControl)).Disabled(modelValue(func() bool {
+
+					return f.Busy
+				}))
 			})
 		}
-		if f.Error != "" {
-			ui.Text(c, f.Error).FontSize(textBody).TextColor(red)
-		}
-		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-			button(c, "cancel", T("Cancel")).Disabled(f.Busy).OnClick(func() { f.Open = false })
-			primaryButton(c, "save-prices", T("Save prices")).Disabled(f.Busy).OnClick(a.saveUsageRate)
+		modelShow(func() bool {
+			return f.Error != ""
+		}, func() {
+			ui.Text(modelValue(func() string {
+				return f.Error
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(red)
+			}))
+		})
+		ui.Row().Style(style.Justify(style.End), style.Gap(8)).Children(func() {
+			button("cancel", T("Cancel")).Disabled(modelValue(func() bool {
+				return f.Busy
+			})).OnClick(modelAction(func() { f.Open = false }))
+			primaryButton("save-prices", T("Save prices")).Disabled(modelValue(func() bool {
+				return f.Busy
+			})).OnClick(modelAction(a.saveUsageRate))
 		})
 	})
-	modal(c, "usage-data-notices", &a.usage.Diagnostics, 620, func() {
-		dialogTitle(c, T("Usage data notices"))
-		ui.Scroll(c).MaxHeight(380).FillWidth().Children(func() {
-			ui.Column(c).Gap(12).Children(func() {
-				for _, d := range a.usage.data.Diagnostics {
-					ui.Column(c).Gap(4).Children(func() {
-						ui.Text(c, d.Message).FontSize(textBody)
-						ui.Text(c, d.Path).FontSize(textMicro).TextColor(faint)
-					})
-				}
+	modal("usage-data-notices", &a.usage.Diagnostics, 620, func() {
+		dialogTitle(T("Usage data notices"))
+		ui.ScrollView().Style(style.MaxHeight(380), style.Width(style.Fill)).Children(func() {
+			ui.Column().Style(style.Gap(12)).Children(func() {
+				modelSection(func() any { return slices.Clone(a.usage.data.Diagnostics) }, func() {
+					for _, d := range a.usage.data.Diagnostics {
+						ui.Column().Style(style.Gap(4)).Children(func() {
+							ui.Text(modelValue(func() string {
+								return d.Message
+							})).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textBody)
+							}))
+							ui.Text(modelValue(func() string {
+								return d.Path
+							})).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textMicro)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}))
+						})
+					}
+				})
 			})
 		})
-		button(c, "close", T("Close")).OnClick(func() { a.usage.Diagnostics = false })
+		button("close", T("Close")).OnClick(modelAction(func() { a.usage.Diagnostics = false }))
 	})
 }

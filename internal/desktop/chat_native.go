@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"carrel/internal/agents"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -51,12 +52,11 @@ func nativeLabel(child agents.Subagent) string {
 	return T("Subagent")
 }
 
-func (a *App) nativeChatEntry(c *ui.Context, v *chatView) {
-	if len(v.native) == 0 {
-		return
-	}
-	ui.Row(c.Key("native-agents-entry")).FillWidth().Padding(4, 20).Children(func() {
-		button(c, "native-agents", Tf("Subagents (%d)", len(v.native))).Height(heightSmall).OnClick(func() { v.nativeOpen = true })
+func (a *App) nativeChatEntry(v *chatView) {
+	modelShow(func() bool { return len(v.native) > 0 }, func() {
+		ui.Row().Key("native-agents-entry").Style(s.Width(s.Fill), s.Padding(4, 20)).Children(func() {
+			button("native-agents", modelValue(func() string { return Tf("Subagents (%d)", len(v.native)) })).Style(s.Height(heightSmall)).OnClick(modelAction(func() { v.nativeOpen = true }))
+		})
 	})
 }
 
@@ -101,101 +101,104 @@ func (a *App) openNativeChat(id string, parent *chatView, child agents.Subagent)
 	go a.readChat(ctx, id, v, []string{v.cwd})
 }
 
-func (a *App) nativeChatDialog(c *ui.Context, id string, v *chatView) {
-	if !v.nativeOpen {
-		v.closeNativeChat()
-		return
-	}
-	ui.DialogBase(c.Key(struct {
-		kind string
-		view *chatView
-	}{"native-subagents", v}), &v.nativeOpen, func(backdrop, panel ui.Element) {
-		dialogLook(c, backdrop, panel)
-		panel.Width(1040).MaxWidthPercent(94).Height(700).MaxHeightPercent(90).Clip()
-		ui.Row(c).FillWidth().Height(42).PaddingX(16).Children(func() {
-			ui.Text(c, Tf("Subagents (%d)", len(v.native))).FontSize(textTitle).Grow(1)
-			iconButton(c, "close-native-agents", "close", T("Close subagents")).OnClick(func() { v.closeNativeChat() })
+func (a *App) nativeChatDialog(id string, v *chatView) {
+	opened := bindField(&v.nativeOpen)
+	ui.Watch(opened.Get, func(open, old bool) {
+		if old && !open {
+			v.closeNativeChat()
+		}
+	})
+	ui.OnCleanup(v.closeNativeChat)
+	ui.DialogBase(opened, func(backdrop, panel ui.Element) {
+		panel.Key(struct {
+			kind string
+			view *chatView
+		}{"native-subagents", v})
+		dialogLook(backdrop, panel)
+		panel.Style(s.Width(1040), s.MaxWidth(s.Percent(94)), s.Height(700), s.MaxHeight(s.Percent(90)), s.Overflow(s.Clip))
+		ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Padding(0, 16)).Children(func() {
+			ui.Text(modelValue(func() string { return Tf("Subagents (%d)", len(v.native)) })).Style(themeStyle(func() s.Attr { return s.FontSize(textTitle) }), s.Grow(1))
+			iconButton("close-native-agents", "close", T("Close subagents")).OnClick(modelAction(v.closeNativeChat))
 		})
-		ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			ui.List(c.Key("native-list"), &v.nativeList, len(v.native), func(i int) {
-				child := v.native[i]
-				selected := v.childView != nil && v.childView.child.Key() == child.Key()
-				b := ui.ButtonBase(c.Key(child.Key())).Label(Tf("View subagent %s", nativeLabel(child))).FillWidth().Padding(10).Radius(radiusControl)
-				if selected {
-					b.Background(fillHover)
-				}
-				b.Children(func() {
-					ui.Column(c).FillWidth().Gap(5).Children(func() {
-						ui.Text(c, nativeLabel(child)).FontSize(textBody).SingleLine().FillWidth()
-						ui.Row(c).Gap(6).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			model := currentModel()
+			ui.List(func() []agents.Subagent { model.version.Get(); return v.native }, func(child agents.Subagent) string { return child.Key() }, func(child agents.Subagent, _ ui.ListRow) {
+				ui.ButtonBase().Key(child.Key()).Label(Tf("View subagent %s", nativeLabel(child))).Style(s.Width(s.Fill), s.Padding(10), s.Radius(radiusControl), themeStyle(func() s.Attr { return s.Hover(s.Background(fillHover)) }), s.Background(modelValue(func() s.Color {
+					if v.childView != nil && v.childView.child.Key() == child.Key() {
+						return fillHover
+					}
+					return s.Transparent
+				}))).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+						ui.Text(nativeLabel(child)).Style(themeStyle(func() s.Attr { return s.FontSize(textBody) }), s.SingleLine(true), s.Width(s.Fill))
+						ui.Row().Style(s.Gap(6)).Children(func() {
 							if child.State == "running" {
-								spinner(c, 12)
+								spinner(12)
 							}
-							ui.Text(c, nativeStateLabel(child.State)).FontSize(textSmall).TextColor(muted)
+							ui.Text(nativeStateLabel(child.State)).Style(themeStyle(func() s.Attr { return s.Of(s.FontSize(textSmall), s.TextColor(muted)) }))
 						})
 					})
-				}).OnClick(func() { a.openNativeChat(id, v, child) })
-			}).Width(245).FillHeight().MinHeight(0).Padding(8)
-			ui.Column(c.Key("native-body")).Grow(1).FillHeight().MinWidth(0).Children(func() {
-				child := v.childView
-				if child == nil {
-					ui.Box(c).Fill().Center().Children(func() { ui.Text(c, T("Choose a subagent")).TextColor(muted) })
-					return
-				}
-				info := *child.child
-				for _, candidate := range v.native {
-					if candidate.Key() == info.Key() {
-						info = candidate
-						break
+				}).OnClick(modelAction(func() { a.openNativeChat(id, v, child) }))
+			}).Key("native-list").Style(s.Width(245), s.Height(s.Fill), s.MinHeight(0), s.Padding(8))
+			ui.Column().Key("native-body").Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+				modelDynamic(func() *chatView { return v.childView }, func(child *chatView) {
+					if child == nil {
+						ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(T("Choose a subagent")).Style(themeStyle(func() s.Attr { return s.TextColor(muted) })) })
+						return
 					}
-				}
-				ui.Row(c).FillWidth().Padding(12, 16).Children(func() {
-					ui.Text(c, nativeLabel(info)).FontSize(textTitle).Grow(1).SingleLine()
-					ui.Text(c, T("Read only")).FontSize(textSmall).TextColor(faint)
+					info := modelValue(func() agents.Subagent {
+						for _, candidate := range v.native {
+							if candidate.Key() == child.child.Key() {
+								return candidate
+							}
+						}
+						return *child.child
+					})
+					ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16)).Children(func() {
+						ui.Text(func() string { return nativeLabel(info.Get()) }).Style(themeStyle(func() s.Attr { return s.FontSize(textTitle) }), s.Grow(1), s.SingleLine(true))
+						ui.Text(T("Read only")).Style(themeStyle(func() s.Attr { return s.Of(s.FontSize(textSmall), s.TextColor(faint)) }))
+					})
+					modelShow(func() bool { return len(child.rows) == 0 && info.Get().Task != "" }, func() {
+						ui.Text(func() string { return info.Get().Task }).Style(s.Width(s.Fill), s.Padding(0, 16), themeStyle(func() s.Attr { return s.Of(s.FontSize(textSmall), s.TextColor(muted)) }))
+					})
+					modelShow(func() bool { return child.err != "" }, func() {
+						ui.Text(modelValue(func() string { return child.err })).Style(s.Width(s.Fill), s.Padding(8, 16), themeStyle(func() s.Attr { return s.Of(s.FontSize(textSmall), s.TextColor(muted)) }))
+					})
+					a.nativeChatEntry(child)
+					modelShow(func() bool { return len(child.rows) == 0 || child.loading && !child.listShown }, func() {
+						ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+							ui.Text(modelValue(func() string {
+								if child.loading {
+									return T("Loading conversation…")
+								}
+								return T("The agent has not saved a child conversation yet")
+							})).Style(themeStyle(func() s.Attr { return s.Of(s.FontSize(textBody), s.TextColor(muted)) }))
+						})
+					}, func() {
+						child.md.Theme = &markdown.Theme{FontSize: textTitle, LineHeight: 1.55, CodeFont: a.monoFont()}
+						child.listShown = true
+						indexedList(&child.list, func() int { return len(child.rows) }, func(i int) { a.chatRow(child, i) }).Key("native-messages").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Padding(16))
+					})
+					a.chatDetail(child)
+					a.nativeChatDialog(id, child)
 				})
-				if len(child.rows) == 0 && info.Task != "" {
-					ui.Text(c, info.Task).FillWidth().PaddingX(16).FontSize(textSmall).TextColor(muted)
-				}
-				if child.err != "" {
-					ui.Text(c, child.err).FillWidth().Padding(8, 16).FontSize(textSmall).TextColor(muted)
-				}
-				a.nativeChatEntry(c, child)
-				if len(child.rows) == 0 || child.loading && !child.listShown {
-					label := T("The agent has not saved a child conversation yet")
-					if child.loading {
-						label = T("Loading conversation…")
-					}
-					ui.Box(c).Grow(1).FillWidth().Center().Children(func() { ui.Text(c, label).FontSize(textBody).TextColor(muted) })
-				} else {
-					if child.md.Theme == nil {
-						child.md.Theme = &markdown.Theme{FontSize: textTitle, LineHeight: 1.55}
-					}
-					child.md.Theme.CodeFont = a.monoFont()
-					child.listShown = true
-					ui.List(c.Key("native-messages"), &child.list, len(child.rows), func(i int) { a.chatRow(c, child, i) }).Grow(1).FillWidth().MinHeight(0).Padding(16)
-				}
-				a.chatDetail(c, child)
-				a.nativeChatDialog(c, id, child)
 			})
 		})
 	})
-	if !v.nativeOpen {
-		v.closeNativeChat()
-	}
 }
 
-func (a *App) nativeChatCards(c *ui.Context, v *chatView, callID string) {
+func (a *App) nativeChatCards(v *chatView, callID string) {
 	if callID == "" {
 		return
 	}
-	for _, child := range v.nativeByCall[callID] {
-		ui.ButtonBase(c.Key("native-card:"+child.Key())).Label(Tf("View subagent %s", nativeLabel(child))).FillWidth().MinHeight(34).Padding(6, 12).Gap(8).Radius(radiusControl).Border(1, border).Children(func() {
-			icon(c, "bot").Size(14, 14).TextColor(muted)
-			ui.Text(c, nativeLabel(child)).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
-			ui.Text(c, nativeStateLabel(child.State)).FontSize(textSmall).TextColor(muted)
-			icon(c, "chevron").Size(12, 12).TextColor(faint)
-		}).OnClick(func() { v.nativeOpen = true; a.openNativeChat(v.owner, v, child) })
-	}
+	modelItems(func() []agents.Subagent { return v.nativeByCall[callID] }, func(child agents.Subagent) string { return child.Key() }, func(child agents.Subagent) {
+		ui.ButtonBase().Key("native-card:"+child.Key()).Label(Tf("View subagent %s", nativeLabel(child))).Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(6, 12), s.Gap(8), s.Radius(radiusControl), s.BorderWidth(1), themeStyle(func() s.Attr { return s.BorderColor(border) })).Children(func() {
+			icon("bot").Style(s.Width(14), s.Height(14), themeStyle(func() s.Attr { return s.TextColor(muted) }))
+			ui.Text(nativeLabel(child)).Style(themeStyle(func() s.Attr { return s.FontSize(textBody) }), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			ui.Text(nativeStateLabel(child.State)).Style(themeStyle(func() s.Attr { return s.Of(s.FontSize(textSmall), s.TextColor(muted)) }))
+			icon("chevron").Style(s.Width(12), s.Height(12), themeStyle(func() s.Attr { return s.TextColor(faint) }))
+		}).OnClick(modelAction(func() { v.nativeOpen = true; a.openNativeChat(v.owner, v, child) }))
+	})
 }
 
 func (v *chatView) setNativeChildren(children []agents.Subagent) {

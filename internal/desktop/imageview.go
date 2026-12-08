@@ -16,6 +16,7 @@ import (
 
 	"carrel/internal/workspace"
 	"github.com/dustin/go-humanize"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	_ "golang.org/x/image/bmp"
@@ -90,18 +91,27 @@ func decodePicture(data []byte, svg bool) (*picture, error) {
 	return p, nil
 }
 
-// drawn counts the frames that showed the picture; once one drew it, the
-// GPU holds it and its decoded pixels go (DecodeBitmap decodes them again
-// if ever needed).
-func (p *picture) drawn() {
-	p.shown++
-	if p.shown < 3 || p.released {
-		return
-	}
-	p.released = true
-	if b, ok := p.src.(*ui.Bitmap); ok {
-		b.ReleasePixels()
-	}
+// Release decoded pixels after the first paint. Retained UI can replay that
+// paint indefinitely without invoking the view again.
+func releasePictureAfterPaint(el ui.Element, p *picture) {
+	c := ui.Current()
+	queued, closed := false, false
+	ui.OnCleanup(func() { closed = true })
+	el.Draw(func(*ui.Painter, ui.Rect) {
+		if queued || p.released {
+			return
+		}
+		queued = true
+		c.Post(func() {
+			if closed {
+				return
+			}
+			p.released = true
+			if b, ok := p.src.(*ui.Bitmap); ok {
+				b.ReleasePixels()
+			}
+		})
+	})
 }
 
 // thumbnail decodes an image for a list: at most edge pixels on its longer
@@ -205,51 +215,60 @@ func (z *imageZoom) clamp(iw, ih, w, h float32) {
 // at first, zoomed by the wheel, a pinch or a double click about the
 // pointer, dragged when larger than the canvas. It fills its parent. A
 // click beside the picture calls outside, when given.
-func imageCanvas(c *ui.Context, key any, src ui.ImageSource, iw, ih float32, z *imageZoom, ground ui.Color, outside func()) ui.Element {
-	box := ui.Box(c.Key(key)).Absolute().Fill().Clip().Background(ground)
-	b := box.Bounds()
-	if b.W <= 0 || b.H <= 0 || iw <= 0 || ih <= 0 {
-		c.Invalidate() // laid out next frame
-		return box
-	}
-	// Small pictures fit at their own size: a fitted icon is not a blur.
-	pad := z.pad
-	if pad == 0 {
-		pad = imagePad
-	}
-	z.fit = min(1, min(max(b.W-pad*2, 1)/iw, max(b.H-pad*2, 1)/ih))
-	z.clamp(iw, ih, b.W, b.H)
-	pannable := iw*z.shown() > b.W+.5 || ih*z.shown() > b.H+.5
-	box.HandleInput(func(ev ui.InputEvent) bool {
-		switch ev.Kind {
-		case ui.InputZoom:
-			z.instant = true
-			z.zoomAt(ev.Scale, ev.X, ev.Y, b.W, b.H)
-		case ui.InputScroll:
-			if ev.Precise && ev.Mods&ui.Ctrl == 0 {
-				if !pannable {
-					return false
-				}
-				z.instant = true
-				z.x, z.y = z.x-ev.DX, z.y-ev.DY
-				return true
-			}
-			z.instant = false
-			switch {
-			case ev.DY < 0:
-				z.zoomAt(1.25, ev.X, ev.Y, b.W, b.H)
-			case ev.DY > 0:
-				z.zoomAt(0.8, ev.X, ev.Y, b.W, b.H)
-			}
-		case ui.InputPointerDown:
-			if ev.Button != 0 {
+func imageCanvas(key any, src ui.ImageSource, iw, ih float32, z *imageZoom, ground style.Color, outside func()) ui.Element {
+	m := currentModel()
+	box := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(ground))
+	size := box.Size()
+	zoom := modelValue(func() imageZoom { return *z })
+	pannable := func() bool { b := box.Bounds(); return iw*z.shown() > b.W+.5 || ih*z.shown() > b.H+.5 }
+	update := func() { b := box.Bounds(); z.clamp(iw, ih, b.W, b.H); m.publish() }
+	ui.Watch(size.Get, func(b, _ ui.Size) {
+		if b.Width <= 0 || b.Height <= 0 || iw <= 0 || ih <= 0 {
+			return
+		}
+		pad := z.pad
+		if pad == 0 {
+			pad = imagePad
+		}
+		z.fit = min(1, min(max(b.Width-pad*2, 1)/iw, max(b.Height-pad*2, 1)/ih))
+		update()
+	})
+	box.OnPinch(func(ev ui.Pinch) {
+		b := box.Bounds()
+		z.instant = true
+		z.zoomAt(ev.Scale, ev.X, ev.Y, b.W, b.H)
+		update()
+	})
+	box.OnScroll(func(ev ui.ScrollEvent) bool {
+		b := box.Bounds()
+		if ev.Precise && ev.Mods&ui.Ctrl == 0 {
+			if !pannable() {
 				return false
 			}
+			z.instant = true
+			z.x -= ev.DX
+			z.y -= ev.DY
+		} else {
+			z.instant = false
+			if ev.DY < 0 {
+				z.zoomAt(1.25, ev.X, ev.Y, b.W, b.H)
+			} else if ev.DY > 0 {
+				z.zoomAt(.8, ev.X, ev.Y, b.W, b.H)
+			}
+		}
+		update()
+		return true
+	})
+	box.OnPointer(func(ev ui.PointerEvent) {
+		b := box.Bounds()
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
 			if ev.Clicks == 2 {
-				// Fitted: to its own size where clicked, or twice it for a
-				// picture that already fits at it. Zoomed: back to fit.
 				z.instant = false
-				if z.scale == 0 {
+				if z.scale == 0 && z.fit > 0 {
 					target := float32(1)
 					if z.fit >= 1 {
 						target = 2
@@ -258,82 +277,110 @@ func imageCanvas(c *ui.Context, key any, src ui.ImageSource, iw, ih float32, z *
 				} else {
 					z.scale, z.x, z.y = 0, 0, 0
 				}
-				return true
+				update()
+				return
 			}
-			if outside != nil && !pannable {
-				s := z.shown()
-				if dx, dy := ev.X-b.W/2-z.x, ev.Y-b.H/2-z.y; abs(dx) > iw*s/2 || abs(dy) > ih*s/2 {
+			if outside != nil && !pannable() {
+				q := z.shown()
+				if dx, dy := ev.X-b.W/2-z.x, ev.Y-b.H/2-z.y; abs(dx) > iw*q/2 || abs(dy) > ih*q/2 {
 					outside()
-					return true
+					m.publish()
+					return
 				}
 			}
-			z.drag, z.dragX, z.dragY = pannable, ev.X, ev.Y
-		case ui.InputPointerMove:
+			z.drag, z.dragX, z.dragY = pannable(), ev.X, ev.Y
+		case ui.PointerMove:
 			if !z.drag {
-				return false
+				return
 			}
 			z.instant = true
-			z.x, z.y = z.x+ev.X-z.dragX, z.y+ev.Y-z.dragY
+			z.x += ev.X - z.dragX
+			z.y += ev.Y - z.dragY
 			z.dragX, z.dragY = ev.X, ev.Y
-		case ui.InputPointerUp:
+		case ui.PointerRelease, ui.PointerCancel:
 			z.drag = false
-		default:
-			return false
 		}
-		return true
+		update()
 	})
-	switch {
-	case z.drag:
-		box.Cursor(ui.CursorGrabbing)
-	case pannable:
-		box.Cursor(ui.CursorGrab)
-	}
-	box.Children(func() {
-		img := ui.Image(c.Key("picture"), src).Absolute().Fit(ui.FillBox)
-		s, x, y := z.shown(), z.x, z.y
-		if z.instant {
-			s, x, y = img.Jump("s", s), img.Jump("x", x), img.Jump("y", y)
-		} else {
-			s, x, y = img.AnimateTo("s", s, ui.Snappy), img.AnimateTo("x", x, ui.Snappy), img.AnimateTo("y", y, ui.Snappy)
+	box.Style(style.Cursor(func() style.CursorShape {
+		v := zoom.Get()
+		b := size.Get()
+		if v.drag {
+			return style.CursorGrabbing
 		}
-		w, h := iw*s, ih*s
-		img.Left(b.W/2-w/2+x).Top(b.H/2-h/2+y).Size(w, h)
-		// Transparency reads against a hairline and a soft shadow rather
-		// than a checkerboard, which would cost a rectangle a square.
-		img.Shadow(0, 2, 12, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.6))
+		if iw*v.shown() > b.Width+.5 || ih*v.shown() > b.Height+.5 {
+			return style.CursorGrab
+		}
+		return style.CursorDefault
+	}))
+	scale := ui.NewAnimated(z.shown(), ui.Snappy)
+	x := ui.NewAnimated(z.x, ui.Snappy)
+	y := ui.NewAnimated(z.y, ui.Snappy)
+	ui.Watch(zoom.Get, func(v, old imageZoom) {
+		if v.instant || old.fit == 0 {
+			scale.Jump(v.shown())
+			x.Jump(v.x)
+			y.Jump(v.y)
+		} else {
+			scale.Set(v.shown())
+			x.Set(v.x)
+			y.Set(v.y)
+		}
+	})
+	box.Children(func() {
+		ui.Image(func() ui.ImageSource { return src }).Fit(ui.FillBox).Key("picture").Style(style.Position(style.Absolute),
+			style.Dynamic(func() style.Attr {
+				q := scale.Get()
+				b := size.Get()
+				w, h := iw*q, ih*q
+				return style.Of(style.Width(w), style.Height(h), style.Left(b.Width/2-w/2+x.Get()), style.Top(b.Height/2-h/2+y.Get()))
+			}),
+			style.Shadow(style.BoxShadow{Y: 2, Blur: 12, Color: style.RGBA(0, 0, 0, shadowAlpha()*.6)}))
 	})
 	return box
 }
 
 // zoomBar is the floating control of an image canvas: out, the scale (which
 // resets to the picture's own size), in, and fit.
-func zoomBar(c *ui.Context, key string, z *imageZoom) ui.Element {
-	pill := popoverLook(ui.Row(c.Key(key)).Absolute().Bottom(16).LeftPercent(50).TranslatePercent(-50, 0).Height(36).Padding(4).Gap(2).Radius(18).AlignItems(ui.Center))
-	appear(c, pill, ui.Pose{Y: 8, Fade: 1})
+func zoomBar(key string, z *imageZoom) ui.Element {
+	pill := popoverLook(ui.Row().Key(key).Style(style.Position(style.Absolute), style.Bottom(16), style.Left(style.Percent(50)), style.Height(36), style.Padding(4), style.Gap(2), style.Radius(18), style.Align(style.Center)).Style(style.TranslatePercent(-50, 0)))
+	appear(pill, style.Transform{Y: 8})
 	return pill.Children(func() {
 		step := func(f float32) {
 			z.instant = false
 			z.zoomAt(f, 0, 0, 0, 0)
 		}
-		iconButton(c, "zoom-out", "minus", T("Zoom out")).Size(28, 28).Radius(14).Disabled(z.shown() <= minImageScale).OnClick(func() { step(0.8) })
-		pct := ui.ButtonBase(c.Key("zoom-actual")).Label(T("Actual size")).Tooltip(T("Actual size")).Height(28).MinWidth(54).Padding(0, 8).Center().Radius(14).TextColor(muted).Background(fillHover.Alpha(0))
-		if pct.Hovered() {
-			pct.Background(fillHover).TextColor(fg)
-		}
-		pct.Transition(fade).Children(func() {
-			ui.Textf(c, "%d%%", int(math.Round(float64(z.shown()*100)))).FontSize(textSmall).ContentTransition(ui.ContentTransition{Numeric: true})
-		}).OnClick(func() {
+		iconButton("zoom-out", "minus", T("Zoom out")).Style(style.Width(28), style.Height(28), style.Radius(14)).Disabled(modelValue(func() bool { return z.shown() <= minImageScale })).OnClick(modelAction(func() { step(0.8) }))
+		pct := ui.ButtonBase().Key("zoom-actual").Label(T("Actual size")).Tooltip(T("Actual size")).Style(style.Height(28), style.MinWidth(54), style.Padding(0, 8), style.Align(style.Center), style.Justify(style.Center), style.Radius(14), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}), themeStyle(func() style.Attr {
+			return style.Background(fillHover.Alpha(0))
+		}))
+		pct.Style(themeStyle(func() style.
+			Attr {
+			return style.Hover(
+
+				style.Background(fillHover), style.TextColor(fg))
+		}))
+
+		pct.Style(fade).Children(func() {
+			ui.Text(modelValue(func() string { return fmt.Sprintf("%d%%", int(math.Round(float64(z.shown()*100)))) })).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			})).ContentTransition(ui.ContentTransition{Numeric: true})
+		}).OnClick(modelAction(func() {
 			z.instant = false
 			if z.shown() > 0 {
 				z.zoomAt(1/z.shown(), 0, 0, 0, 0)
 			}
-		})
-		iconButton(c, "zoom-in", "plus", T("Zoom in")).Size(28, 28).Radius(14).Disabled(z.shown() >= maxImageScale).OnClick(func() { step(1.25) })
-		ui.Box(c).Width(1).Height(16).Margin(0, 2).Background(edge)
-		iconButton(c, "zoom-fit", "fit", T("Fit")).Size(28, 28).Radius(14).Disabled(z.scale == 0).OnClick(func() {
+		}))
+		iconButton("zoom-in", "plus", T("Zoom in")).Style(style.Width(28), style.Height(28), style.Radius(14)).Disabled(modelValue(func() bool { return z.shown() >= maxImageScale })).OnClick(modelAction(func() { step(1.25) }))
+		ui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 2), themeStyle(func() style.Attr {
+			return style.Background(edge)
+		}))
+		iconButton("zoom-fit", "fit", T("Fit")).Style(style.Width(28), style.Height(28), style.Radius(14)).Disabled(modelValue(func() bool { return z.scale == 0 })).OnClick(modelAction(func() {
 			z.instant = false
 			z.scale, z.x, z.y = 0, 0, 0
-		})
+		}))
 	})
 }
 
@@ -393,7 +440,7 @@ func newPictureDocument(path string, pic *picture, f workspace.File) *document {
 
 // pictureView is an image file in the center or the popup: its canvas,
 // with its facts on the header and the zoom floating over it.
-func (a *App) pictureView(c *ui.Context, p *preview) {
+func (a *App) pictureView(p *preview) {
 	d := p.Doc
 	pic := d.pic
 	popup := p == a.popup
@@ -401,29 +448,46 @@ func (a *App) pictureView(c *ui.Context, p *preview) {
 	if popup {
 		right = 4
 	}
-	ui.Row(c).Height(34).Shrink(0).Padding(0, right, 0, 12).Gap(8).Children(func() {
+	ui.Row().Style(style.Height(34), style.NoShrink(true), style.Padding(0, right, 0, 12), style.Gap(8)).Children(func() {
 		if popup {
-			fileGlyph(c, d.Path, 14)
-			ui.Text(c, p.Title).FontSize(textBody).FontWeight(600).SingleLine().Shrink(0)
+			fileGlyph(d.Path, 14)
+			ui.Text(modelValue(func() string {
+				return p.Title
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), style.FontWeight(600), style.SingleLine(true), style.NoShrink(true))
 		}
-		ui.Text(c, a.shortPath(d.Path)).Font(a.monoFont()).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(1).MinWidth(0).Tooltip(d.Path)
-		ui.Box(c).Grow(1)
-		ui.Text(c, pictureFacts(pic)).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0)
+		ui.Text(modelValue(func() string {
+			return a.shortPath(d.Path)
+		})).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}), style.SingleLine(true), style.Shrink(1), style.MinWidth(0)).Tooltip(modelValue(func() string {
+			return d.Path
+		}))
+		ui.Box().Style(style.Grow(1))
+		ui.Text(pictureFacts(pic)).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}), style.SingleLine(true), style.NoShrink(true))
 		if popup {
-			a.openDocumentButton(c, d)
-			iconButton(c, "popup-close", "close", Tf("Close %s", p.Title)).Size(26, 26).OnClick(a.closePopup)
+			a.openDocumentButton(d)
+			iconButton("popup-close", "close", modelValue(func() string {
+				return Tf("Close %s", p.Title)
+			})).Style(style.Width(26), style.Height(26)).OnClick(modelAction(a.closePopup))
 		}
 	})
-	ui.Box(c.Key("picture-stage")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		imageCanvas(c, "canvas", pic.src, pic.w, pic.h, &pic.zoom, imageGround(), nil)
-		zoomBar(c, "zoom", &pic.zoom)
+	ui.Box().Key("picture-stage").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+		releasePictureAfterPaint(imageCanvas("canvas", pic.src, pic.w, pic.h, &pic.zoom, imageGround(), nil), pic)
+		zoomBar("zoom", &pic.zoom)
 	})
-	pic.drawn()
 }
 
 // imageGround is what pictures lie on: a step off the card, so that white
 // and black images both keep their edges.
-func imageGround() ui.Color {
+func imageGround() style.Color {
 	if dark {
 		return gray.step(1)
 	}
@@ -443,16 +507,16 @@ type lightbox struct {
 	err          string
 	zoom         imageZoom
 	origin       ui.Rect
-	originHandle ui.Handle
+	originHandle ui.Element
 }
 
 // openLightbox shows a chat image over the window, decoding the full picture
 // from load off the UI thread.
 func (a *App) openLightbox(key, title string, thumb ui.ImageSource, w, h float32, load func() (*picture, error)) {
-	a.openLightboxFrom(key, title, thumb, w, h, ui.Rect{}, ui.Handle{}, load)
+	a.openLightboxFrom(key, title, thumb, w, h, ui.Rect{}, ui.Element{}, load)
 }
 
-func (a *App) openLightboxFrom(key, title string, thumb ui.ImageSource, w, h float32, origin ui.Rect, originHandle ui.Handle, load func() (*picture, error)) {
+func (a *App) openLightboxFrom(key, title string, thumb ui.ImageSource, w, h float32, origin ui.Rect, originHandle ui.Element, load func() (*picture, error)) {
 	if w <= 0 || h <= 0 {
 		w, h = ui.ImageSize(thumb)
 	}
@@ -474,106 +538,84 @@ func (a *App) openLightboxFrom(key, title string, thumb ui.ImageSource, w, h flo
 	}()
 }
 
-func (a *App) lightboxView(c *ui.Context) {
-	lb := a.lightbox
-	if lb == nil {
-		return
-	}
-	if !lb.dialogOpen && lb.open {
-		lb.open = false
-	}
-	if !lb.open && c.Instant() {
-		lb.originHandle.Focus(c)
-		a.lightbox = nil
-		return
-	}
-	lb.dialogOpen = true
-	var done bool
-	ui.DialogBase(c.Key("lightbox"), &lb.dialogOpen, func(backdrop, panel ui.Element) {
-		started := ui.Local(panel, "lb-started", func() bool { return false })
-		target := float32(0)
-		if lb.open {
-			if *started {
-				target = 1
-			} else {
-				*started = true
-				c.Invalidate()
-			}
-		}
-		reduce := c.Preferences().ReduceMotion
-		anim := ui.Animation{Duration: 300 * time.Millisecond, Ease: easeFluid}
-		if reduce {
-			anim = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}
-		}
-		p := min(1, max(0, panel.AnimateTo("lb-progress", target, anim)))
-		if !lb.open && p <= 0.001 {
-			done = true
+func (a *App) lightboxView() {
+	model := currentModel()
+	ui.DynamicOn(modelValue(func() *lightbox { return a.lightbox }).Get, func(lb *lightbox) {
+		if lb == nil {
 			return
 		}
-		backdrop.Background(ui.RGBA(0, 0, 0, .92*p))
-		// Below the title bar, which keeps the window's own buttons.
-		panel.Absolute().Top(titleBarHeight).Left(0).Right(0).Bottom(0).Background(ui.Transparent).Label(lb.title).IgnoreInput(!lb.open)
-		src := lb.thumb
-		if lb.full != nil {
-			src = lb.full.src
-		}
-		// The picture keeps clear of the header and of the zoom.
-		stage := ui.Box(c.Key("lightbox-stage")).Absolute().Top(44).Bottom(60).Left(0).Right(0)
-		if reduce {
-			stage.Opacity(p)
-		} else if sb := stage.Bounds(); lb.origin.W > 0 && lb.origin.H > 0 && sb.W > 0 && sb.H > 0 && lb.w > 0 && lb.h > 0 {
-			fit := min(1, min(max(1, sb.W-2*lb.zoom.pad)/lb.w, max(1, sb.H-2*lb.zoom.pad)/lb.h))
-			fw, fh := max(1, lb.w*fit), max(1, lb.h*fit)
-			s0 := min(1.5, max(0.08, min(lb.origin.W/fw, lb.origin.H/fh)))
-			tx, ty := sb.X+sb.W/2, sb.Y+sb.H/2
-			ox, oy := lb.origin.X+lb.origin.W/2, lb.origin.Y+lb.origin.H/2
-			sc := s0 + (1-s0)*p
-			stage.Translate((ox-tx)*(1-p), (oy-ty)*(1-p)).Scale(sc, sc)
-		} else {
-			sc := 0.95 + 0.05*p
-			stage.Scale(sc, sc).Opacity(p)
-		}
-		stage.Children(func() {
-			if src != nil {
-				imageCanvas(c, "lightbox-canvas", src, lb.w, lb.h, &lb.zoom, ui.Transparent, func() { lb.open = false })
+		open := bindField(&lb.open)
+		ui.DialogBase(open, func(backdrop, panel ui.Element) {
+			ui.OnCleanup(func() {
+				lb.dialogOpen = false
+				lb.originHandle.Focus()
+				if a.lightbox == lb {
+					a.lightbox = nil
+					model.schedule()
+				}
+			})
+			reduce := ui.Untrack(ui.Current().Preferences).ReduceMotion
+			anim := ui.Animation{Duration: 300 * time.Millisecond, Ease: easeFluid}
+			if reduce {
+				anim = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}
 			}
-		})
-		if lb.full != nil {
-			lb.full.drawn()
-		}
-		var chrome float32
-		switch {
-		case reduce:
-			chrome = p
-		case lb.open:
-			chrome = min(1, max(0, (p-0.45)/0.55))
-		default:
-			chrome = min(1, max(0, (p-0.70)/0.30))
-		}
-		ui.Row(c.Key("lightbox-top")).Absolute().Top(0).Left(0).Right(0).Height(44).Padding(0, 12, 0, 20).Gap(10).Opacity(chrome).Children(func() {
-			ui.Text(c, lb.title).FontSize(textBody).TextColor(ui.RGBA(255, 255, 255, .92)).SingleLine().Shrink(1).MinWidth(0)
-			if lb.full != nil {
-				ui.Text(c, pictureFacts(lb.full)).FontSize(textSmall).TextColor(ui.RGBA(255, 255, 255, .55)).SingleLine().Shrink(0)
-			} else if lb.err != "" {
-				ui.Text(c, lb.err).FontSize(textSmall).TextColor(red).SingleLine().Shrink(1)
+			backdrop.Style(style.Background(style.RGBA(0, 0, 0, .92)), style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0)), ui.Animate(&ui.Transition{Animation: anim, Opacity: true}))
+			panel.Key("lightbox").Label(lb.title).Style(style.Position(style.Absolute), style.Top(titleBarHeight), style.Left(0), style.Right(0), style.Bottom(0), style.Background(style.Transparent))
+			stage := ui.Box().Key("lightbox-stage").Style(style.Position(style.Absolute), style.Top(44), style.Bottom(60), style.Left(0), style.Right(0))
+			size := stage.Size()
+			origin := func() style.Transform {
+				sz := size.Peek()
+				if reduce {
+					return style.Transform{Scale: 1}
+				}
+				if lb.origin.W <= 0 || lb.origin.H <= 0 || sz.Width <= 0 || sz.Height <= 0 {
+					return style.Transform{Scale: .95}
+				}
+				fit := min(1, min(max(1, sz.Width-2*lb.zoom.pad)/lb.w, max(1, sz.Height-2*lb.zoom.pad)/lb.h))
+				fw, fh := max(1, lb.w*fit), max(1, lb.h*fit)
+				b := stage.Bounds()
+				return style.Transform{Scale: min(1.5, max(.08, min(lb.origin.W/fw, lb.origin.H/fh))), X: lb.origin.X + lb.origin.W/2 - b.X - sz.Width/2, Y: lb.origin.Y + lb.origin.H/2 - b.Y - sz.Height/2}
 			}
-			ui.Box(c).Grow(1)
-			// White on the dark backdrop, whatever the theme.
-			x := ui.ButtonBase(c.Key("lightbox-close")).Label(T("Close")).Tooltip(T("Close")+" · Esc").Size(30, 30).Center().Radius(15).
-				TextColor(ui.RGBA(255, 255, 255, .7)).Background(ui.RGBA(255, 255, 255, 0))
-			if x.Hovered() {
-				x.TextColor(ui.RGB(255, 255, 255)).Background(ui.RGBA(255, 255, 255, .14))
-			}
-			x.Transition(fade).Children(func() { icon(c, "close") }).OnClick(func() { lb.open = false })
-		})
-		ui.Box(c.Key("lightbox-zoom-wrap")).Absolute().Left(0).Right(0).Bottom(0).Height(60).Opacity(chrome).Children(func() {
-			zoomBar(c, "lightbox-zoom", &lb.zoom)
+			stage.Style(style.Enter(style.Pose(origin()), style.Opacity(0)), style.Exit(style.Pose(origin()), style.Opacity(0)), ui.Animate(&ui.Transition{Animation: anim, Pose: true, Opacity: true}))
+			ui.Watch(size.Get, func(next, _ ui.Size) {
+				if next.Width > 0 && next.Height > 0 {
+					pose := origin()
+					stage.Style(style.Enter(style.Pose(pose), style.Opacity(0)), style.Exit(style.Pose(pose), style.Opacity(0)))
+				}
+			})
+			stage.Children(func() {
+				ui.DynamicOn(modelValue(func() *picture { return lb.full }).Get, func(pic *picture) {
+					src, w, h := lb.thumb, lb.w, lb.h
+					if pic != nil {
+						src, w, h = pic.src, pic.w, pic.h
+					}
+					if src != nil {
+						canvas := imageCanvas("lightbox-canvas", src, w, h, &lb.zoom, style.Transparent, modelAction(func() { lb.open = false }))
+						if pic != nil {
+							releasePictureAfterPaint(canvas, pic)
+						}
+					}
+				})
+			})
+			ui.Row().Key("lightbox-top").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(44), style.Padding(0, 12, 0, 20), style.Gap(10)).Children(func() {
+				ui.Text(lb.title).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), style.TextColor(style.RGBA(255, 255, 255, .92)), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+				ui.Text(modelValue(func() string {
+					if lb.full != nil {
+						return pictureFacts(lb.full)
+					}
+					return lb.err
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), style.TextColor(style.RGBA(255, 255, 255, .55)), style.SingleLine(true), style.Shrink(1))
+				ui.Box().Style(style.Grow(1))
+				x := ui.ButtonBase().Key("lightbox-close").Label(T("Close")).Tooltip(T("Close")+" · Esc").Style(style.Width(30), style.Height(30), style.Align(style.Center), style.Justify(style.Center), style.Radius(15), style.TextColor(style.RGBA(255, 255, 255, .7)), style.Hover(style.TextColor(style.RGB(255, 255, 255)), style.Background(style.RGBA(255, 255, 255, .14))), fade)
+				x.Children(func() { icon("close") }).OnClick(modelAction(func() { lb.open = false }))
+			})
+			ui.Box().Key("lightbox-zoom-wrap").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Height(60)).Children(func() { zoomBar("lightbox-zoom", &lb.zoom) })
 		})
 	})
-	if done {
-		lb.originHandle.Focus(c)
-		a.lightbox = nil
-	}
 }
 
 func abs(v float32) float32 {

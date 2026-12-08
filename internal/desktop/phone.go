@@ -16,6 +16,7 @@ import (
 	"carrel/internal/remote"
 	"carrel/internal/tunnel"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"rsc.io/qr"
 )
@@ -25,7 +26,7 @@ import (
 // and its connections run off the main thread; what they need of the app,
 // the board, is handed over as it changes.
 type phoneState struct {
-	terminalColors [4]ui.Color
+	terminalColors [4]style.Color
 	terminalDark   bool
 	terminalTheme  remote.TerminalTheme
 	srv            *remote.Server
@@ -127,7 +128,7 @@ func (a *App) phoneBoardSignature() uint64 {
 		}
 		return mixU64(h, 0)
 	}
-	mixColor := func(h uint64, c ui.Color) uint64 {
+	mixColor := func(h uint64, c style.Color) uint64 {
 		return mixU64(h, uint64(c.R)<<24|uint64(c.G)<<16|uint64(c.B)<<8|uint64(c.A))
 	}
 
@@ -399,141 +400,187 @@ func (a *App) setPhone(on bool) {
 
 // phoneSettings is the Settings section: the switch, the address, pairing
 // and the devices paired.
-func (a *App) phoneSettings(c *ui.Context) {
-	a.savedDeviceSettings(c)
+func (a *App) phoneSettings() {
+	c := ui.Current()
+	a.savedDeviceSettings()
 	f := &a.settings
 	p := &a.phone
-	a.settingRow(c, T("Allow device access"), func() {
-		ui.Switch(c.Key("phone"), &f.phone).Label(T("Allow device access")).OnChange(func() { a.setPhone(f.phone) })
-		if p.err != "" {
-			ui.Text(c, p.err).FontSize(textBody).TextColor(red).Grow(1).MinWidth(0).SingleLine().Tooltip(p.err)
-		}
+	a.settingRow(T("Allow device access"), func() {
+		ui.Switch(bindField(&f.phone), "").Key("phone").Label(T("Allow device access")).OnChange(modelAction(func() { a.setPhone(f.phone) }))
+		modelShow(
+			func() bool {
+				return p.err != ""
+			}, func() {
+				ui.Text(modelValue(func() string {
+					return p.err
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(red)
+				}), style.Grow(1), style.MinWidth(0), style.SingleLine(true)).Tooltip(modelValue(func() string {
+					return p.err
+				}))
+			})
 	})
-	if !f.phone || !a.phoneRunning() {
-		return
-	}
-	// The address is one of this computer's, or a tunnel's typed in.
-	tunnel := T("Tunnel")
-	setAddress := func(addr string) {
-		a.state.Phone.Address = strings.TrimSpace(addr)
-		if len(p.addrs) > 0 && a.state.Phone.Address == p.addrs[0] {
-			a.state.Phone.Address = ""
+	modelShow(func() bool { return f.phone && a.phoneRunning() }, func() {
+		// The address is one of this computer's, or a tunnel's typed in.
+		tunnel := T("Tunnel")
+		setAddress := func(addr string) {
+			a.state.Phone.Address = strings.TrimSpace(addr)
+			if len(p.addrs) > 0 && a.state.Phone.Address == p.addrs[0] {
+				a.state.Phone.Address = ""
+			}
+			a.save()
+			p.srv.SetHosts(a.phoneHosts())
 		}
-		a.save()
-		p.srv.SetHosts(a.phoneHosts())
-	}
-	a.settingRow(c, T("Address"), func() {
-		choices := append(slices.Clone(p.addrs), tunnel)
-		choices = append(choices, phoneTunnelProviders()...)
-		if a.state.Phone.Provider != "" {
-			f.phoneAddress = phoneTunnelName(a.state.Phone.Provider)
-		}
-		// Once the addresses are found, or one was set before.
-		if f.phoneAddress == "" && (len(p.addrs) > 0 || a.state.Phone.Address != "") {
-			f.phoneAddress = a.phoneBase()
-			if !slices.Contains(p.addrs, f.phoneAddress) {
-				f.phoneTunnel, f.phoneAddress = f.phoneAddress, tunnel
-			}
-		}
-		dropdown(c, "phone-address", &f.phoneAddress, choices).Label(T("Address")).Width(240).OnChange(func() {
-			if provider := phoneTunnelProvider(f.phoneAddress); provider != "" {
-				a.state.Phone.Provider = provider
-				a.save()
-				a.startPhoneTunnel(false, false)
-				return
-			}
-			a.state.Phone.Provider = ""
-			a.stopPhoneTunnel()
-			if f.phoneAddress == tunnel {
-				setAddress(f.phoneTunnel)
-				return
-			}
-			setAddress(f.phoneAddress)
-		})
-		if f.phoneAddress == tunnel {
-			ui.TextInput(c.Key("phone-tunnel"), &f.phoneTunnel).Label(tunnel).Placeholder("https://…").Grow(1).MinWidth(0).OnChange(func() { setAddress(f.phoneTunnel) })
-		}
-	})
-	a.phoneTunnelSettings(c)
-	if a.phoneBase() != "" {
-		a.settingBlock(c, T("Pair"), heightControl, func() {
-			if !p.pairing {
-				button(c, "phone-show-qr", T("Pair a phone")).OnClick(func() { p.pairing = true })
-				return
-			}
-			link := p.srv.Link(a.phoneBase())
-			if link != p.qrFor {
-				p.qrFor = link
-				p.qr, _ = qrImage(link)
-			}
-			code, until := p.srv.Code()
-			if p.refreshFor != code {
-				// A new code, and with it a new QR code, as this one runs out.
-				p.refreshFor = code
-				time.AfterFunc(time.Until(until)+time.Second, func() { a.post(func() {}) })
-			}
-			ui.Box(c.Key("qr")).Size(176, 176).Padding(6).Radius(radiusSurface).Background(ui.Hex("#ffffff")).Shrink(0).Children(func() {
-				if p.qr != nil {
-					ui.Image(c, p.qr).Size(164, 164)
+		modelSection(func() []string { return slices.Clone(p.addrs) }, func() {
+			a.settingRow(T("Address"), func() {
+				choices := append(slices.Clone(p.addrs), tunnel)
+				choices = append(choices, phoneTunnelProviders()...)
+				if a.state.Phone.Provider != "" {
+					f.phoneAddress = phoneTunnelName(a.state.Phone.Provider)
 				}
-			})
-			ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
-				// The role the phone pairs in; another spends the code.
-				roles := []string{T("Can answer"), T("Watch only")}
-				segmented(c.Key("pair-role"), &f.pairRole, roles...).Label(T("Pair as")).OnChange(func() {
-					p.srv.SetPairRole(roleOf(f.pairRole))
-				})
-				ui.Text(c, code[:3]+" "+code[3:]).Font(a.monoFont()).FontSize(textDisplay).FontWeight(600).Selectable()
-				ui.Text(c, Tf("Expires in %s", humanDuration(max(time.Minute, time.Until(until))))).FontSize(textSmall).TextColor(faint)
-				ui.Row(c).Gap(8).Children(func() {
-					button(c, "phone-copy", T("Copy link")).OnClick(func() { c.WriteClipboard(link) })
-					button(c, "phone-hide-qr", T("Hide")).OnClick(func() { p.pairing = false })
+				// Once the addresses are found, or one was set before.
+				if f.phoneAddress == "" && (len(p.addrs) > 0 || a.state.Phone.Address != "") {
+					f.phoneAddress = a.phoneBase()
+					if !slices.Contains(p.addrs, f.phoneAddress) {
+						f.phoneTunnel, f.phoneAddress = f.phoneAddress, tunnel
+					}
+				}
+				dropdown("phone-address", &f.phoneAddress, choices).Label(T("Address")).Style(style.Width(240)).OnChange(modelAction(func() {
+					if provider := phoneTunnelProvider(f.phoneAddress); provider != "" {
+						a.state.Phone.Provider = provider
+						a.save()
+						a.startPhoneTunnel(false, false)
+						return
+					}
+					a.state.Phone.Provider = ""
+					a.stopPhoneTunnel()
+					if f.phoneAddress == tunnel {
+						setAddress(f.phoneTunnel)
+						return
+					}
+					setAddress(f.phoneAddress)
+				}))
+				modelShow(func() bool { return f.phoneAddress == tunnel }, func() {
+					ui.TextInput(bindField(&f.phoneTunnel)).Placeholder("https://…").Key("phone-tunnel").Label(tunnel).Style(style.Grow(1), style.MinWidth(0)).OnChange(modelAction(func() { setAddress(f.phoneTunnel) }))
 				})
 			})
 		})
-	}
-	devices := p.srv.Devices()
-	if len(devices) == 0 {
-		return
-	}
-	on := p.srv.Connected()
-	a.settingBlock(c, T("Devices"), 30, func() {
-		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			for _, d := range devices {
-				ui.Row(c.Key("device-" + d.ID)).Height(30).Gap(8).Children(func() {
-					dot := faint
-					if on[d.ID] > 0 {
-						dot = green
+		modelDynamic(func() string { return a.state.Phone.Provider }, func(string) { a.phoneTunnelSettings() })
+		modelShow(func() bool { return a.phoneBase() != "" }, func() {
+			a.settingBlock(T("Pair"), heightControl, func() {
+				modelDynamic(func() string {
+					if !p.pairing {
+						return ""
 					}
-					ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
-					ui.Text(c, cmp.Or(d.Label, d.ID)).FontSize(textBody).SingleLine().MinWidth(0)
-					seen := T("Connected")
-					if on[d.ID] == 0 {
-						seen = Tf("%s ago", humanDuration(max(time.Minute, time.Since(d.Seen))))
+					return p.srv.Link(a.phoneBase())
+				}, func(link string) {
+					if !p.pairing {
+						button("phone-show-qr", T("Pair a phone")).OnClick(modelAction(func() { p.pairing = true }))
+						return
 					}
-					if d.Push != nil {
-						seen += " · " + T("Alerts")
+					if link != p.qrFor {
+						p.qrFor = link
+						p.qr, _ = qrImage(link)
 					}
-					status := ui.Text(c, seen).FontSize(textSmall).TextColor(faint).SingleLine().Grow(1).MinWidth(0)
-					if e := p.srv.PushError(d.ID); e != "" {
-						status.TextColor(red).Tooltip(e)
+					code, until := p.srv.Code()
+					if p.refreshFor != code {
+						// A new code, and with it a new QR code, as this one runs out.
+						p.refreshFor = code
+						time.AfterFunc(time.Until(until)+time.Second, func() { a.post(func() {}) })
 					}
-					id := d.ID
-					// The role shown is the device's, each frame.
-					role := new(int)
-					*role = roleIndex(d.Role)
-					segmented(c.Key("role-"+id), role, T("Can answer"), T("Watch only")).Label(Tf("Role of %s", cmp.Or(d.Label, d.ID))).OnChange(func() {
-						if err := p.srv.SetRole(id, roleOf(*role)); err != nil {
-							a.notify(err.Error())
+					ui.Box().Key("qr").Style(style.Width(176), style.Height(176), style.Padding(6), style.Radius(radiusSurface), style.Background(style.Hex("#ffffff")), style.NoShrink(true)).Children(func() {
+						if p.qr != nil {
+							ui.Image(func() ui.ImageSource {
+								return p.qr
+							}).Style(style.Width(164), style.Height(164))
 						}
 					})
-					button(c, "remove-"+id, T("Remove")).OnClick(func() {
-						if err := p.srv.Remove(id); err != nil {
-							a.notify(err.Error())
-						}
+					ui.Column().Style(style.Gap(8), style.Grow(1), style.MinWidth(0)).Children(func() {
+						// The role the phone pairs in; another spends the code.
+						roles := []string{T("Can answer"), T("Watch only")}
+						segmented(&f.pairRole, roles...).Label(T("Pair as")).OnChange(modelAction(func() {
+							p.srv.SetPairRole(roleOf(f.pairRole))
+						}))
+						ui.Text(code[:3]+" "+code[3:]).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+							return style.FontSize(textDisplay)
+						}), style.FontWeight(600)).Selectable()
+						ui.Text(Tf("Expires in %s", humanDuration(max(time.Minute, time.Until(until))))).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}))
+						ui.Row().Style(style.Gap(8)).Children(func() {
+							button("phone-copy", T("Copy link")).OnClick(modelAction(func() { c.WriteClipboard(link) }))
+							button("phone-hide-qr", T("Hide")).OnClick(modelAction(func() { p.pairing = false }))
+						})
 					})
 				})
+			})
+		})
+		modelSection(func() any {
+			return struct {
+				Devices   []remote.Device
+				Connected map[string]int
+			}{p.srv.Devices(), p.srv.Connected()}
+		}, func() {
+			devices := p.srv.Devices()
+			if len(devices) == 0 {
+				return
 			}
+			on := p.srv.Connected()
+			a.settingBlock(T("Devices"), 30, func() {
+				ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+					for _, d := range devices {
+						ui.Row().Key("device-"+d.ID).Style(style.Height(30), style.Gap(8)).Children(func() {
+							dot := faint
+							if on[d.ID] > 0 {
+								dot = green
+							}
+							ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot), style.NoShrink(true))
+							ui.Text(modelValue(func() string {
+								return cmp.Or(d.Label, d.ID)
+							})).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textBody)
+							}), style.SingleLine(true), style.MinWidth(0))
+							seen := T("Connected")
+							if on[d.ID] == 0 {
+								seen = Tf("%s ago", humanDuration(max(time.Minute, time.Since(d.Seen))))
+							}
+							if d.Push != nil {
+								seen += " · " + T("Alerts")
+							}
+							status := ui.Text(seen).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textSmall)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+							if e := p.srv.PushError(d.ID); e != "" {
+								status.Style(themeStyle(func() style.Attr {
+									return style.TextColor(red)
+								})).Tooltip(e)
+							}
+							id := d.ID
+							// The role shown is the device's, each frame.
+							role := new(int)
+							*role = roleIndex(d.Role)
+							segmented(role, T("Can answer"), T("Watch only")).Label(modelValue(func() string {
+								return Tf("Role of %s", cmp.Or(d.Label, d.ID))
+							})).OnChange(modelAction(func() {
+								if err := p.srv.SetRole(id, roleOf(*role)); err != nil {
+									a.notify(err.Error())
+								}
+							}))
+							button("remove-"+id, T("Remove")).OnClick(modelAction(func() {
+								if err := p.srv.Remove(id); err != nil {
+									a.notify(err.Error())
+								}
+							}))
+						})
+					}
+				})
+			})
 		})
 	})
 }

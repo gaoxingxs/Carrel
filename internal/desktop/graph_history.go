@@ -8,6 +8,7 @@ import (
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,7 +21,7 @@ type graphUI struct {
 	// query filters the commits shown, while searching.
 	query                  string
 	searching, searchFocus bool
-	list                   ui.ListState
+	list                   listView
 	// sync is "fetch" or "pull" while one runs.
 	sync string
 	// copied is the hash just copied; flash the commit just gone to.
@@ -88,37 +89,55 @@ func isHead(refs []gitrepo.Ref) bool {
 
 // graphActions are the history's quick actions on the panel's bar: going
 // to the commit checked out, fetching, and pulling with how far behind.
-func (a *App) graphActions(c *ui.Context) {
-	iconButton(c, "graph-current", "locate", T("Go to current commit")).Size(heightSmall, heightSmall).Disabled(len(a.graph) == 0).OnClick(func() { a.goToCurrentCommit(c.Now()) })
-	a.syncButton(c, "fetch", "cloud-download", T("Fetch"), 0, a.root != "", func() { a.syncGit("fetch") })
+func (a *App) graphActions() {
+	modelSection(func() any { return []any{a.git.Branch, a.root, a.gitError, a.graphUI.sync, a.gitMutation} }, a.graphActionButtons)
+}
+
+func (a *App) graphActionButtons() {
+	c := ui.Current()
+	iconButton("graph-current", "locate", T("Go to current commit")).Style(style.Width(heightSmall), style.Height(heightSmall)).Disabled(modelValue(func() bool {
+		return len(a.graph) == 0
+	})).OnClick(modelAction(func() { a.goToCurrentCommit(c.Now()) }))
+	a.syncButton("fetch", "cloud-download", T("Fetch"), 0, a.root != "", func() { a.syncGit("fetch") })
 	ahead, behind, upstream := branchSync(a.git.Branch)
 	label := T("Pull")
 	if !upstream {
 		label = T("No upstream to pull from")
 	}
-	a.syncButton(c, "pull", "pull", label, behind, upstream, func() { a.syncGit("pull") })
-	a.syncButton(c, "push", "push", T("Push"), ahead, a.root != "" && a.gitError == "", a.openPush)
+	a.syncButton("pull", "pull", label, behind, upstream, func() { a.syncGit("pull") })
+	a.syncButton("push", "push", T("Push"), ahead, a.root != "" && a.gitError == "", a.openPush)
 }
 
 // syncButton is a quick action that talks to a remote: a spinner while it
 // runs, and a count beside it when there is one.
-func (a *App) syncButton(c *ui.Context, id, glyph, label string, count int, usable bool, run func()) {
+func (a *App) syncButton(id, glyph, label string, count int, usable bool, run func()) {
 	running := a.graphUI.sync == id || a.gitMutation == id
-	e := ui.ButtonBase(c.Key("sync-"+id)).Label(label).Tooltip(label).Height(heightSmall).MinWidth(heightSmall).Padding(0, 6).Gap(3).Center().Radius(radiusControl).
-		TextColor(muted).Background(fillHover.Alpha(0)).Disabled(!usable || a.gitWriting())
-	if e.Hovered() && usable {
-		e.Background(fillHover).TextColor(fg)
+	e := ui.ButtonBase().Key("sync-"+id).Label(label).Tooltip(label).Style(style.Height(heightSmall), style.MinWidth(heightSmall), style.Padding(0, 6), style.Gap(3), style.Align(style.Center), style.Justify(style.Center), style.Radius(radiusControl), themeStyle(func() style.Attr {
+		return style.TextColor(muted)
+	}), themeStyle(func() style.Attr {
+		return style.Background(fillHover.Alpha(0))
+	})).Disabled(modelValue(func() bool {
+		return !usable || a.gitWriting()
+	}))
+	if usable {
+		e.Style(themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover), style.TextColor(fg))
+		}))
 	}
-	e.Transition(fade).Children(func() {
+	e.Style(fade).Children(func() {
 		if running {
-			spinner(c, 13)
+			spinner(13)
 		} else {
-			icon(c, glyph).Size(15, 15)
+			icon(glyph).Style(style.Width(15), style.Height(15))
 		}
 		if count > 0 {
-			ui.Textf(c, "%d", count).FontSize(textMicro).TextColor(accentInk).ContentTransition(ui.ContentTransition{Numeric: true})
+			ui.Textf("%d", count).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(accentInk)
+			})).ContentTransition(ui.ContentTransition{Numeric: true})
 		}
-	}).OnClick(run)
+	}).OnClick(modelAction(run))
 }
 
 // syncGit fetches or pulls the repository shown, off the UI thread, then
@@ -161,7 +180,7 @@ func (a *App) goToCurrentCommit(now time.Time) {
 	for i, row := range a.graph {
 		if isHead(gitrepo.ParseRefs(row.Commit.Refs)) {
 			g.query, g.searching = "", false
-			g.list.ScrollTo(i, ui.Center)
+			g.list.ScrollTo(i, style.Center)
 			g.flash, g.flashAt = row.Commit.Hash, now
 			return
 		}
@@ -179,41 +198,65 @@ func (a *App) setGraphScope(ref string) {
 }
 
 // graphToolbar chooses the branch whose history shows, or searches it.
-func (a *App) graphToolbar(c *ui.Context) {
+func (a *App) graphToolbar() {
 	g := &a.graphUI
-	ui.Row(c.Key("graph-toolbar")).Height(28).Shrink(0).Margin(2, 6, 4, 6).Gap(4).Children(func() {
-		if g.searching {
-			field := ui.Row(c.Key("graph-search")).Grow(1).Height(28).Padding(0, 2, 0, 8).Gap(6).Radius(radiusControl).Background(controlFace).Border(1, controlBorder)
-			if field.FocusWithin() {
-				field.Border(1, accent)
+	modelDynamic(func() bool { return g.searching }, func(bool) {
+		ui.Row().Key("graph-toolbar").Style(style.Height(28), style.NoShrink(true), style.Margin(2, 6, 4, 6), style.Gap(4)).Children(func() {
+			if g.searching {
+				field := ui.Row().Key("graph-search").Style(style.Grow(1), style.Height(28), style.Padding(0, 2, 0, 8), style.Gap(6), style.Radius(radiusControl), themeStyle(func() style.Attr {
+					return style.Background(controlFace)
+				}), style.BorderWidth(1), themeStyle(func() style.Attr {
+					return style.BorderColor(controlBorder)
+				}))
+				field.Style(themeStyle(func() style.Attr {
+					return style.FocusWithin(
+						style.BorderWidth(1), style.BorderColor(accent))
+				}))
+
+				field.Style(fade).Children(func() {
+					icon("search").Style(style.Width(13), style.Height(13), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
+					input := ui.TextInputBase(bindField(&g.query)).Placeholder(T("Search commits")).Key("graph-query").Label(T("Search commits")).Style(style.Grow(1), style.MinWidth(0), themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}))
+					if g.searchFocus {
+						input.Focus()
+						g.searchFocus = false
+					}
+					iconButton("graph-search-close", "close", T("Close")).Style(style.Width(22), style.Height(22)).OnClick(modelAction(func() { g.query, g.searching = "", false }))
+				})
+				return
 			}
-			field.Transition(fade).Children(func() {
-				icon(c, "search").Size(13, 13).TextColor(faint)
-				input := ui.TextInputBase(c.Key("graph-query"), &g.query).Placeholder(T("Search commits")).Label(T("Search commits")).Grow(1).MinWidth(0).FontSize(textSmall)
-				if g.searchFocus {
-					input.Focus()
-					g.searchFocus = false
+			name := modelValue(func() string {
+				if g.scope != "" {
+					return shortRef(g.scope)
 				}
-				iconButton(c, "graph-search-close", "close", T("Close")).Size(22, 22).OnClick(func() { g.query, g.searching = "", false })
+				return T("All branches")
 			})
-			return
-		}
-		name := T("All branches")
-		if g.scope != "" {
-			name = shortRef(g.scope)
-		}
-		pick := ui.ButtonBase(c.Key("graph-scope")).Label(T("Branch shown")).Tooltip(T("Branch shown")).Grow(1).MinWidth(0).Height(28).Padding(0, 6, 0, 8).Gap(6).Radius(radiusControl).TextColor(muted).Background(fillHover.Alpha(0))
-		if pick.Hovered() {
-			pick.Background(fillHover).TextColor(fg)
-		}
-		pick.Transition(fade).Children(func() {
-			icon(c, "branch").Size(13, 13)
-			ui.Text(c, name).FontSize(textSmall).SingleLine().Shrink(1).MinWidth(0)
-			ui.Box(c).Grow(1)
-			icon(c, "down").Size(12, 12).TextColor(faint)
+			pick := ui.ButtonBase().Key("graph-scope").Label(T("Branch shown")).Tooltip(T("Branch shown")).Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Padding(0, 6, 0, 8), style.Gap(6), style.Radius(radiusControl), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}), themeStyle(func() style.Attr {
+				return style.Background(fillHover.Alpha(0))
+			}))
+			pick.Style(themeStyle(func() style.Attr {
+				return style.Hover(
+					style.Background(fillHover), style.TextColor(fg))
+			}))
+
+			pick.Style(fade).Children(func() {
+				icon("branch").Style(style.Width(13), style.Height(13))
+				ui.Text(name).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+				ui.Box().Style(style.Grow(1))
+				icon("down").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}))
+			})
+			pick.PopoverMenuButton(func(m *ui.Menu) { a.graphScopeMenu(m) }, menuLook(ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.Start}}))
+			iconButton("graph-search-open", "search", T("Search commits")).Style(style.Width(28), style.Height(28)).OnClick(modelAction(func() { g.searching, g.searchFocus = true, true }))
 		})
-		pick.PopoverMenuButton(func(m *ui.Menu) { a.graphScopeMenu(m) }, menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart}))
-		iconButton(c, "graph-search-open", "search", T("Search commits")).Size(28, 28).OnClick(func() { g.searching, g.searchFocus = true, true })
 	})
 }
 
@@ -221,9 +264,9 @@ func (a *App) graphToolbar(c *ui.Context) {
 // local ones (the one checked out marked), and the remotes'.
 func (a *App) graphScopeMenu(m *ui.Menu) {
 	g := &a.graphUI
-	if m.Item(T("All branches")).Radio(g.scope == "").Chosen() {
+	m.Item(T("All branches")).Radio(g.scope == "").OnClick(modelAction(func() {
 		a.setGraphScope("")
-	}
+	}))
 	current := ""
 	if a.git.Branch != "" {
 		current, _ = branchParts(a.git.Branch)
@@ -235,25 +278,30 @@ func (a *App) graphScopeMenu(m *ui.Menu) {
 		item := m.Item(b).Radio(g.scope == "refs/heads/"+b)
 		if b == current {
 			item.Content(func(x ui.MenuItemContent) {
-				c := x.Context
-				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, b).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-					ui.Text(c, T("Current")).SingleLine().FontSize(textMicro).Padding(2, 6).Radius(radiusSmall).
-						TextColor(accentInk).Background(primary.step(3)).Shrink(0)
+
+				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+					ui.Text(b).Style(style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+					ui.Text(T("Current")).Style(style.SingleLine(true), themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), style.Padding(2, 6), style.Radius(radiusSmall), themeStyle(func() style.Attr {
+						return style.TextColor(accentInk)
+					}), themeStyle(func() style.Attr {
+						return style.Background(primary.step(3))
+					}), style.NoShrink(true))
 				})
 			})
 		}
-		if item.Chosen() {
+		item.OnClick(modelAction(func() {
 			a.setGraphScope("refs/heads/" + b)
-		}
+		}))
 	}
 	if len(g.remote) > 0 {
 		m.Separator()
 		m.Submenu(T("Remote branches"), func(m *ui.Menu) {
 			for _, b := range g.remote[:min(len(g.remote), 50)] {
-				if m.Item(b).Radio(g.scope == "refs/remotes/"+b).Chosen() {
+				m.Item(b).Radio(g.scope == "refs/remotes/"+b).OnClick(modelAction(func() {
 					a.setGraphScope("refs/remotes/" + b)
-				}
+				}))
 			}
 		})
 	}
@@ -280,9 +328,14 @@ func (a *App) graphFilter() []int {
 // graphList is the history: each commit on its lane with its subject;
 // then its hash, which a click copies, its author and when; then the
 // names pointing at it, if any.
-func (a *App) graphList(c *ui.Context) {
+func (a *App) graphList() {
+	a.graphToolbar()
+	modelSection(func() any { return []any{a.graphUI.query, slices.Clone(a.graph)} }, a.graphRows)
+}
+
+func (a *App) graphRows() {
+	c := ui.Current()
 	g := &a.graphUI
-	a.graphToolbar(c)
 	found := a.graphFilter()
 	at := func(i int) int { return i }
 	n := len(a.graph)
@@ -290,7 +343,7 @@ func (a *App) graphList(c *ui.Context) {
 		// Found commits are not neighbours: no lanes join them.
 		at, n = func(i int) int { return found[i] }, len(found)
 		if n == 0 {
-			a.emptyPanel(c, "search", T("No matching commits"))
+			a.emptyPanel("search", T("No matching commits"))
 			return
 		}
 	}
@@ -306,7 +359,9 @@ func (a *App) graphList(c *ui.Context) {
 	}
 	now := c.Now()
 	g.list.Key = func(i int) any { return a.graph[at(i)].Commit.Hash }
-	list := ui.List(c.Key("graph"), &g.list, n, func(i int) {
+	list := indexedList(&g.list, func() int {
+		return n
+	}, func(i int) {
 		k := at(i)
 		row := a.graph[k]
 		cm := row.Commit
@@ -316,84 +371,115 @@ func (a *App) graphList(c *ui.Context) {
 		if len(refs) > 0 {
 			h = 72
 		}
-		e := ui.ButtonBase(c.Key(cm.Hash)).Label(Tf("Commit %s", cm.Subject)).Height(h).Padding(0, barRoom, 0, 4).Gap(6).Background(fillHover.Alpha(0))
-		hovered := e.Hovered()
-		// The commit gone to glows, then fades.
-		lit := g.flash == cm.Hash && now.Sub(g.flashAt) < flashFor
-		if lit {
-			c.After(flashFor - now.Sub(g.flashAt))
-		}
-		glow := e.AnimateTo("flash", map[bool]float32{true: 1, false: 0}[lit], ui.Smooth)
-		switch {
-		case e.Pressed():
-			e.Background(fillPressed)
-		case hovered:
-			e.Background(fillHover)
-		case glow > 0:
-			e.Background(accent.Alpha(.16 * glow))
-		}
-		// The commit's node swells under the pointer.
-		swell := e.AnimateTo("swell", map[bool]float32{true: 1, false: 0}[hovered || lit], ui.Snappy)
-		e.Transition(fade).Children(func() {
-			ui.Box(c).Width(width).Height(h).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		e := ui.ButtonBase().Key(cm.Hash).Label(Tf("Commit %s", cm.Subject)).Style(style.Height(h), style.Padding(0, barRoom, 0, 4), style.Gap(6), themeStyle(func() style.Attr {
+			return style.Background(fillHover.Alpha(0))
+		}))
+		hovered := hoverSignal(e)
+		lit := activeUntil(func() time.Time {
+			if g.flash == cm.Hash {
+				return g.flashAt
+			}
+			return time.Time{}
+		}, flashFor)
+		glow := ui.AnimateTo(func() float32 { return openness(lit.Get()) }, ui.Smooth)
+		e.Style(style.Background(func() style.Color { return accent.Alpha(.16 * glow.Get()) }), themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover))
+		}), themeStyle(func() style.Attr {
+			return style.Pressed(style.Background(fillPressed))
+		}))
+		swell := ui.AnimateTo(func() float32 { return openness(hovered.Get() || lit.Get()) }, ui.Snappy)
+
+		e.Style(fade).Children(func() {
+			drawing := ui.Box().Style(style.Width(width), style.Height(h), style.NoShrink(true))
+			ui.Effect(func() { swell.Get(); drawing.Repaint() })
+			drawing.Draw(func(p *ui.Painter, r ui.Rect) {
 				if found != nil {
-					a.drawDot(p, r, row, swell)
+					a.drawDot(p, r, row, swell.Peek())
 				} else {
-					a.drawGraph(p, r, row, k, swell)
+					a.drawGraph(p, r, row, k, swell.Peek())
 				}
 			})
 			// Top-aligned, so subject and hash sit at one height in every row.
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).AlignSelf(ui.Start).Padding(8, 0, 0, 0).Children(func() {
-				subject := ui.Text(c, cm.Subject).FontSize(textBody).SingleLine().MinWidth(0)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.AlignSelf(style.Start), style.Padding(8, 0, 0, 0)).Children(func() {
+				subject := ui.Text(cm.Subject).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), style.SingleLine(true), style.MinWidth(0))
 				if isHead(refs) {
-					subject.FontWeight(600)
+					subject.Style(style.FontWeight(600))
 				}
-				ui.Row(c).Gap(6).MinWidth(0).Children(func() {
-					a.hashButton(c, cm.Hash, cm.Short, now)
-					ui.Text(c, cm.Author).SingleLine().Shrink(1).MinWidth(0).FontSize(textMicro).TextColor(muted)
-					ui.Box(c).Grow(1)
-					ui.Text(c, commitWhen(cm.Time, now)).FontSize(textMicro).TextColor(faint).SingleLine().Shrink(0).
+				ui.Row().Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+					a.hashButton(cm.Hash, cm.Short, now)
+					ui.Text(cm.Author).Style(style.SingleLine(true), style.Shrink(1), style.MinWidth(0), themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
+					ui.Box().Style(style.Grow(1))
+					ui.Text(commitWhen(cm.Time, now)).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}), style.SingleLine(true), style.NoShrink(true)).
 						Tooltip(cm.Time.Format("2006-01-02 15:04:05"))
 				})
 				if len(refs) > 0 {
-					ui.Row(c.Key("refs")).Gap(4).MinWidth(0).Clip().Children(func() {
+					ui.Row().Key("refs").Style(style.Gap(4), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
 						for r, ref := range refs {
-							refChip(c, r, ref)
+							refChip(r, ref)
 						}
 					})
 				}
 			})
-		}).Tooltip(cm.Subject).OnClick(func() { a.openCommit(cm) })
-	}).Grow(1)
+		}).Tooltip(cm.Subject).OnClick(modelAction(func() { a.openCommit(cm) }))
+	})
+	list.Key("graph").Style(style.Grow(1))
 	if found == nil && lanes > 5 {
-		list.RowWidth(width + 220)
+		list.RowStyle(style.MinWidth(width + 220))
 	}
 }
 
 // hashButton is a commit's short hash; a click copies the whole, and it
 // says so a moment.
-func (a *App) hashButton(c *ui.Context, hash, short string, now time.Time) ui.Element {
+func (a *App) hashButton(hash, short string, now time.Time) ui.Element {
+	c := ui.Current()
 	g := &a.graphUI
-	copied := g.copied == hash && now.Sub(g.copiedAt) < copiedFor
-	if copied {
-		c.After(copiedFor - now.Sub(g.copiedAt))
-	}
-	e := ui.ButtonBase(c.Key("hash")).Label(T("Copy commit hash")).Tooltip(T("Copy commit hash")).Height(18).Padding(0, 4).Margin(0, -4, 0, -2).Gap(3).
-		Radius(radiusSmall).TextColor(muted).Background(fillHover.Alpha(0)).Shrink(0)
-	if e.Hovered() {
-		e.Background(fillHover).TextColor(accentInk)
-	}
-	return e.Transition(fade).Children(func() {
-		if copied {
-			icon(c, "check").Size(10, 10).TextColor(green)
-			ui.Text(c, T("Copied")).FontSize(textMicro).TextColor(green)
-			return
+	copied := activeUntil(func() time.Time {
+		if g.copied == hash {
+			return g.copiedAt
 		}
-		ui.Text(c, short).Font(a.monoFont()).FontSize(textMicro)
-	}).OnClick(func() {
+		return time.Time{}
+	}, copiedFor)
+
+	e := ui.ButtonBase().Key("hash").Label(T("Copy commit hash")).Tooltip(T("Copy commit hash")).Style(style.Height(18), style.Padding(0, 4), style.Margin(0, -4, 0, -2), style.Gap(3), style.Radius(radiusSmall), themeStyle(func() style.Attr {
+		return style.TextColor(muted)
+	}), themeStyle(func() style.Attr {
+		return style.Background(fillHover.Alpha(0))
+	}), style.NoShrink(true))
+	e.Style(themeStyle(func() style.Attr {
+		return style.Hover(
+			style.Background(fillHover), style.TextColor(accentInk))
+	}))
+
+	return e.Style(fade).Children(func() {
+		ui.Show(copied, func() {
+			icon("check").Style(style.Width(10), style.Height(10), themeStyle(func() style.Attr {
+				return style.TextColor(green)
+			}))
+			ui.Text(T("Copied")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(green)
+			}))
+		}, func() {
+			ui.Text(short).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}))
+		})
+
+	}).OnClick(modelAction(func() {
 		c.WriteClipboard(hash)
 		g.copied, g.copiedAt = hash, c.Now()
-	})
+	}))
 }
 
 // drawDot is a found commit's node alone, with no lanes to join.

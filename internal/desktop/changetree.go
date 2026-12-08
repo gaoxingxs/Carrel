@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"carrel/internal/gitrepo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -95,7 +96,7 @@ func (a *App) changeRowsOf(cache *changeRows, scope string, changes []gitrepo.Ch
 }
 
 // changeTreeView lists changes as a tree; row draws a file's row.
-func (a *App) changeTreeView(c *ui.Context, key, scope string, cache *changeRows, state *ui.ListState, changes []gitrepo.Change, row func(ch gitrepo.Change, indent float32)) {
+func (a *App) changeTreeView(key, scope string, cache *changeRows, state *listView, changes []gitrepo.Change, row func(ch gitrepo.Change, indent float32)) {
 	rows := a.changeRowsOf(cache, scope, changes)
 	keyOf := func(n changeNode) any {
 		if n.Dir {
@@ -116,7 +117,7 @@ func (a *App) changeTreeView(c *ui.Context, key, scope string, cache *changeRows
 			entries[i].change = changes[n.Index]
 		}
 	}
-	foldingList(c, key, state, entries, func(e entry) any { return keyOf(e.changeNode) }, func(e entry) float32 {
+	foldingList(key, state, func() []entry { return entries }, func(e entry) any { return keyOf(e.changeNode) }, func(e entry) float32 {
 		if e.Dir {
 			return 24
 		}
@@ -128,23 +129,33 @@ func (a *App) changeTreeView(c *ui.Context, key, scope string, cache *changeRows
 			return
 		}
 		fold := scope + "\x00" + n.Path
-		e := ui.ButtonBase(c.Key("dir")).Label(Tf("Folder %s", n.Path)).Height(24).Margin(0, 2).Padding(0, 8, 0, indent).Gap(6).Radius(radiusControl).Background(fillHover.Alpha(0))
-		if e.Hovered() {
-			e.Background(fillHover)
-		}
-		e.Transition(fade).Children(func() {
-			chev := icon(c, "chevron").Size(11, 11).TextColor(faint)
-			turn := float32(90)
-			if a.changeFolds[fold] {
-				turn = 0
-			}
-			chev.Rotate(chev.AnimateTo("turn", turn, ui.Snappy))
-			folderGlyph(c, n.Name, !a.changeFolds[fold], 15)
-			ui.Text(c, n.Name).SingleLine().Grow(1).MinWidth(0).FontSize(textBody).TextColor(muted)
-			ui.Textf(c, "%d", n.Files).FontSize(textMicro).TextColor(faint).Shrink(0)
-		}).Tooltip(n.Path).OnClick(func() {
+		e := ui.ButtonBase().Key("dir").Label(Tf("Folder %s", n.Path)).Style(s.Height(24), s.Margin(0, 2), s.Padding(0, 8, 0, indent), s.Gap(6), s.Radius(radiusControl), themeStyle(func() s.Attr {
+			return s.Background(fillHover.Alpha(0))
+		}))
+		e.Style(themeStyle(func() s.Attr {
+			return s.Hover(s.
+				Background(fillHover))
+		}))
+
+		e.Style(fade).Children(func() {
+			chev := icon("chevron").Style(s.Width(11), s.Height(11), themeStyle(func() s.Attr {
+				return s.TextColor(faint)
+			}))
+			foldChevron(chev, func() bool { return !a.changeFolds[fold] })
+			folderGlyph(n.Name, !a.changeFolds[fold], 15)
+			ui.Text(n.Name).Style(s.SingleLine(true), s.Grow(1), s.MinWidth(0), themeStyle(func() s.Attr {
+				return s.FontSize(textBody)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(muted)
+			}))
+			ui.Textf("%d", n.Files).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textMicro)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(faint)
+			}), s.NoShrink(true))
+		}).Tooltip(n.Path).OnClick(modelAction(func() {
 			a.changeFolds[fold] = !a.changeFolds[fold]
 			a.foldsChanged++
-		})
-	}).Grow(1).Padding(0, barRoom, 4, 0)
+		}))
+	}).Style(s.Grow(1), s.Padding(0, barRoom, 4, 0))
 }

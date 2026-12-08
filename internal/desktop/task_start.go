@@ -11,6 +11,7 @@ import (
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -280,46 +281,82 @@ func (a *App) startTask() {
 	}()
 }
 
-func (a *App) taskStartDialog(c *ui.Context) {
+func (a *App) taskStartDialog() {
 	f := &a.taskStart
 	if f.Busy {
 		f.Open = true
 	}
-	modal(c, "task-start", &f.Open, 560, func() {
-		dialogTitle(c, T("Start task"))
+	modal("task-start", &f.Open, 560, func() {
+		dialogTitle(T("Start task"))
 		t := a.state.Task(f.ID)
 		if t == nil {
 			return
 		}
-		ui.Text(c, t.Title).FontSize(textTitle).FontWeight(600).MaxLines(3)
-		field(c, T("Project"), func() {
-			a.taskProjectPicker(c, "task-project", T("Task project"), &f.ProjectID, true).FillWidth().Disabled(f.Busy || t.Worktree != "")
+		ui.Text(t.Title).Style(themeStyle(func() s.Attr {
+			return s.FontSize(textTitle)
+		}), s.FontWeight(600), s.MaxLines(3))
+		field(T("Project"), func() {
+			a.taskProjectPicker("task-project", T("Task project"), &f.ProjectID, true).Style(s.Width(s.Fill)).Disabled(modelValue(func() bool {
+				return f.Busy || t.Worktree != ""
+			}))
 		})
-		if len(a.state.Projects) == 0 {
-			button(c, "add-project-for-task", T("Add project")).OnClick(func() { f.Open = false; a.editProject(""); a.projectForm.TaskID = t.ID })
-		}
-		field(c, "Agent", func() {
-			dropdown(c, "task-agent", &f.Agent, defaultAgents).Label(T("Task agent")).Disabled(f.Busy)
+		modelShow(func() bool {
+			return len(a.state.Projects) == 0
+		}, func() {
+			button("add-project-for-task", T("Add project")).OnClick(modelAction(func() { f.Open = false; a.editProject(""); a.projectForm.TaskID = t.ID }))
 		})
+		field("Agent", func() {
+			dropdown("task-agent", &f.Agent, defaultAgents).Label(T("Task agent")).Disabled(modelValue(func() bool {
+				return f.Busy
+			}))
+		})
+
 		if t.Worktree == "" {
-			field(c, T("Branch"), func() {
-				ui.TextInput(c.Key("task-branch"), &f.Branch).Label(T("Task branch")).Height(heightControl).Disabled(f.Busy)
+			field(T("Branch"), func() {
+				ui.TextInput(bindField(&f.Branch)).Key("task-branch").Label(T("Task branch")).Style(s.Height(heightControl)).Disabled(modelValue(func() bool {
+					return f.Busy
+				}))
 			})
-			field(c, T("Start from"), func() {
-				ui.TextInput(c.Key("task-base"), &f.Base).Label(T("Start from")).Height(heightControl).Disabled(f.Busy)
+			field(T("Start from"), func() {
+				ui.TextInput(bindField(&f.Base)).Key("task-base").Label(T("Start from")).Style(s.Height(heightControl)).Disabled(modelValue(func() bool {
+					return f.Busy
+				}))
 			})
-			ui.Text(c, T("Starts from a commit; uncommitted changes are not copied.")).TextColor(muted).FontSize(textSmall)
+			ui.Text(T("Starts from a commit; uncommitted changes are not copied.")).Style(themeStyle(func() s.Attr {
+				return s.TextColor(muted)
+			}), themeStyle(func() s.Attr {
+				return s.FontSize(textSmall)
+			}))
 		} else {
-			ui.Text(c, T("Retry uses the task's existing worktree.")).TextColor(muted).FontSize(textBody)
+			ui.Text(T("Retry uses the task's existing worktree.")).Style(themeStyle(func() s.Attr {
+				return s.TextColor(muted)
+			}), themeStyle(func() s.Attr {
+				return s.FontSize(textBody)
+			}))
 		}
-		if p := a.state.Project(f.ProjectID); p != nil && len(p.Extra) > 0 {
-			ui.Text(c, T("Extra folders outside this repository stay shared.")).FontSize(textSmall).TextColor(muted)
-		}
-		if f.Error != "" {
-			ui.Text(c, f.Error).TextColor(red).FontSize(textBody).MaxLines(5).Selectable()
-		}
-		ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-			button(c, "cancel", T("Cancel")).Disabled(f.Busy).OnClick(func() { f.Open = false })
+		modelShow(func() bool { p := a.state.Project(f.ProjectID); return p != nil && len(p.Extra) > 0 }, func() {
+			ui.Text(T("Extra folders outside this repository stay shared.")).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textSmall)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(muted)
+			}))
+		})
+		modelShow(
+			func() bool {
+				return f.Error != ""
+			}, func() {
+				ui.Text(modelValue(func() string {
+					return f.Error
+				})).Style(themeStyle(func() s.Attr {
+					return s.TextColor(red)
+				}), themeStyle(func() s.Attr {
+					return s.FontSize(textBody)
+				}), s.MaxLines(5)).Selectable()
+			})
+		ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
+			button("cancel", T("Cancel")).Disabled(modelValue(func() bool {
+				return f.Busy
+			})).OnClick(modelAction(func() { f.Open = false }))
 			label := T("Create worktree & start")
 			if t.Worktree != "" {
 				label = T("Start agent")
@@ -327,7 +364,9 @@ func (a *App) taskStartDialog(c *ui.Context) {
 			if f.Busy {
 				label = T("Starting…")
 			}
-			primaryButton(c, "start-task", label).Disabled(a.worktreeLaunchBlocked() || f.ProjectID == "" || strings.TrimSpace(f.Branch) == "").OnClick(a.startTask)
+			primaryButton("start-task", label).Disabled(modelValue(func() bool {
+				return a.worktreeLaunchBlocked() || f.ProjectID == "" || strings.TrimSpace(f.Branch) == ""
+			})).OnClick(modelAction(a.startTask))
 		})
 	})
 	if f.Busy {

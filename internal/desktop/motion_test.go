@@ -8,42 +8,50 @@ import (
 	"time"
 
 	"carrel/internal/gitrepo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestFoldingRowsCollapseAndReverse(t *testing.T) {
+	ui.TakeTurn(t)
 	rows := []string{"folder", "file", "next"}
-	var state ui.ListState
-	tt := ui.NewTester(func(c *ui.Context) {
-		foldingList(c, "tree", &state, rows, func(s string) any { return s }, func(string) float32 { return 30 }, func(s string) { ui.Text(c, s).Label(s) })
+	var state listView
+	var model *viewModel
+	tt := newTester(t, func() {
+		model = currentModel()
+		foldingList("tree", &state, func() []string { return rows }, func(s string) any { return s }, func(string) float32 { return 30 }, func(s string) { ui.Text(s).Label(s) })
 	}, 300, 300)
 	before, _ := tt.Find("next")
 	rows = []string{"folder", "next"}
-	tt.Frame()
+	model.publish()
+	publishFrame(tt)
 	tt.Advance(90 * time.Millisecond)
 	middle, _ := tt.Find("next")
 	if middle.Y >= before.Y || middle.Y <= before.Y-30 {
 		t.Fatalf("no intermediate collapse: %v -> %v", before, middle)
 	}
 	rows = []string{"folder", "file", "next"}
-	tt.Frame()
+	model.publish()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	after, _ := tt.Find("next")
 	if after.Y != before.Y {
 		t.Fatalf("reopening did not restore rows: %v", after)
 	}
 	rows = []string{"folder", "next"}
-	tt.Frame()
+	model.publish()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	if tt.HasText("file") {
 		t.Fatal("closed row retained")
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("idle folding list keeps redrawing")
 	}
 }
 
 func TestRenameMouseSelectionPaint(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, theme := range []string{"dark", "light"} {
 		for _, file := range []bool{false, true} {
 			t.Run(theme+map[bool]string{true: "/file", false: "/session"}[file], func(t *testing.T) {
@@ -57,19 +65,19 @@ func TestRenameMouseSelectionPaint(t *testing.T) {
 					a.renameOpen = true
 					a.renameText = "remote session"
 				}
-				tt := ui.NewTester(a.view, 900, 700)
+				tt := newTester(t, a.view, 900, 700)
 				tt.Advance(time.Second)
 				r, ok := tt.Find(label)
 				if !ok {
 					t.Fatal("input missing")
 				}
 				// Collapse autofocus selection, then let focus/hover paint settle.
-				tt.ClickAt(r.X+9, r.Y+r.H/2)
+				tt.ClickAt(ui.Point{X: r.X + 9, Y: r.Y + r.H/2})
 				tt.Advance(time.Second)
 				before := tt.Image()
-				tt.Press(r.X+9, r.Y+r.H/2)
-				tt.Move(r.X+r.W-10, r.Y+r.H/2)
-				tt.Release(r.X+r.W-10, r.Y+r.H/2)
+				tt.Press(ui.Point{X: r.X + 9, Y: r.Y + r.H/2}, 0)
+				tt.MoveTo(ui.Point{X: r.X + r.W - 10, Y: r.Y + r.H/2})
+				tt.Release(ui.Point{X: r.X + r.W - 10, Y: r.Y + r.H/2})
 				tt.Key(ui.Cmd, ui.KeyC)
 				want := a.renameText
 				if file {
@@ -102,6 +110,7 @@ func TestRenameMouseSelectionPaint(t *testing.T) {
 }
 
 func TestGraphMergeCurvePaint(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.graph = gitrepo.Layout([]gitrepo.Commit{
 		{Hash: "merge", Short: "a1b2c3d", Subject: "Merge feature/remote", Refs: "HEAD -> main", Parents: []string{"main", "feature"}},
@@ -109,9 +118,10 @@ func TestGraphMergeCurvePaint(t *testing.T) {
 		{Hash: "feature", Short: "c3d4e5f", Subject: "Remote access", Refs: "feature/remote", Parents: []string{"base"}},
 		{Hash: "base", Short: "d4e5f6a", Subject: "Initial commit"},
 	})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := newTester(t, func() {
+		c := ui.Current()
 		c.SetTheme(a.theme)
-		ui.Column(c).Fill().Background(bgSide).Children(func() { a.graphView(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(bgSide)).Children(func() { a.graphView() })
 	}, 400, 360)
 	tt.Advance(time.Second)
 	img := tt.Image()
@@ -119,7 +129,7 @@ func TestGraphMergeCurvePaint(t *testing.T) {
 	if !ok {
 		t.Fatal("merge row missing")
 	}
-	var curve ui.Color
+	var curve style.Color
 	for _, edge := range a.graph[0].Edges {
 		if edge.From != edge.To {
 			curve = graphColor(edge.Color)
@@ -159,6 +169,7 @@ func TestGraphMergeCurvePaint(t *testing.T) {
 }
 
 func TestFilePopupCloseNoFlash(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, theme := range []string{"light", "dark"} {
 		for _, how := range []string{"escape", "backdrop", "button"} {
 			t.Run(theme+"/"+how, func(t *testing.T) {
@@ -169,7 +180,7 @@ func TestFilePopupCloseNoFlash(t *testing.T) {
 				if err := os.WriteFile(path, []byte("hello world\n"), 0600); err != nil {
 					t.Fatal(err)
 				}
-				tt := ui.NewTester(a.view, 1200, 780)
+				tt := newTester(t, a.view, 1200, 780)
 				tt.Advance(time.Second)
 				base := tt.Image().RGBAAt(12, 12)
 
@@ -182,7 +193,7 @@ func TestFilePopupCloseNoFlash(t *testing.T) {
 				case "escape":
 					tt.Key(0, ui.KeyEscape)
 				case "backdrop":
-					tt.ClickAt(12, 12)
+					tt.ClickAt(ui.Point{X: 12, Y: 12})
 				case "button":
 					click(t, tt, Tf("Close %s", "notes.txt"))
 				}

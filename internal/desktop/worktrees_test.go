@@ -42,18 +42,19 @@ func worktreeFixture(t *testing.T) (*App, workspace.Project, *ui.Tester) {
 	p := workspace.Project{ID: workspace.ID(), Name: "Worktree demo", Root: root}
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	return a, p, tt
 }
 
 func TestWorktreeUIAndLifecycle(t *testing.T) {
+	ui.TakeTurn(t)
 	i18n.Set("")
 	t.Cleanup(func() { i18n.Set("zh") })
 	a, p, tt := worktreeFixture(t)
 	if err := tt.RightClick("Project Worktree demo"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Worktrees"); err != nil {
+	if err := chooseMenuItem(tt, "Worktrees"); err != nil {
 		t.Fatal(err)
 	}
 	waitUI(t, tt, func() bool { return !a.worktrees.Loading })
@@ -86,7 +87,7 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	// A result queued before switching cannot attach itself to the new checkout.
 	a.openFile(path, "a.txt")
 	a.chooseWorktree(p.ID, "")
-	tt.Frame()
+	publishFrame(tt)
 	if a.preview != nil {
 		t.Fatal("stale file result")
 	}
@@ -120,7 +121,7 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	// Reach removal directly from the checkout row, including its native
 	// context menu, without knowing about the project Worktrees dialog.
 	a.worktrees.Open = false
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.Find("Remove worktree feat/ui"); ok {
 		t.Fatal("removal shown before the pointer is on the row")
 	}
@@ -128,8 +129,8 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	if !ok {
 		t.Fatal("missing checkout row")
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
-	tt.Frame()
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
+	publishFrame(tt)
 	for _, label := range []string{"Remove worktree feat/ui", "New terminal in feat/ui"} {
 		if _, ok := tt.Find(label); !ok {
 			t.Fatalf("hover lacks %q", label)
@@ -142,7 +143,7 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	if err := tt.RightClick("Switch to worktree feat/ui"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Remove worktree"); err != nil {
+	if err := chooseMenuItem(tt, "Remove worktree"); err != nil {
 		t.Fatal(err)
 	}
 	waitUI(t, tt, func() bool { return a.confirmOpen })
@@ -199,6 +200,7 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 }
 
 func TestWorktreeDetachedRemovalUI(t *testing.T) {
+	ui.TakeTurn(t)
 	i18n.Set("")
 	t.Cleanup(func() { i18n.Set("zh") })
 	a, p, tt := worktreeFixture(t)
@@ -214,11 +216,11 @@ func TestWorktreeDetachedRemovalUI(t *testing.T) {
 	}
 	a.worktrees.Open = false
 	a.chooseWorktree(p.ID, path)
-	tt.Frame()
+	publishFrame(tt)
 	if err := tt.RightClick("Switch to worktree fix-detached"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Remove worktree"); err != nil {
+	if err := chooseMenuItem(tt, "Remove worktree"); err != nil {
 		t.Fatal(err)
 	}
 	waitUI(t, tt, func() bool { return a.confirmOpen })
@@ -247,6 +249,7 @@ func TestWorktreeDetachedRemovalUI(t *testing.T) {
 }
 
 func TestWorktreeExternalDiscoveryAndSessions(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	path := filepath.Join(filepath.Dir(p.Root), "external")
 	if _, err := gitrepo.AddWorktree(a.ctx, p.Root, path, "external", "HEAD", false); err != nil {
@@ -322,6 +325,7 @@ func BenchmarkWorktreeMembership(b *testing.B) {
 }
 
 func TestWorktreeRemovedElsewhereLeavesSelection(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	add := func(name string) string {
 		path := filepath.Join(filepath.Dir(p.Root), name)
@@ -382,6 +386,7 @@ func TestWorktreeRemovedElsewhereLeavesSelection(t *testing.T) {
 }
 
 func TestWorktreeCancelledCreateLeavesMainUntouched(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	a.openWorktrees()
 	waitUI(t, tt, func() bool { return !a.worktrees.Loading })
@@ -398,6 +403,7 @@ func TestWorktreeCancelledCreateLeavesMainUntouched(t *testing.T) {
 }
 
 func TestWorktreeCoreRestoreAndClose(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires opt-in core and native library")
 	}
@@ -461,7 +467,7 @@ func TestWorktreeCoreRestoreAndClose(t *testing.T) {
 	if b.state.ActiveSession != id || b.currentProject().Root != path || !b.inCurrentWorktree(*b.terminalInfo(id)) {
 		t.Fatal("core restoration lost checkout")
 	}
-	tt2 := ui.NewTester(b.view, 1440, 900)
+	tt2 := newTester(t, b.view, 1440, 900)
 	b.closeTerminal(id)
 	if !b.worktreeInUse(path) {
 		t.Fatal("core cleanup not protected")
@@ -474,6 +480,7 @@ func TestWorktreeCoreRestoreAndClose(t *testing.T) {
 }
 
 func TestWorktreeWatchesSharedNestedRefs(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, tt := worktreeFixture(t)
 	path := filepath.Join(filepath.Dir(p.Root), "watch-linked")
 	if _, err := gitrepo.AddWorktree(a.ctx, p.Root, path, "watch-linked", "HEAD", false); err != nil {

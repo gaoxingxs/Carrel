@@ -3,16 +3,19 @@ package desktop
 import (
 	"bytes"
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"carrel/internal/hc"
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -166,78 +169,153 @@ func (a *App) readCoreStatus() {
 }
 
 // coreSetup is herdr-core's state and what can be done about it.
-func (a *App) coreSetup(c *ui.Context) {
-	switch {
-	case a.install.Running:
-		spinner(c, 12)
-		ui.Text(c, T(a.install.Task)).FontSize(textBody).TextColor(muted)
-	case a.core != nil:
-		ui.Box(c).Size(6, 6).Radius(3).Background(green)
-		ui.Text(c, "herdr-core "+a.coreVersion).FontSize(textBody)
-	case a.coreRunning && a.coreErr != "":
-		ui.Text(c, T("herdr-core not connected")).FontSize(textBody).TextColor(yellow).Tooltip(a.coreErr)
-	case a.coreRunning:
-		ui.Text(c, T("Connecting to herdr-core…")).FontSize(textBody).TextColor(muted)
-	default:
-		ui.Text(c, T("Local terminals")).FontSize(textBody)
-		label := T("Install herdr-core")
-		if a.install.Failed {
-			ui.Text(c, T(a.install.Fail)).FontSize(textBody).TextColor(red)
-			button(c, "install-output", T("Show output")).OnClick(a.showInstallOutput)
-			label = T("Retry")
+func (a *App) coreSetup() {
+	modelSection(func() any { return []any{a.install, a.core != nil, a.coreVersion, a.coreRunning, a.coreErr} }, func() {
+		switch {
+		case a.install.Running:
+			spinner(12)
+			ui.Text(modelValue(func() string {
+				return T(a.install.Task)
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
+		case a.core != nil:
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), themeStyle(func() style.Attr {
+				return style.Background(green)
+			}))
+			ui.Text(modelValue(func() string {
+				return "herdr-core " + a.coreVersion
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}))
+		case a.coreRunning && a.coreErr != "":
+			ui.Text(T("herdr-core not connected")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(yellow)
+			})).Tooltip(modelValue(func() string {
+				return a.coreErr
+			}))
+		case a.coreRunning:
+			ui.Text(T("Connecting to herdr-core…")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
+		default:
+			ui.Text(T("Local terminals")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textBody)
+			}))
+			label := T("Install herdr-core")
+			if a.install.Failed {
+				ui.Text(modelValue(func() string {
+					return T(a.install.Fail)
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(red)
+				}))
+				button("install-output", T("Show output")).OnClick(modelAction(a.showInstallOutput))
+				label = T("Retry")
+			}
+			button("install-core", label).OnClick(modelAction(a.installCore))
 		}
-		button(c, "install-core", label).OnClick(a.installCore)
-	}
+	})
 }
 
 // coreSettings are where new terminals run, and herdr-core: its version,
 // server and place, and updating or restarting it; else installing it,
 // with the command for this system.
-func (a *App) coreSettings(c *ui.Context) {
+func (a *App) coreSettings() {
+	modelSection(func() any { return []any{a.coreServer, a.core != nil, a.install.Running, a.install.Failed} }, a.coreSettingsContent)
+}
+
+func (a *App) coreSettingsContent() {
 	f := &a.settings
 	srv := a.coreServer
 	if srv.Path == "" && a.core == nil {
-		a.settingRow(c, T("Terminal backend"), func() { a.coreSetup(c) })
-		a.settingBlock(c, T("Install command"), 20, func() {
+		a.settingRow(T("Terminal backend"), func() { a.coreSetup() })
+		a.settingBlock(T("Install command"), 20, func() {
 			argv := coreInstaller()
-			ui.Text(c, argv[len(argv)-1]).Font(a.monoFont()).FontSize(textSmall).TextColor(faint).Grow(1).MinWidth(0).Selectable()
+			ui.Text(argv[len(argv)-1]).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}), style.Grow(1), style.MinWidth(0)).Selectable()
 		})
 		return
 	}
-	a.settingRow(c, T("Terminal backend"), func() {
-		segmented(c.Key("backend"), &f.backend, "herdr-core", T("This app")).Label(T("Where new terminals run")).OnChange(func() {
+	a.settingRow(T("Terminal backend"), func() {
+		segmented(&f.backend, "herdr-core", T("This app")).Label(T("Where new terminals run")).OnChange(modelAction(func() {
 			a.state.LocalTerminals = f.backend == 1
 			a.save()
-		})
+		}))
 	})
-	a.settingBlock(c, "herdr-core", 20, func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(8).Children(func() {
-			ui.Row(c).Height(20).Gap(8).Children(func() {
+	a.settingBlock("herdr-core", 20, func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(8)).Children(func() {
+			ui.Row().Style(style.Height(20), style.Gap(8)).Children(func() {
 				switch {
 				case a.install.Running:
-					spinner(c, 12)
-					ui.Text(c, T(a.install.Task)).FontSize(textBody).TextColor(muted)
+					spinner(12)
+					ui.Text(modelValue(func() string {
+						return T(a.install.Task)
+					})).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textBody)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
 				case srv.PID != 0:
-					ui.Box(c).Size(6, 6).Radius(3).Background(green)
-					ui.Text(c, srv.Version).FontSize(textBody)
-					ui.Text(c, Tf("%d terminals", srv.Live)+" · "+Tf("up %s", humanDuration(time.Duration(srv.UptimeMs)*time.Millisecond))+" · PID "+strconv.Itoa(srv.PID)).FontSize(textSmall).TextColor(faint).SingleLine()
+					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), themeStyle(func() style.Attr {
+						return style.Background(green)
+					}))
+					ui.Text(srv.Version).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textBody)
+					}))
+					ui.Text(Tf("%d terminals", srv.Live)+" · "+Tf("up %s", humanDuration(time.Duration(srv.UptimeMs)*time.Millisecond))+" · PID "+strconv.Itoa(srv.PID)).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}), style.SingleLine(true))
 				default:
-					ui.Box(c).Size(6, 6).Radius(3).Background(faint)
-					ui.Text(c, T("Not running")).FontSize(textBody).TextColor(muted).Tooltip(srv.Err)
+					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), themeStyle(func() style.Attr {
+						return style.Background(faint)
+					}))
+					ui.Text(T("Not running")).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textBody)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					})).Tooltip(srv.Err)
 				}
-				if a.install.Failed {
-					ui.Text(c, T(a.install.Fail)).FontSize(textBody).TextColor(red)
-				}
+				modelShow(
+					func() bool {
+						return a.install.Failed
+					}, func() {
+						ui.Text(modelValue(func() string {
+							return T(a.install.Fail)
+						})).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textBody)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(red)
+						}))
+					})
 			})
-			ui.Text(c, srv.Path).Font(a.monoFont()).FontSize(textMicro).TextColor(faint).SingleLine().Tooltip(srv.Path).Selectable()
-			ui.Row(c).Gap(8).Children(func() {
+			ui.Text(srv.Path).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}), style.SingleLine(true)).Tooltip(srv.Path).Selectable()
+			ui.Row().Style(style.Gap(8)).Children(func() {
 				running := a.install.Running
-				button(c, "core-update", T("Update")).Disabled(running).OnClick(a.updateCore)
-				button(c, "core-restart", T("Restart server")).Disabled(running).OnClick(a.restartCore)
-				button(c, "core-reveal", T("Show in folder")).OnClick(func() { revealFile(srv.Path) })
-				if a.install.Failed {
-					button(c, "install-output", T("Show output")).OnClick(a.showInstallOutput)
-				}
+				button("core-update", T("Update")).Disabled(running).OnClick(modelAction(a.updateCore))
+				button("core-restart", T("Restart server")).Disabled(running).OnClick(modelAction(a.restartCore))
+				button("core-reveal", T("Show in folder")).OnClick(modelAction(func() { revealFile(srv.Path) }))
+				modelShow(func() bool {
+					return a.install.Failed
+				}, func() {
+					button("install-output", T("Show output")).OnClick(modelAction(a.showInstallOutput))
+				})
 			})
 		})
 	})
@@ -261,41 +339,56 @@ const addProjectChoice = "+add-project"
 // start in, picked at its head, then a terminal and each agent, a click
 // away; the agents not installed last, unusable. Without herdr-core, its
 // foot says where terminals run and installs it.
-func (a *App) launcher(c *ui.Context) {
-	p := a.state.Project(a.state.ActiveProject)
-	ui.Column(c.Key("launcher")).FillWidth().MaxWidth(440).Padding(6).Gap(2).Radius(radiusDialog).Background(bgSide).Border(1, border).Children(func() {
-		if p == nil {
-			ui.Column(c).FillWidth().Padding(18, 0).Center().Children(func() {
-				primaryButton(c, "add-first-project", T("Add your first project")).OnClick(func() { a.editProject("") })
-			})
-		} else {
-			a.launchProject(c, p)
-			ui.Box(c).Height(1).FillWidth().Background(border).Margin(4, 6)
-			a.launchRow(c, "", T("New terminal"), true, shortcut("T"))
-			var missing []string
-			for _, name := range defaultAgents {
-				if found, known := a.agentsFound[name]; known && !found {
-					missing = append(missing, name)
-					continue
+func (a *App) launcher() {
+	modelSection(func() any {
+		return []any{a.state.ActiveProject, slices.Clone(a.state.Projects), maps.Clone(a.agentsFound), a.core != nil}
+	}, func() {
+		p := a.state.Project(a.state.ActiveProject)
+		ui.Column().Key("launcher").Style(style.Width(style.Fill), style.MaxWidth(440), style.Padding(6), style.Gap(2), style.Radius(radiusDialog), themeStyle(func() style.Attr {
+			return style.Background(bgSide)
+		}), style.BorderWidth(1), themeStyle(func() style.Attr {
+			return style.BorderColor(border)
+		})).Children(func() {
+			if p == nil {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(18, 0), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					primaryButton("add-first-project", T("Add your first project")).OnClick(modelAction(func() { a.editProject("") }))
+				})
+			} else {
+				a.launchProject(p)
+				ui.Box().Style(style.Height(1), style.Width(style.Fill), themeStyle(func() style.Attr {
+					return style.Background(border)
+				}), style.Margin(4, 6))
+				a.launchRow("", T("New terminal"), true, shortcut("T"))
+				var missing []string
+				for _, name := range defaultAgents {
+					if found, known := a.agentsFound[name]; known && !found {
+						missing = append(missing, name)
+						continue
+					}
+					a.launchRow(name, name, true, "")
 				}
-				a.launchRow(c, name, name, true, "")
+				for _, name := range missing {
+					a.launchRow(name, name, false, T("Not installed"))
+				}
 			}
-			for _, name := range missing {
-				a.launchRow(c, name, name, false, T("Not installed"))
-			}
-		}
-		if a.core == nil {
-			ui.Row(c.Key("core")).FillWidth().Height(44).Padding(0, 10).Gap(8).Margin(4, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
-				a.coreSetup(c)
-			})
-		}
+			modelShow(
+				func() bool {
+					return a.core == nil
+				}, func() {
+					ui.Row().Key("core").Style(style.Width(style.Fill), style.Height(44), style.Padding(0, 10), style.Gap(8), style.Margin(4, 0, 0, 0), themeStyle(func() style.Attr {
+						return style.BorderColor(border)
+					}), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+						a.coreSetup()
+					})
+				})
+		})
 	})
 }
 
 // launchProject picks the project the launcher starts in: its name, large,
 // over the projects to choose from and adding one. Choosing keeps the
 // first screen, now in that project.
-func (a *App) launchProject(c *ui.Context, p *workspace.Project) {
+func (a *App) launchProject(p *workspace.Project) {
 	if a.launchBase != a.state.ActiveProject {
 		a.launchPick, a.launchBase = a.state.ActiveProject, a.state.ActiveProject
 	}
@@ -313,20 +406,38 @@ func (a *App) launchProject(c *ui.Context, p *workspace.Project) {
 		}
 		return id
 	}
-	sel := ui.SelectBase(c.Key("launch-project"), &a.launchPick)
-	trigger := sel.Trigger.Label(T("Project")).Height(44).FillWidth().Padding(0, 10).Gap(10).Radius(radiusControl).Background(fillHover.Alpha(0)).TextColor(fg)
+	sel := ui.SelectBase(bindField(&a.launchPick))
+	sel.Trigger.Key("launch-project")
+	trigger := sel.Trigger.Label(T("Project")).Style(style.Height(44)).Style(style.Width(style.Fill)).Style(style.Padding(0, 10)).Style(style.Gap(10)).Style(style.Radius(radiusControl)).Style(themeStyle(func() style.Attr {
+		return style.Background(fillHover.Alpha(0))
+	})).Style(themeStyle(func() style.Attr {
+		return style.TextColor(fg)
+	}))
 	switch {
 	case sel.Open():
-		trigger.Background(fillPressed)
-	case trigger.Hovered():
-		trigger.Background(fillHover)
+		trigger.Style(themeStyle(func() style.Attr {
+			return style.Background(fillPressed)
+		}))
+	default:
+
+		trigger.Style(themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover))
+		}))
 	}
-	trigger.Transition(fade).Children(func() {
-		icon(c, "folder").Size(16, 16).TextColor(muted)
-		ui.Text(c, p.Name).FontSize(textTitle).FontWeight(600).SingleLine().Grow(1).MinWidth(0)
-		icon(c, "down").Size(14, 14).TextColor(muted)
+	trigger.Style(fade).Children(func() {
+		icon("folder").Style(style.Width(16), style.Height(16), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+		ui.Text(modelValue(func() string {
+			return p.Name
+		})).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textTitle)
+		}), style.FontWeight(600), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+		icon("down").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 	})
-	selectOptions(c, sel, a.launchBase, ids, name)
+	selectOptions(sel, a.launchBase, ids, name)
 	if pick := a.launchPick; pick != a.launchBase {
 		a.launchPick = a.launchBase
 		if pick == addProjectChoice {
@@ -342,7 +453,7 @@ func (a *App) launchProject(c *ui.Context, p *workspace.Project) {
 
 // launchRow starts a terminal ("") or an agent in the project in front:
 // its mark, its name, and its shortcut or why it cannot.
-func (a *App) launchRow(c *ui.Context, agent, label string, usable bool, trailing string) {
+func (a *App) launchRow(agent, label string, usable bool, trailing string) {
 	name := label
 	switch {
 	case !usable:
@@ -350,27 +461,41 @@ func (a *App) launchRow(c *ui.Context, agent, label string, usable bool, trailin
 	case agent != "":
 		name = Tf("Start %s", label)
 	}
-	e := ui.ButtonBase(c.Key("launch-"+label)).Label(name).Height(36).FillWidth().Padding(0, 10).Gap(10).Radius(radiusControl).
-		Background(fillHover.Alpha(0)).Disabled(!usable)
+	e := ui.ButtonBase().Key("launch-"+label).Label(name).Style(style.Height(36), style.Width(style.Fill), style.Padding(0, 10), style.Gap(10), style.Radius(radiusControl), themeStyle(func() style.Attr {
+		return style.Background(fillHover.Alpha(0))
+	})).Disabled(!usable)
 	switch {
 	case !usable:
-	case e.Pressed():
-		e.Background(fillPressed)
-	case e.Hovered():
-		e.Background(fillHover)
+	default:
+
+		e.Style(themeStyle(func() style.Attr {
+			return style.Pressed(style.Background(fillPressed))
+		}))
+
+		e.Style(themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover))
+		}))
 	}
-	e.Transition(fade).Children(func() {
-		ui.Box(c).Shrink(0).Opacity(map[bool]float32{true: 1, false: .4}[usable]).Children(func() { agentIcon(c, agent, 22) })
-		t := ui.Text(c, label).FontSize(textLabel).SingleLine().Grow(1).MinWidth(0)
+	e.Style(fade).Children(func() {
+		ui.Box().Style(style.NoShrink(true), style.Opacity(map[bool]float32{true: 1, false: .4}[usable])).Children(func() { agentIcon(agent, 22) })
+		t := ui.Text(label).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textLabel)
+		}), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 		if !usable {
-			t.TextColor(faint)
+			t.Style(themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}))
 		}
 		switch {
 		case trailing == "":
 		case usable:
-			kbd(c, trailing)
+			kbd(trailing)
 		default:
-			ui.Text(c, trailing).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(0)
+			ui.Text(trailing).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}), style.SingleLine(true), style.NoShrink(true))
 		}
-	}).OnClick(func() { a.startHere(agent) })
+	}).OnClick(modelAction(func() { a.startHere(agent) }))
 }

@@ -11,12 +11,13 @@ import (
 // The buttons at the sidebar's foot keep as far from the rule above them as
 // from the window's edge below.
 func TestSidebarFootIsEvenlySpaced(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
 	const height = 600
-	tt := ui.NewTester(a.view, 1000, height)
+	tt := newTester(t, a.view, 1000, float32(height))
 	b, ok := tt.AccessByRole(ui.RoleButton, T("Settings")+" · "+cmdShortcut(","))
 	if !ok {
 		t.Fatal("no settings button")

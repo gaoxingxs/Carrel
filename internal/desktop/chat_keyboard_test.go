@@ -35,7 +35,7 @@ func keyboardFixture(t *testing.T, agent string, messages ...string) (*App, stri
 		}
 	}
 	conn.onWrite = nil
-	tt := ui.NewTester(a.view, 1100, 800)
+	tt := newTester(t, a.view, 1100, 800)
 	v := waitChat(t, a, id, tt, len(messages))
 	return a, id, conn, tt, v
 }
@@ -64,6 +64,7 @@ func fixtureUserRecord(t *testing.T, agent string, i int, text string) []byte {
 }
 
 func TestChatKeyboardBuiltInAgents(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, d := range agentDefs {
 		if d.Retired || !agents.HasConversation(d.Name) {
 			continue
@@ -101,7 +102,7 @@ func TestChatKeyboardBuiltInAgents(t *testing.T) {
 			// Escape works when a composer button, rather than its editor,
 			// has focus as well.
 			tt.Key(0, ui.KeyTab)
-			tt.Frame()
+			publishFrame(tt)
 			tt.Key(0, ui.KeyEscape)
 			waitUI(t, tt, func() bool { return typedInput(conn) == "\x1b\x1b" })
 		})
@@ -109,6 +110,7 @@ func TestChatKeyboardBuiltInAgents(t *testing.T) {
 }
 
 func TestChatHistoryEditingAndCompletion(t *testing.T) {
+	ui.TakeTurn(t)
 	_, _, conn, tt, v := keyboardFixture(t, "Claude Code", "old message")
 	typeField(t, tt, T("Message"), "first line\nsecond line")
 	tt.Key(0, ui.KeyUp)
@@ -143,6 +145,7 @@ func TestChatHistoryEditingAndCompletion(t *testing.T) {
 }
 
 func TestChatKeyboardIMEAndSearch(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn, tt, v := keyboardFixture(t, "Claude Code", "earlier")
 	typeField(t, tt, T("Message"), "draft")
 	tt.Compose("中文", 2)
@@ -168,6 +171,7 @@ func TestChatKeyboardIMEAndSearch(t *testing.T) {
 }
 
 func TestChatHistoryDoesNotOpenCompletion(t *testing.T) {
+	ui.TakeTurn(t)
 	a, _, _, tt, v := keyboardFixture(t, "Claude Code", "earlier", "inspect @example.go")
 	if err := os.WriteFile(filepath.Join(a.state.Projects[0].Root, "example.go"), []byte("package example"), 0600); err != nil {
 		t.Fatal(err)
@@ -183,6 +187,7 @@ func TestChatHistoryDoesNotOpenCompletion(t *testing.T) {
 }
 
 func TestChatHistoryBoundsAndCommandOrder(t *testing.T) {
+	ui.TakeTurn(t)
 	v := &chatView{ids: map[string]int{}, path: "transcript"}
 	command := &chatOutgoing{draft: "/model", text: "/model"}
 	v.history.remember(command)
@@ -206,6 +211,7 @@ func TestChatHistoryBoundsAndCommandOrder(t *testing.T) {
 }
 
 func TestChatHistoryRecentSubmissionsAndRebuild(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _, tt, v := keyboardFixture(t, "Claude Code", "earlier")
 	// Hold delivery so a queued submission is available before a receipt.
 	v.sending = true
@@ -243,6 +249,7 @@ func TestChatHistoryRecentSubmissionsAndRebuild(t *testing.T) {
 }
 
 func TestChatEscapeCancelsStagedEnterAndQueue(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn, tt, v := keyboardFixture(t, "Claude Code", "earlier")
 	if !a.sendChat(id, v, "pending paste") || !a.sendChat(id, v, "queued message") {
 		t.Fatal("send refused")
@@ -260,6 +267,7 @@ func TestChatEscapeCancelsStagedEnterAndQueue(t *testing.T) {
 }
 
 func TestChatEscapeRejectsChangedProcess(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, change := range []string{"exit", "disconnect", "generation", "process", "terminal", "input"} {
 		t.Run(change, func(t *testing.T) {
 			a, id, conn, tt, v := keyboardFixture(t, "Claude Code", "earlier")
@@ -285,7 +293,7 @@ func TestChatEscapeRejectsChangedProcess(t *testing.T) {
 			case "terminal":
 				v.terminal = true
 			case "input":
-				l.lastInput = time.Now()
+				l.lastInput = l.lastInput.Add(time.Nanosecond)
 			}
 			close(release)
 			waitUI(t, tt, func() bool { return !v.escaping })

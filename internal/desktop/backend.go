@@ -19,7 +19,7 @@ import (
 	"carrel/internal/hc"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // Terminals run in herdr-core when it is installed, so they outlive the
@@ -640,7 +640,7 @@ func matchShell(self int, procs []agentproc.Process, names []string, claimed map
 // one.
 func coreDisplay() *hc.Display {
 	t := terminalTheme()
-	hex := func(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+	hex := func(c style.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 	return &hc.Display{Fg: hex(t.Foreground), Bg: hex(t.Background), Cursor: hex(t.Cursor)}
 }
 

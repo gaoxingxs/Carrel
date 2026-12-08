@@ -19,6 +19,7 @@ import (
 type alertLog []string
 
 func TestCodeBuddySkippedRunKeepsOneCompletion(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.focused = false
 	local := recordAlerts(a)
@@ -62,6 +63,7 @@ func TestCodeBuddySkippedRunKeepsOneCompletion(t *testing.T) {
 }
 
 func TestCodeBuddyShortExternalTurnUsesTranscript(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, replace := range []bool{false, true} {
 		t.Run(fmt.Sprintf("replaced=%t", replace), func(t *testing.T) {
 			a := &App{ctx: t.Context(), updates: make(chan func(), 1), live: map[string]*liveSession{}}
@@ -103,6 +105,7 @@ func TestCodeBuddyShortExternalTurnUsesTranscript(t *testing.T) {
 }
 
 func TestQuestionObservationAlertsOnceAndPreservesReports(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	alerts := recordAlerts(a)
 	a.alertDelay = 0
@@ -143,6 +146,7 @@ func recordAlerts(a *App) *alertLog {
 }
 
 func TestStatusAlertsOnlyWhatThePersonIsNotWatching(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	alerts := recordAlerts(a)
 	a.alertDelay = 0
@@ -215,6 +219,7 @@ func TestStatusAlertsOnlyWhatThePersonIsNotWatching(t *testing.T) {
 }
 
 func TestAttentionShownInTheWindow(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -223,9 +228,9 @@ func TestAttentionShownInTheWindow(t *testing.T) {
 	second := fixtureTerminal(t, a, p)
 	a.state.ActiveSession = first
 	a.focused = true
-	tt := ui.NewTester(a.view, 1300, 760)
+	tt := newTester(t, a.view, 1300, 760)
 	a.setStatus(second, a.live[second], agentStatus{State: "blocked", Kind: "question"})
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("1 个需要你") {
 		t.Fatal("attention count missing")
 	}
@@ -234,12 +239,13 @@ func TestAttentionShownInTheWindow(t *testing.T) {
 		t.Fatal("attention button did not reveal the terminal")
 	}
 	tt.Advance(time.Second) // past the transitions the click started
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("status indicators keep requesting frames")
 	}
 }
 
 func TestLocalBellNeedsYou(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -249,7 +255,7 @@ func TestLocalBellNeedsYou(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "本地", Root: shellDir(t)}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
 	id := a.state.ActiveSession
 	term := a.live[id].Term
@@ -266,12 +272,13 @@ func TestLocalBellNeedsYou(t *testing.T) {
 	if len(*alerts) != 1 || !strings.Contains(strings.Join(*alerts, " "), "CARREL_FIXTURE_NEEDS_YOU") {
 		t.Fatalf("notification text not passed on: %v", *alerts)
 	}
-	a.focused = true
+	a.post(func() { a.focused = true })
 	waitUI(t, tt, func() bool { return a.live[id].Status.State == "" })
 	tt.Key(0, ui.KeyEnter)
 }
 
 func TestCoreAgentReportsStatus(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("set CARREL_TEST_HC=1 and MYGO_GHOSTTY_VT")
 	}
@@ -292,7 +299,7 @@ func TestCoreAgentReportsStatus(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "核心", Root: root}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
 	id := a.state.ActiveSession
 	term := a.live[id].Term

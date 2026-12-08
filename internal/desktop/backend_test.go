@@ -37,6 +37,7 @@ func shellDir(t *testing.T) string {
 }
 
 func TestMatchShellClaimsInOrder(t *testing.T) {
+	ui.TakeTurn(t)
 	now := time.Now()
 	starts := map[int]time.Time{10: now.Add(-500 * time.Millisecond), 11: now.Add(time.Second), 12: now.Add(2 * time.Second), 13: now.Add(time.Second)}
 	procs := []agentproc.Process{
@@ -58,6 +59,7 @@ func TestMatchShellClaimsInOrder(t *testing.T) {
 }
 
 func TestShellCommandKeepsOriginalConfiguration(t *testing.T) {
+	ui.TakeTurn(t)
 	configured := []string{"custom-shell", "--flag"}
 	command := shellCommand(configured)
 	configured[0] = "changed-shell"
@@ -104,6 +106,7 @@ func detected(a *App, id, name string) func() bool {
 }
 
 func TestLocalTerminalDetectsAgent(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -116,7 +119,7 @@ func TestLocalTerminalDetectsAgent(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		a.state.Shell = []string{"powershell.exe", "-NoLogo", "-NoProfile"}
 	}
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
 	id := a.state.ActiveSession
 	term := a.live[id].Term
@@ -180,6 +183,7 @@ func coreApp(t *testing.T, dir string) (*App, *hc.Client) {
 }
 
 func TestCoreTerminalsOutliveTheWindow(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("set CARREL_TEST_HC=1 and MYGO_GHOSTTY_VT")
 	}
@@ -199,7 +203,7 @@ func TestCoreTerminalsOutliveTheWindow(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "核心", Root: root}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
 	id := a.state.ActiveSession
 	term := a.live[id].Term
@@ -223,7 +227,7 @@ func TestCoreTerminalsOutliveTheWindow(t *testing.T) {
 	}
 
 	b, _ := coreApp(t, dir)
-	tt2 := ui.NewTester(b.view, 1200, 700)
+	tt2 := newTester(t, b.view, 1200, 700)
 	if len(b.terminals) != 1 || b.terminals[0].ID != id || b.terminals[0].ProjectID != p.ID {
 		t.Fatalf("tab not restored: %+v", b.terminals)
 	}
@@ -246,6 +250,7 @@ func TestCoreTerminalsOutliveTheWindow(t *testing.T) {
 }
 
 func TestAgentDeskTerminalsComeBack(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("set CARREL_TEST_HC=1 and MYGO_GHOSTTY_VT")
 	}
@@ -307,6 +312,7 @@ func TestAgentDeskTerminalsComeBack(t *testing.T) {
 }
 
 func TestLocalTerminalCtrlCInterrupts(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" || runtime.GOOS != "windows" {
 		t.Skip("requires native terminal library on Windows")
 	}
@@ -314,7 +320,7 @@ func TestLocalTerminalCtrlCInterrupts(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "本地", Root: shellDir(t)}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
 	term := a.live[a.state.ActiveSession].Term
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") })

@@ -53,8 +53,9 @@ func operationDeviceServer(t *testing.T, name string) (*remote.Server, *deviceOp
 }
 
 func TestDeviceOperationsNativeControlsAndPending(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1100, 780)
+	tt := newTester(t, a.view, 1100, 780)
 	s1, h1 := operationDeviceServer(t, "Alpha")
 	s2, h2 := operationDeviceServer(t, "Beta")
 	id1 := pairDeviceUI(t, a, tt, s1)
@@ -83,7 +84,7 @@ func TestDeviceOperationsNativeControlsAndPending(t *testing.T) {
 	pairDeviceUI(t, a, tt, s2)
 	release()
 	for range 4 {
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if h2.count() != 0 || a.deviceView().operation != nil {
 		t.Fatal("late result crossed devices")
@@ -129,8 +130,9 @@ func TestDeviceOperationsNativeControlsAndPending(t *testing.T) {
 }
 
 func TestDeviceOperationReopenAndEpochMismatch(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	s, h := operationDeviceServer(t, "Alpha")
 	id := pairDeviceUI(t, a, tt, s)
 	v := a.deviceView()

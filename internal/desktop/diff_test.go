@@ -13,8 +13,11 @@ import (
 )
 
 func TestLargeDiffComparesOffTheFirstFrame(t *testing.T) {
-	// Keep the worker from finishing while the first UI build is sampled.
-	// This checks behavior, rather than a machine-dependent time limit.
+	ui.
+		// Keep the worker from finishing while the first UI build is sampled.
+		// This checks behavior, rather than a machine-dependent time limit.
+		TakeTurn(t)
+
 	previous := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(previous)
 	var old, next strings.Builder
@@ -27,9 +30,10 @@ func TestLargeDiffComparesOffTheFirstFrame(t *testing.T) {
 	d := a.newDocument(workspace.File{Path: "large.txt", Text: next.String()})
 	p := &preview{Doc: d, Changes: &editor.DiffState{Old: editor.NewBuffer(old.String()), New: d.state.Buffer}}
 	first, async := true, false
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := newTester(t, func() {
+		c := ui.Current()
 		c.SetTheme(a.theme)
-		a.documentView(c, p)
+		a.documentView(p)
 		if first {
 			async, first = p.Changes.Comparing(), false
 		}
@@ -40,12 +44,12 @@ func TestLargeDiffComparesOffTheFirstFrame(t *testing.T) {
 	deadline := time.Now().Add(15 * time.Second)
 	for p.Changes.Comparing() && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if p.Changes.Comparing() {
 		t.Fatal("background comparison did not finish")
 	}
-	tt.Frame()
+	publishFrame(tt)
 	if add, del := p.Changes.Stats(); add != lines || del != lines {
 		t.Fatalf("lost changes: +%d -%d", add, del)
 	}

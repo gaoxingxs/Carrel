@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,30 +32,26 @@ func paletteItemKeys(items []paletteItem) []string {
 	return keys
 }
 
-func searchRowMotion(c *ui.Context) ui.ElementTransition {
-	if c.Preferences().ReduceMotion {
-		return ui.ElementTransition{
-			Colors:       true,
-			Duration:     150 * time.Millisecond,
-			ExitDuration: 150 * time.Millisecond,
-			Enter:        &ui.Motion{},
-			Exit:         &ui.Motion{},
-		}
-	}
-	return ui.ElementTransition{
-		Position:     true,
-		Colors:       true,
-		Duration:     180 * time.Millisecond,
-		Ease:         ui.EaseInOut,
-		ExitDuration: 120 * time.Millisecond,
-		ExitEase:     ui.EaseInOut,
-		Enter:        &ui.Motion{Y: 6},
-		Exit:         &ui.Motion{},
-	}
-}
+func searchRowMotion() style.Attr {
+	c := ui.Current()
+	if ui.Untrack(c.Preferences).ReduceMotion {
+		return style.Of(style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0)), ui.Animate(&ui.Transition{Colors: true,
 
-// The command palette finds an action, a session, a terminal or a project
-// by name and runs it, all from the keyboard.
+			ExitDuration: 150 * time.Millisecond, Animation: ui.Animation{Duration: 150 * time.Millisecond}, Opacity: true, Pose: true}))
+
+	}
+	return style.Of(style.Enter(style.Opacity(0), style.Y(6)), style.Exit(style.Opacity(0)), ui.Animate(
+
+		// The command palette finds an action, a session, a terminal or a project
+		// by name and runs it, all from the keyboard.
+		&ui.Transition{Position: true,
+			Colors: true,
+
+			ExitDuration: 120 * time.Millisecond,
+			ExitEase:     ui.EaseInOut, Animation: ui.Animation{Duration: 180 * time.Millisecond,
+				Ease: ui.EaseInOut}, Opacity: true, Pose: true}))
+
+}
 
 type paletteItem struct {
 	Label       string
@@ -246,21 +243,31 @@ func (a *App) runPalette(i int) {
 	run()
 }
 
-func (a *App) paletteView(c *ui.Context) {
+func (a *App) paletteView() {
+	c := ui.Current()
 	p := &a.palette
 	if p.Open && p.search.query != strings.TrimSpace(p.Query) {
 		a.updatePaletteSearch()
 	}
-	ui.DialogBase(c.Key("palette"), &p.Open, func(backdrop, panel ui.Element) {
-		// Held near the top, so that the list shrinking as one types does
-		// not move the field.
-		backdrop.Justify(ui.Start).Padding(96, 0, 0, 0)
-		dialogLook(c, backdrop, panel)
-		panelMotion := ui.ElementTransition{Colors: true, Duration: 200 * time.Millisecond, Ease: easeFluid, Enter: &ui.Motion{Y: -10, Scale: .98}}
-		if c.Preferences().ReduceMotion {
-			panelMotion = ui.ElementTransition{Colors: true, Duration: 150 * time.Millisecond, Enter: &ui.Motion{}}
+	ui.DialogBase(bindField(&p.Open), func(backdrop, panel ui.Element) {
+		panel.
+			// Held near the top, so that the list shrinking as one types does
+			// not move the field.
+			Key(
+
+				// The highlight slides from row to row as the selection moves.
+				// with a bar of the primary at its start.
+
+				"palette")
+		backdrop.Style(style.Justify(style.Start)).Style(style.Padding(96, 0, 0, 0))
+		dialogLook(backdrop, panel)
+
+		panelMotion := style.Of(style.Enter(style.Opacity(0), style.Y(-10), style.Scale(.98)), ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: easeFluid}, Opacity: true, Pose: true}))
+		if ui.Untrack(c.Preferences).ReduceMotion {
+			panelMotion = style.Of(style.Enter(style.Opacity(0)), ui.Animate(&ui.Transition{Colors: true, Animation: ui.Animation{Duration: 150 * time.Millisecond}, Opacity: true, Pose: true}))
 		}
-		panel.Width(620).MaxWidthPercent(90).Clip().Transition(panelMotion)
+
+		panel.Style(style.Width(620)).Style(style.MaxWidth(style.Percent(90))).Style(style.Overflow(style.Clip)).Style(panelMotion)
 		move := func(step int) func() {
 			return func() {
 				if n := len(a.paletteRows()); n > 0 {
@@ -269,114 +276,177 @@ func (a *App) paletteView(c *ui.Context) {
 				}
 			}
 		}
-		ui.Row(c).Height(52).Padding(0, 14, 0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(edge).Children(func() {
-			icon(c, "search").Size(17, 17).TextColor(muted)
-			ui.TextInputBase(c.Key("palette-query"), &p.Query).Label(T("Command palette")).Placeholder(T("Search commands, projects and conversations")).Grow(1).FontSize(textTitle).AutoFocus().
-				OnChange(a.updatePaletteSearch).OnSubmit(func() { a.runPalette(p.Selected) }).
+		ui.Row().Style(style.Height(52), style.Padding(0, 14, 0, 16), style.Gap(10), themeStyle(func() style.Attr {
+			return style.BorderColor(edge)
+		}), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			icon("search").Style(style.Width(17), style.Height(17), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
+
+			ui.TextInputBase(bindField(&p.Query)).Placeholder(T("Search commands, projects and conversations")).
+				OnSubmit(modelAction(func() { a.runPalette(p.Selected) })).Key("palette-query").Label(T("Command palette")).Style(style.Grow(1), themeStyle(func() style.Attr {
+				return style.FontSize(textTitle)
+			})).AutoFocus().
+				OnChange(modelAction(a.updatePaletteSearch)).
 				OnShortcut(0, ui.KeyDown, move(1)).OnShortcut(0, ui.KeyUp, move(-1))
-			kbd(c, "esc")
+			kbd("esc")
 		})
 		p.filter()
-		if strings.TrimSpace(p.Query) != "" {
-			ui.Row(c).Padding(4, 12).Gap(4).Children(func() { a.searchScope(c, &p.search, p.Query, nil) })
-			a.searchStatus(c, &p.search)
-		}
-		defer paletteFoot(c)
-		items := a.paletteRows()
-		if len(items) == 0 {
-			ui.Text(c, T("No matches")).FontSize(textBody).TextColor(muted).Padding(18, 18)
-			return
-		}
-		rows := min(len(items), 8)
-		listHeight := float32(12)
-		for i, item := range items[:rows] {
-			if item.Hit != nil {
-				listHeight += 76
-				if i == 0 || items[i-1].Hit == nil {
-					listHeight += 28
-				}
-			} else {
-				listHeight += 40
+		modelShow(func() bool {
+			return strings.TrimSpace(p.Query) != ""
+		}, func() {
+			ui.Row().Style(style.Padding(4, 12), style.Gap(4)).Children(func() { a.searchScope(&p.search, p.Query, nil) })
+			a.searchStatus(&p.search)
+		})
+		defer paletteFoot()
+		modelSection(func() any { return []any{p.Query, p.search.version} }, func() {
+			items := a.paletteRows()
+
+			if len(items) == 0 {
+				ui.Text(T("No matches")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}), style.Padding(18, 18))
+				return
 			}
-		}
-		keys := paletteItemKeys(items)
-		a.paletteList.Key = func(i int) any { return keys[i] }
-		rowMotion := searchRowMotion(c)
-		ui.List(c.Key("palette-items"), &a.paletteList, len(items), func(i int) {
-			item := items[i]
-			if item.Hit != nil && (i == 0 || items[i-1].Hit == nil) {
-				ui.Text(c, T("Conversation content")).FontSize(textMicro).TextColor(faint).Padding(6, 10, 3, 10)
-			}
-			height := float32(40)
-			if item.Hit != nil {
-				height = 76
-			}
-			e := ui.ButtonBase(c.Key(keys[i])).Label(item.Title).Height(height).Padding(0, 10).Gap(12).Radius(radiusControl).Transition(rowMotion)
-			if i != p.Selected && e.Hovered() {
-				e.Background(fillHover)
-			}
-			e.Children(func() {
-				if i == p.Selected {
-					// The highlight slides from row to row as the selection moves.
-					// with a bar of the primary at its start.
-					ui.Box(c.Key("sel")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(radiusControl).Background(fillSelected).ZIndex(-1).IgnoreInput(true).
-						Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: paletteMark{}}).Children(func() {
-						ui.Box(c).Absolute().Left(0).Top(10).Bottom(10).Width(2).Radius(1).Background(accent)
-					})
-				}
-				if item.Agent {
-					agentIcon(c, item.Icon, 26)
-				} else {
-					iconTile(c, item.Icon, muted)
-				}
+			rows := min(len(items), 8)
+			listHeight := float32(12)
+			for i, item := range items[:rows] {
 				if item.Hit != nil {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
-						ui.Row(c).Gap(10).Children(func() {
-							ui.Text(c, item.Title).FontSize(textSmall).SingleLine().Grow(1)
-							ui.Text(c, item.Hint).FontSize(textMicro).TextColor(faint).SingleLine().MaxWidth(180)
+					listHeight += 76
+					if i == 0 || items[i-1].Hit == nil {
+						listHeight += 28
+					}
+				} else {
+					listHeight += 40
+				}
+			}
+			keys := paletteItemKeys(items)
+			a.paletteList.Key = func(i int) any { return keys[i] }
+			rowMotion := searchRowMotion()
+			indexedList(
+				&a.paletteList, func() int {
+					return len(items)
+				}, func(i int) {
+					item := items[i]
+
+					if item.Hit != nil && (i == 0 || items[i-1].Hit == nil) {
+						ui.Text(T("Conversation content")).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textMicro)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}), style.Padding(6, 10, 3, 10))
+					}
+					height := float32(40)
+					if item.Hit != nil {
+						height = 76
+					}
+					e := ui.ButtonBase().Key(keys[i]).Label(item.Title).Style(style.Height(height), style.Padding(0, 10), style.Gap(12), style.Radius(radiusControl)).Style(rowMotion)
+
+					if i != p.Selected {
+						e.Style(themeStyle(func() style.Attr {
+							return style.Hover(style.Background(fillHover))
+						}))
+					}
+					e.Children(func() {
+						modelShow(func() bool {
+							return i == p.Selected
+						}, func() {
+
+							ui.Box().Key("sel").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Radius(radiusControl), themeStyle(func() style.Attr {
+								return style.Background(fillSelected)
+							}), style.ZIndex(-1), ui.Animate(&ui.Transition{Animation: ui.Snappy, Position: true, Size: true, Colors: true, Shadow: true, Match: paletteMark{}})).IgnoreInput(true).
+								Children(func() {
+									ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(10), style.Bottom(10), style.Width(2), style.Radius(1), themeStyle(func() style.Attr {
+										return style.Background(accent)
+									}))
+								})
 						})
-						highlightedText(c, item.Hit.Snippet, p.search.query).FontSize(textBody).MaxHeight(38).Clip()
-					})
-					return
-				}
-				ui.Text(c, item.Title).FontSize(textLabel).SingleLine().Grow(1)
-				switch {
-				case strings.HasPrefix(item.Hint, "Ctrl") || strings.HasPrefix(item.Hint, "⌘"):
-					kbd(c, item.Hint)
-				case item.Hint != "":
-					ui.Text(c, item.Hint).FontSize(textSmall).TextColor(faint).SingleLine().MaxWidth(180)
-				}
-			}).OnClick(func() { a.runPalette(i) })
-		}).Height(min(440, listHeight)).Padding(6)
-		if p.search.offset > 0 || p.search.result.More {
-			ui.Row(c).Padding(4, 12).Gap(8).Children(func() {
-				button(c, "palette-search-prev", T("Previous")).Height(26).Disabled(p.search.offset == 0 || p.search.busy).OnClick(func() {
-					p.Selected = 0
-					a.globalSearch(&p.search, p.Query, max(0, p.search.offset-globalSearchPage), nil)
-				})
-				button(c, "palette-search-next", T("Next")).Height(26).Disabled(!p.search.result.More || p.search.busy).OnClick(func() {
-					p.Selected = 0
-					a.globalSearch(&p.search, p.Query, p.search.offset+len(p.search.result.Hits), nil)
+						if item.Agent {
+							agentIcon(item.Icon, 26)
+						} else {
+							iconTile(item.Icon, muted)
+						}
+
+						if item.Hit != nil {
+							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
+								ui.Row().Style(style.Gap(10)).Children(func() {
+									ui.Text(item.Title).Style(themeStyle(func() style.Attr {
+										return style.FontSize(textSmall)
+									}), style.SingleLine(true), style.Grow(1))
+									ui.Text(item.Hint).Style(themeStyle(func() style.Attr {
+										return style.FontSize(textMicro)
+									}), themeStyle(func() style.Attr {
+										return style.TextColor(faint)
+									}), style.SingleLine(true), style.MaxWidth(180))
+								})
+								highlightedText(item.Hit.Snippet, p.search.query).Style(themeStyle(func() style.Attr {
+									return style.FontSize(textBody)
+								}), style.MaxHeight(38), style.Overflow(style.Clip))
+							})
+							return
+						}
+						ui.Text(item.Title).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textLabel)
+						}), style.SingleLine(true), style.Grow(1))
+
+						switch {
+						case strings.HasPrefix(item.Hint, "Ctrl") || strings.HasPrefix(item.Hint, "⌘"):
+							kbd(item.Hint)
+						case item.Hint != "":
+							ui.Text(item.Hint).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textSmall)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}), style.SingleLine(true), style.MaxWidth(180))
+						}
+					}).OnClick(modelAction(func() { a.runPalette(i) }))
+				}).Key("palette-items").
+				Style(style.Height(min(440, listHeight)), style.Padding(6))
+			modelShow(func() bool {
+				return p.search.offset > 0 || p.search.result.More
+			}, func() {
+				ui.Row().Style(style.Padding(4, 12), style.Gap(8)).Children(func() {
+					button("palette-search-prev", T("Previous")).Style(style.Height(26)).Disabled(modelValue(func() bool {
+						return p.search.offset == 0 || p.search.busy
+					})).OnClick(modelAction(func() {
+						p.Selected = 0
+						a.globalSearch(&p.search, p.Query, max(0, p.search.offset-globalSearchPage), nil)
+					}))
+					button("palette-search-next", T("Next")).Style(style.Height(26)).Disabled(modelValue(func() bool {
+						return !p.search.result.More || p.search.busy
+					})).OnClick(modelAction(func() {
+						p.Selected = 0
+						a.globalSearch(&p.search, p.Query, p.search.offset+len(p.search.result.Hits), nil)
+					}))
 				})
 			})
-		}
+		})
 	})
+
 }
 
 // paletteFoot names the keys that work the palette.
-func paletteFoot(c *ui.Context) {
-	ui.Row(c.Key("palette-foot")).Height(40).Padding(0, 14).Gap(14).BorderWidth(1, 0, 0, 0).BorderColor(edge).Children(func() {
+func paletteFoot() {
+	ui.Row().Key("palette-foot").Style(style.Height(40), style.Padding(0, 14), style.Gap(14), themeStyle(func() style.Attr {
+		return style.BorderColor(edge)
+	}), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		hint := func(keys, label string) {
-			ui.Row(c.Key(label)).Gap(6).Children(func() {
+			ui.Row().Key(label).Style(style.Gap(6)).Children(func() {
 				for _, k := range strings.Fields(keys) {
-					kbd(c, k)
+					kbd(k)
 				}
-				ui.Text(c, label).FontSize(textSmall).TextColor(muted).SingleLine()
+				ui.Text(label).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}), style.SingleLine(true))
 			})
 		}
 		hint("↑ ↓", T("navigate"))
 		hint("↵", T("run"))
-		ui.Spacer(c)
+		ui.Spacer()
 		hint("esc", T("close"))
 	})
 }

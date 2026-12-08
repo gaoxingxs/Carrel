@@ -23,6 +23,7 @@ func directorySession(t *testing.T, a *App, id string) remote.DirectoryEntry {
 }
 
 func TestPhoneDirectoryStableRecordAndRuntime(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "project", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -65,6 +66,7 @@ func TestPhoneDirectoryStableRecordAndRuntime(t *testing.T) {
 }
 
 func TestPhoneStoppedShellHistoryAndMissingRecord(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "project", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -79,7 +81,7 @@ func TestPhoneStoppedShellHistoryAndMissingRecord(t *testing.T) {
 	if e := directorySession(t, a, id); e.State != "stopped" || e.Terminal != "snapshot" {
 		t.Fatal(e)
 	}
-	tt := ui.NewTester(func(c *ui.Context) { a.drainUpdates() }, 100, 100)
+	tt := newTester(t, func() { mountTestApp(a) }, 100, 100)
 	type result struct {
 		data []byte
 		err  error
@@ -132,6 +134,7 @@ func TestPhoneStoppedShellHistoryAndMissingRecord(t *testing.T) {
 }
 
 func TestPhoneDirectoryDoesNotReadUnopenedBodies(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: "p", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -155,6 +158,7 @@ func TestPhoneDirectoryDoesNotReadUnopenedBodies(t *testing.T) {
 }
 
 func TestPhoneDirectoryIncludesGeneralChatSessions(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	gp := a.generalProject()
 	tid := workspace.ID()
@@ -198,7 +202,7 @@ func TestPhoneDirectoryIncludesGeneralChatSessions(t *testing.T) {
 		t.Fatalf("expected general project and session in phoneDirectory, got %+v", entries)
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) { a.drainUpdates() }, 100, 100)
+	tt := newTester(t, func() { mountTestApp(a) }, 100, 100)
 	type convResult struct {
 		src remote.ConversationSource
 		err error

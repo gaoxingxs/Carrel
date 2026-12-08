@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 )
 
 func TestProjectGroupsCRUDCollapseAndSidebarLayout(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	prevLang := i18n.Lang()
 	i18n.Set("")
@@ -80,7 +82,7 @@ func TestProjectGroupsCRUDCollapseAndSidebarLayout(t *testing.T) {
 	}
 
 	// Render sidebar with ui.NewTester to verify visual layout & group dialog.
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTester(t, a.view, 1280, 800)
 	if !tt.HasText("Work") || !tt.HasText("Personal") || !tt.HasText("Ungrouped") {
 		t.Fatal("sidebar missing group headings")
 	}
@@ -101,6 +103,7 @@ func TestProjectGroupsCRUDCollapseAndSidebarLayout(t *testing.T) {
 }
 
 func TestRunningAgentsAboveProjectsNotInTabBar(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	prevLang := i18n.Lang()
 	i18n.Set("")
@@ -119,7 +122,7 @@ func TestRunningAgentsAboveProjectsNotInTabBar(t *testing.T) {
 	a.terminals = []workspace.Session{{ID: "t1", ProjectID: p.ID, Agent: "Codex", Name: "Fix tests", Cwd: p.Root}}
 	a.live["t1"] = &liveSession{Running: true, Created: time.Now(), Term: term, Status: agentStatus{State: "working"}}
 
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTester(t, a.view, 1280, 800)
 
 	// Verify Agents is NOT in the tab bar (no overview-tab button in titlebar).
 	// Verify Running agents section is in sidebar ABOVE Projects heading.
@@ -143,6 +146,7 @@ func TestRunningAgentsAboveProjectsNotInTabBar(t *testing.T) {
 }
 
 func TestGeneralChatInDataDirAndNewChatPage(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	prevLang := i18n.Lang()
 	i18n.Set("")
@@ -165,7 +169,7 @@ func TestGeneralChatInDataDirAndNewChatPage(t *testing.T) {
 	}
 
 	// Verify top-left "New conversation" button sits above "Search".
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTester(t, a.view, 1280, 800)
 	newBtn, okNew := tt.Find("New conversation")
 	searchBtn, okSearch := tt.Find("Search")
 	if !okNew || !okSearch {
@@ -203,6 +207,11 @@ func TestGeneralChatInDataDirAndNewChatPage(t *testing.T) {
 		for id, l := range a.live {
 			if l.Term != nil {
 				_ = l.Term.Close()
+				select {
+				case <-l.Term.Done():
+				case <-time.After(5 * time.Second):
+					t.Error("local terminal did not exit")
+				}
 			}
 			delete(a.live, id)
 		}
@@ -228,7 +237,8 @@ func TestGeneralChatInDataDirAndNewChatPage(t *testing.T) {
 		Updated:   time.Now(),
 	})
 
-	tt = ui.NewTester(a.view, 1280, 800)
+	tt.Close()
+	tt = newTester(t, a.view, 1280, 800)
 	projHead, okProj := tt.Find("Projects")
 	chatsHead, okChats := tt.Find("Chats")
 	foldBtn, okFold := tt.Find("Collapse chats")
@@ -272,4 +282,17 @@ func TestGeneralChatInDataDirAndNewChatPage(t *testing.T) {
 	if s2 == nil || s2.ProjectID != workspace.GeneralProjectID || !workspace.SamePath(s2.Cwd, chatDir) {
 		t.Fatalf("session from Chats + invalid: %+v (want cwd %q)", s2, chatDir)
 	}
+	for _, l := range a.live {
+		if l.Running {
+			l.Term.Send([]byte("echo CARREL_READY\r"))
+		}
+	}
+	waitUI(t, tt, func() bool {
+		for _, l := range a.live {
+			if l.Running && strings.Count(l.Term.Text(), "CARREL_READY") < 2 {
+				return false
+			}
+		}
+		return true
+	})
 }

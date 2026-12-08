@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"carrel/internal/usage"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,7 +26,7 @@ func dailyCost(g usage.Group) string {
 	}
 	return s
 }
-func dailyColor(model string) ui.Color {
+func dailyColor(model string) style.Color {
 	// Keep the most common families distinct, including the two Gemini models
 	// usually present together in real Antigravity accounting.
 	switch name := strings.ToLower(model); {
@@ -34,75 +35,130 @@ func dailyColor(model string) ui.Color {
 	case strings.Contains(name, "neon"):
 		return accentInk
 	case strings.Contains(name, "argon"):
-		return ui.RGB(151, 117, 250)
+		return style.RGB(151, 117, 250)
 	case strings.Contains(name, "carbon"), strings.Contains(name, "orchestrator"):
-		return ui.RGB(35, 160, 183)
+		return style.RGB(35, 160, 183)
 	case strings.Contains(name, "opus"):
-		return ui.RGB(224, 125, 150)
+		return style.RGB(224, 125, 150)
 	case strings.Contains(name, "sonnet"):
 		return yellow
 	}
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(model))
-	palette := []ui.Color{accentInk, green, yellow, ui.RGB(151, 117, 250), ui.RGB(35, 160, 183), ui.RGB(224, 125, 150)}
+	palette := []style.Color{accentInk, green, yellow, style.RGB(151, 117, 250), style.RGB(35, 160, 183), style.RGB(224, 125, 150)}
 	return palette[int(h.Sum32())%len(palette)]
 }
 func dailyPriceHint() string {
 	return Tf("Offline reference prices: %s · local prices override · estimates, not subscription charges. * Partially priced.", usage.ReferencePriceDate)
 }
-func (a *App) dailyDate(c *ui.Context) {
+func (a *App) dailyDate() {
 	u := &a.daily
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-		iconButton(c, "daily-prev", "back", T("Previous day")).OnClick(func() { a.dailyMove(-1) })
-		ui.Text(c, u.Day.Format("2006-01-02")).FontSize(textLabel).FontWeight(600)
-		iconButton(c, "daily-next", "forward", T("Next day")).Disabled(u.Day.Format("2006-01-02") >= time.Now().Format("2006-01-02")).OnClick(func() { a.dailyMove(1) })
-		ui.Spacer(c)
-		ui.Text(c, Tf("%d calls · %d sessions", u.report.Total.Requests, u.report.Sessions)).FontSize(textSmall).TextColor(muted)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+		iconButton("daily-prev", "back", T("Previous day")).OnClick(modelAction(func() { a.dailyMove(-1) }))
+		ui.Text(u.Day.Format("2006-01-02")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textLabel)
+		}), style.FontWeight(600))
+		iconButton("daily-next", "forward", T("Next day")).Disabled(u.Day.Format("2006-01-02") >= time.Now().Format("2006-01-02")).OnClick(modelAction(func() { a.dailyMove(1) }))
+		ui.Spacer()
+		ui.Text(Tf("%d calls · %d sessions", u.report.Total.Requests, u.report.Sessions)).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 	})
 }
-func (a *App) dailyOverview(c *ui.Context) {
+func (a *App) dailyOverview() {
+	c := ui.Current()
 	u := &a.daily
 	d := u.dashboard
 	today := d.Today.Total
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		ui.Text(c, T("Today")).FontSize(textSmall).TextColor(muted)
-		ui.Spacer(c)
-		ui.Text(c, Tf("Reference prices · %s", usage.ReferencePriceDate)).FontSize(textMicro).TextColor(faint).Tooltip(dailyPriceHint())
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		ui.Text(T("Today")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+		ui.Spacer()
+		ui.Text(Tf("Reference prices · %s", usage.ReferencePriceDate)).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textMicro)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		})).Tooltip(dailyPriceHint())
 	})
-	columns := 4
-	if w, _ := c.Size(); w < 540 {
-		columns = 2
-	}
-	ui.Grid(c.Key("daily-metrics")).Columns(columns).FillWidth().Gap(8).Children(func() {
+	size := c.Size()
+	ui.Box().Key("daily-metrics").Style(style.Dynamic(func() style.Attr {
+		columns := 4
+		if size.Get().Width < 540 {
+			columns = 2
+		}
+		return style.Columns(style.Repeat(columns, style.Fr(1)))
+	}), style.Width(style.Fill), style.Gap(8)).Children(func() {
 		for _, v := range []struct{ label, value string }{
 			{"Estimated cost", dailyCost(today)}, {"Calls", strconv.Itoa(today.Requests)},
 			{"Tokens", tokenNumber(today.Tokens.Total())}, {"Cache hit", usagePercent(today.Tokens.CacheRead, today.Tokens.Prompt())},
 		} {
-			ui.Column(c.Key(v.label)).MinWidth(0).Padding(10).Gap(4).Radius(radiusControl).Background(fillHover).Children(func() {
-				ui.Text(c, T(v.label)).FontSize(textSmall).TextColor(muted).SingleLine()
-				ui.Text(c, v.value).FontSize(textDisplay).FontWeight(600).SingleLine()
+			ui.Column().Key(v.label).Style(style.MinWidth(0), style.Padding(10), style.Gap(4), style.Radius(radiusControl), themeStyle(func() style.Attr {
+				return style.Background(fillHover)
+			})).Children(func() {
+				ui.Text(modelValue(func() string {
+					return T(v.label)
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}), style.SingleLine(true))
+				ui.Text(modelValue(func() string {
+					return v.value
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textDisplay)
+				}), style.FontWeight(600), style.SingleLine(true))
 			})
 		}
 	})
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		ui.Text(c, T("Cost by model")).FontSize(textLabel).FontWeight(600)
-		ui.Spacer(c)
-		segmented(c.Key("daily-period"), &u.Period, T("7 days"), T("30 days"), T("All history")).Label(T("History range")).OnChange(func() { u.LedgerPage = 0; a.refreshDaily(false) })
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		ui.Text(T("Cost by model")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textLabel)
+		}), style.FontWeight(600))
+		ui.Spacer()
+		segmented(&u.Period, T("7 days"), T("30 days"), T("All history")).Label(T("History range")).OnChange(modelAction(func() { u.LedgerPage = 0; a.refreshDaily(false) }))
 	})
-	a.dailyCostChart(c)
-	dailyLegend(c, dailyLedgerModels(d.Bars))
-	ui.Row(c).FillWidth().Gap(12).Wrap().Children(func() {
-		ui.Text(c, Tf("Period %s", dailyCost(d.Period))).FontSize(textSmall).FontWeight(600).Tooltip(dailyPriceHint())
+	a.dailyCostChart()
+	dailyLegend(dailyLedgerModels(d.Bars))
+	ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Wrap(true)).Children(func() {
+		ui.Text(modelValue(func() string {
+			return Tf("Period %s", dailyCost(d.Period))
+		})).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), style.FontWeight(600)).Tooltip(dailyPriceHint())
 		avg := d.Period
 		avg.Cost /= float64(max(1, len(d.Ledger)))
-		ui.Text(c, Tf("Daily average %s", dailyCost(avg))).FontSize(textSmall).TextColor(muted)
-		ui.Spacer(c)
-		ui.Text(c, Tf("%d calls · %s tokens", d.Period.Requests, tokenNumber(d.Period.Tokens.Total()))).FontSize(textSmall).TextColor(muted)
+		ui.Text(Tf("Daily average %s", dailyCost(avg))).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+		ui.Spacer()
+		ui.Text(modelValue(func() string {
+			return Tf("%d calls · %s tokens", d.Period.Requests, tokenNumber(d.Period.Tokens.Total()))
+		})).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 	})
-	a.dailyLedger(c)
-	if d.PeriodMissCalls > 0 {
-		ui.Text(c, dailyMissSummary(d.PeriodMissCalls, d.PeriodMissPriced, d.PeriodMissCost)).FontSize(textMicro).TextColor(muted).Tooltip(T("Compared with the previous large prompt in the same conversation and model. An accounting heuristic, not proof of server cache behavior."))
-	}
+	a.dailyLedger()
+	modelShow(
+		func() bool {
+			return d.PeriodMissCalls > 0
+		}, func() {
+			ui.Text(modelValue(func() string {
+				return dailyMissSummary(d.PeriodMissCalls, d.PeriodMissPriced, d.PeriodMissCost)
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			})).Tooltip(T("Compared with the previous large prompt in the same conversation and model. An accounting heuristic, not proof of server cache behavior."))
+		})
 }
 func dailyMissSummary(calls, priced int, cost float64) string {
 	return Tf("%d suspected cache misses · %s estimated overhead", calls, dailyMissCost(calls, priced, cost))
@@ -132,37 +188,48 @@ func dailyLedgerModels(days []usage.LedgerDay) []string {
 	slices.Sort(models)
 	return models
 }
-func dailyLegend(c *ui.Context, models []string) {
-	ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+func dailyLegend(models []string) {
+	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 		for _, m := range models {
-			ui.Row(c.Key(m)).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(7, 7).Radius(2).Background(dailyColor(m))
-				ui.Text(c, m).FontSize(textMicro).TextColor(muted).SingleLine()
+			ui.Row().Key(m).Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(7), style.Height(7), style.Radius(2), style.Background(dailyColor(m)))
+				ui.Text(m).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textMicro)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}), style.SingleLine(true))
 			})
 		}
 	})
 }
-func (a *App) dailyCostChart(c *ui.Context) {
+func (a *App) dailyCostChart() {
 	d := a.daily.dashboard
 	peak := .01
 	for _, b := range d.Bars {
 		peak = max(peak, b.Total.Cost)
 	}
-	ui.Column(c.Key("daily-cost-chart")).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().Children(func() { ui.Spacer(c); ui.Text(c, fmt.Sprintf("$%.2f", peak)).FontSize(textMicro).TextColor(faint) })
-		ui.Row(c).FillWidth().Height(108).Gap(4).Children(func() {
+	ui.Column().Key("daily-cost-chart").Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+			ui.Spacer()
+			ui.Textf("$%.2f", peak).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}))
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Height(108), style.Gap(4)).Children(func() {
 			for _, b := range d.Bars {
 				var tip strings.Builder
 				fmt.Fprintf(&tip, "%s · %s", b.Date.Format("2006-01-02"), dailyCost(b.Total))
 				for _, g := range b.Models {
 					fmt.Fprintf(&tip, "\n%s  %s", g.Key, dailyCost(g))
 				}
-				colors := make([]ui.Color, len(b.Models))
+				colors := make([]style.Color, len(b.Models))
 				for j, g := range b.Models {
 					colors[j] = dailyColor(g.Key)
 				}
 				base := edge
-				ui.ButtonBase(c.Key(b.Date.String())).Label(Tf("Usage on %s", b.Date.Format("2006-01-02"))).Tooltip(tip.String()).Grow(1).Basis(0).MinWidth(0).Height(108).
+				ui.ButtonBase().Key(b.Date.String()).Label(Tf("Usage on %s", b.Date.Format("2006-01-02"))).Tooltip(tip.String()).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(108)).
 					Draw(func(p *ui.Painter, r ui.Rect) {
 						p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, base, 0)
 						y := r.Y + r.H - 1
@@ -174,17 +241,36 @@ func (a *App) dailyCostChart(c *ui.Context) {
 							y -= h
 							p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: max(.5, h-.5)}, colors[j], 2)
 						}
-					}).OnClick(func() { a.dailySelectDay(b.Date) })
+					}).OnClick(modelAction(func() { a.dailySelectDay(b.Date) }))
 			}
 		})
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, d.Start.Format("01-02")).FontSize(textMicro).TextColor(faint)
-			ui.Spacer(c)
-			if len(d.Ledger) > 62 {
-				ui.Text(c, T("Weekly bars")).FontSize(textMicro).TextColor(faint)
-				ui.Spacer(c)
-			}
-			ui.Text(c, d.End.AddDate(0, 0, -1).Format("01-02")).FontSize(textMicro).TextColor(faint)
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+			ui.Text(modelValue(func() string {
+				return d.Start.Format("01-02")
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}))
+			ui.Spacer()
+			modelShow(
+				func() bool {
+					return len(d.Ledger) > 62
+				}, func() {
+					ui.Text(T("Weekly bars")).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
+					ui.Spacer()
+				})
+			ui.Text(modelValue(func() string {
+				return d.End.AddDate(0, 0, -1).Format("01-02")
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}))
 		})
 	})
 }
@@ -207,114 +293,153 @@ type dailyColumn struct {
 	width float32
 }
 
-func dailyTable(c *ui.Context, key string, cols []dailyColumn, body func()) {
+func dailyTable(key string, cols []dailyColumn, body func()) {
 	var width float32
 	for _, col := range cols {
 		width += col.width
 	}
 	width += 16
-	ui.ScrollHorizontal(c.Key(key)).FillWidth().Children(func() {
-		ui.Column(c).Width(width).Shrink(0).Children(func() {
-			ui.Row(c).FillWidth().Padding(8).Background(fillHover).Radius(4).Children(func() {
+	ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill)).Key(key).Children(func() {
+		ui.Column().Style(style.Width(width), style.NoShrink(true)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Padding(8), themeStyle(func() style.Attr {
+				return style.Background(fillHover)
+			}), style.Radius(4)).Children(func() {
 				for _, col := range cols {
-					ui.Text(c, T(col.title)).Width(col.width).Shrink(0).SingleLine().FontSize(textMicro).TextColor(muted)
+					ui.Text(T(col.title)).Style(style.Width(col.width), style.NoShrink(true), style.SingleLine(true), themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
 				}
 			})
 			body()
 		})
 	})
 }
-func dailyCells(c *ui.Context, cols []dailyColumn, values []string) {
+func dailyCells(cols []dailyColumn, values []string) {
 	for i, col := range cols {
-		ui.Text(c, values[i]).Width(col.width).Shrink(0).SingleLine().FontSize(textSmall).Tooltip(values[i])
+		ui.Text(values[i]).Style(style.Width(col.width), style.NoShrink(true), style.SingleLine(true), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		})).Tooltip(values[i])
 	}
 }
-func dailyPager(c *ui.Context, key string, page *int, count int) {
+func dailyPager(key string, page *int, count int) {
 	pages := max(1, (count+7)/8)
 	*page = min(*page, pages-1)
 	if pages == 1 {
 		return
 	}
-	ui.Row(c.Key(key)).FillWidth().AlignItems(ui.Center).Children(func() {
-		ui.Spacer(c)
-		iconButton(c, "prev", "back", T("Previous page")).Disabled(*page == 0).OnClick(func() { *page-- })
-		ui.Text(c, fmt.Sprintf("%d / %d", *page+1, pages)).FontSize(textMicro)
-		iconButton(c, "next", "forward", T("Next page")).Disabled(*page == pages-1).OnClick(func() { *page++ })
+	ui.Row().Key(key).Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		ui.Spacer()
+		iconButton("prev", "back", T("Previous page")).Disabled(*page == 0).OnClick(modelAction(func() { *page-- }))
+		ui.Textf("%d / %d", *page+1, pages).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textMicro)
+		}))
+		iconButton("next", "forward", T("Next page")).Disabled(*page == pages-1).OnClick(modelAction(func() { *page++ }))
 	})
 }
-func (a *App) dailyLedger(c *ui.Context) {
+func (a *App) dailyLedger() {
 	u := &a.daily
 	days := u.dashboard.Ledger
 	u.LedgerPage = min(u.LedgerPage, max(0, (len(days)-1)/8))
 	cols := []dailyColumn{{"Date", 92}, {"Cost", 74}, {"Sessions", 64}, {"Calls", 56}, {"Tokens", 82}, {"Fresh input", 80}, {"Cache read", 80}, {"Cache write", 80}, {"Output", 72}, {"Cache hit", 70}, {"Weekly observed change", 300}}
-	dailyTable(c, "daily-ledger", cols, func() {
+	dailyTable("daily-ledger", cols, func() {
 		for n := u.LedgerPage * 8; n < min(len(days), (u.LedgerPage+1)*8); n++ {
 			d := days[len(days)-1-n]
 			t := d.Total.Tokens
 			observed, tip := dailyObservedText(u.ledgerChanges[d.Date.Format("2006-01-02")])
-			row := ui.ButtonBase(c.Key(d.Date.String())).Label(Tf("Open day %s", d.Date.Format("2006-01-02"))).FillWidth().Padding(8).BorderWidth(0, 0, 1, 0).BorderColor(edge)
+			row := ui.ButtonBase().Key(d.Date.String()).Label(modelValue(func() string {
+				return Tf("Open day %s", d.Date.Format("2006-01-02"))
+			})).Style(style.Width(style.Fill), style.Padding(8), themeStyle(func() style.Attr {
+				return style.BorderColor(edge)
+			}), style.BorderWidth(0, 0, 1, 0))
 			row.Tooltip(tip)
-			if row.Hovered() {
-				row.Background(fillHover)
-			}
+			row.Style(themeStyle(func() style.
+				Attr {
+				return style.Hover(
+
+					style.Background(fillHover))
+			}))
+
 			row.Children(func() {
-				ui.Row(c).Children(func() {
-					dailyCells(c, cols, []string{d.Date.Format("2006-01-02"), dailyCost(d.Total), strconv.Itoa(d.Sessions), strconv.Itoa(d.Total.Requests), tokenNumber(t.Total()), tokenNumber(t.Input), tokenNumber(t.CacheRead), tokenNumber(t.CacheWrite), tokenNumber(t.Output), usagePercent(t.CacheRead, t.Prompt()), observed})
+				ui.Row().Children(func() {
+					dailyCells(cols, []string{d.Date.Format("2006-01-02"), dailyCost(d.Total), strconv.Itoa(d.Sessions), strconv.Itoa(d.Total.Requests), tokenNumber(t.Total()), tokenNumber(t.Input), tokenNumber(t.CacheRead), tokenNumber(t.CacheWrite), tokenNumber(t.Output), usagePercent(t.CacheRead, t.Prompt()), observed})
 				})
-			}).OnClick(func() { a.dailySelectDay(d.Date) })
+			}).OnClick(modelAction(func() { a.dailySelectDay(d.Date) }))
 		}
 	})
-	dailyPager(c, "daily-ledger-pages", &u.LedgerPage, len(days))
+	dailyPager("daily-ledger-pages", &u.LedgerPage, len(days))
 }
-func (a *App) dailyCalls(c *ui.Context) {
+func (a *App) dailyCalls() {
 	u := &a.daily
 	d := u.dashboard
-	a.dailyDate(c)
-	ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-		segmented(c.Key("daily-detail-tabs"), &u.Tab, T("Models"), T("Sessions"), T("Calls")).Label(T("Daily usage details")).OnChange(func() { u.Page = 0; u.Expanded = "" })
+	a.dailyDate()
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		segmented(&u.Tab, T("Models"), T("Sessions"), T("Calls")).Label(T("Daily usage details")).OnChange(modelAction(func() { u.Page = 0; u.Expanded = "" }))
 		names := append([]string{T("All models")}, d.Models...)
 		selected := u.Model
 		if selected == "" {
 			selected = names[0]
 		}
-		dropdown(c, "daily-model", &selected, names).Width(220).Label(T("Model filter")).OnChange(func() {
+		dropdown("daily-model", &selected, names).Style(style.Width(220)).Label(T("Model filter")).OnChange(modelAction(func() {
 			u.Model = selected
 			if selected == names[0] {
 				u.Model = ""
 			}
 			u.Page = 0
 			a.refreshDaily(false)
-		})
-		ui.Checkbox(c.Key("daily-misses"), &u.Misses, T("Cache misses only")).FontSize(textSmall).OnChange(func() { u.Page = 0; a.refreshDaily(false) })
+		}))
+		ui.Checkbox(bindField(&u.Misses), T("Cache misses only")).Key("daily-misses").Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		})).OnChange(modelAction(func() { u.Page = 0; a.refreshDaily(false) }))
 		if u.Session != "" {
-			ui.Button(c, Tf("Session %s ×", shortID(u.Session))).OnClick(func() { u.Session = ""; u.Page = 0; a.refreshDaily(false) })
+			ui.Button(Tf("Session %s ×", shortID(u.Session))).OnClick(modelAction(func() { u.Session = ""; u.Page = 0; a.refreshDaily(false) }))
 		}
 	})
-	ui.Row(c).FillWidth().Gap(14).Wrap().Children(func() {
-		ui.Text(c, dailyCost(u.report.Total)).FontSize(24).FontWeight(600).Tooltip(dailyPriceHint())
-		ui.Text(c, Tf("%d calls · %s tokens", u.report.Total.Requests, tokenNumber(u.report.Total.Tokens.Total()))).FontSize(textSmall).TextColor(muted)
-		ui.Text(c, Tf("Cache hit %s", usagePercent(u.report.Total.Tokens.CacheRead, u.report.Total.Tokens.Prompt()))).FontSize(textSmall).TextColor(muted)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(14), style.Wrap(true)).Children(func() {
+		ui.Text(dailyCost(u.report.Total)).Style(style.FontSize(24), style.FontWeight(600)).Tooltip(dailyPriceHint())
+		ui.Text(Tf("%d calls · %s tokens", u.report.Total.Requests, tokenNumber(u.report.Total.Tokens.Total()))).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
+		ui.Text(Tf("Cache hit %s", usagePercent(u.report.Total.Tokens.CacheRead, u.report.Total.Tokens.Prompt()))).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 	})
-	if d.MissCalls > 0 {
-		ui.Text(c, dailyMissSummary(d.MissCalls, d.MissPriced, d.MissCost)).FontSize(textSmall).TextColor(yellow).
-			Tooltip(T("Compared with the previous large prompt in the same conversation and model. An accounting heuristic, not proof of server cache behavior."))
-	}
+	modelShow(
+		func() bool {
+			return d.MissCalls > 0
+		}, func() {
+			ui.Text(modelValue(func() string {
+				return dailyMissSummary(d.MissCalls, d.MissPriced, d.MissCost)
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(yellow)
+			})).
+				Tooltip(T("Compared with the previous large prompt in the same conversation and model. An accounting heuristic, not proof of server cache behavior."))
+		})
 	if len(u.report.Calls) == 0 {
-		ui.Text(c, T("No usage on this day")).TextColor(muted)
+		ui.Text(T("No usage on this day")).Style(themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 		return
 	}
 	if u.Tab == 2 {
-		a.dailyCallRows(c)
+		a.dailyCallRows()
 	} else {
-		a.dailyGroupRows(c)
+		a.dailyGroupRows()
 	}
 }
-func (a *App) dailyCallRows(c *ui.Context) {
+func (a *App) dailyCallRows() {
 	u := &a.daily
 	calls := u.report.Calls
 	u.Page = min(u.Page, max(0, (len(calls)-1)/8))
 	cols := []dailyColumn{{"Time", 76}, {"Session", 84}, {"Model", 194}, {"Cost", 76}, {"Fresh input", 80}, {"Output", 72}, {"Cache read", 80}, {"Cache write", 80}, {"Cache hit", 76}, {"tok/s", 64}, {"TTFT", 64}, {"Duration", 70}}
-	dailyTable(c, "daily-calls", cols, func() {
+	dailyTable("daily-calls", cols, func() {
 		for i := u.Page * 8; i < min(len(calls), (u.Page+1)*8); i++ {
 			e := calls[i]
 			t := e.Tokens
@@ -329,42 +454,62 @@ func (a *App) dailyCallRows(c *ui.Context) {
 				first = fmt.Sprintf("%.2fs", e.TTFT.Seconds())
 				duration = fmt.Sprintf("%.2fs", seconds)
 			}
-			row := ui.ButtonBase(c.Key(e.Key)).Label(Tf("Call at %s", e.Time.Local().Format("15:04:05"))).FillWidth().Padding(8).BorderWidth(0, 0, 1, 0).BorderColor(edge)
+			row := ui.ButtonBase().Key(e.Key).Label(Tf("Call at %s", e.Time.Local().Format("15:04:05"))).Style(style.Width(style.Fill), style.Padding(8), themeStyle(func() style.Attr {
+				return style.BorderColor(edge)
+			}), style.BorderWidth(0, 0, 1, 0))
 			if e.HasCost && e.Cost >= .5 {
-				row.Background(yellow.Alpha(.08))
+				row.Style(themeStyle(func() style.Attr {
+					return style.Background(yellow.Alpha(.08))
+				}))
 			}
-			if row.Hovered() {
-				row.Background(fillHover)
-			}
+			row.Style(themeStyle(func() style.
+				Attr {
+				return style.Hover(
+
+					style.Background(fillHover))
+			}))
+
 			row.Children(func() {
-				ui.Row(c).Children(func() {
-					dailyCells(c, cols, []string{e.Time.Local().Format("15:04:05"), shortID(e.Session), usage.DisplayModel(e), cost, tokenNumber(t.Input), tokenNumber(t.Output), tokenNumber(t.CacheRead), tokenNumber(t.CacheWrite), usagePercent(t.CacheRead, t.Prompt()), speed, first, duration})
+				ui.Row().Children(func() {
+					dailyCells(cols, []string{e.Time.Local().Format("15:04:05"), shortID(e.Session), usage.DisplayModel(e), cost, tokenNumber(t.Input), tokenNumber(t.Output), tokenNumber(t.CacheRead), tokenNumber(t.CacheWrite), usagePercent(t.CacheRead, t.Prompt()), speed, first, duration})
 				})
 			}).
-				OnClick(func() {
+				OnClick(modelAction(func() {
 					if u.Expanded == e.Key {
 						u.Expanded = ""
 					} else {
 						u.Expanded = e.Key
 					}
-				})
+				}))
 			if u.Expanded == e.Key {
-				ui.Column(c).Padding(8, 12).Gap(6).Children(func() {
-					ui.Text(c, Tf("Session %s · input %s · output %s · cache read %s · cache write %s", e.Session, tokenNumber(t.Input), tokenNumber(t.Output), tokenNumber(t.CacheRead), tokenNumber(t.CacheWrite))).FontSize(textSmall).TextColor(muted)
+				ui.Column().Style(style.Padding(8, 12), style.Gap(6)).Children(func() {
+					ui.Text(Tf("Session %s · input %s · output %s · cache read %s · cache write %s", e.Session, tokenNumber(t.Input), tokenNumber(t.Output), tokenNumber(t.CacheRead), tokenNumber(t.CacheWrite))).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
 					if e.Streaming > 0 {
-						ui.Text(c, Tf("First token %.2fs · generation %.2fs", e.TTFT.Seconds(), e.Streaming.Seconds())).FontSize(textSmall).TextColor(muted)
+						ui.Text(Tf("First token %.2fs · generation %.2fs", e.TTFT.Seconds(), e.Streaming.Seconds())).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(muted)
+						}))
 					}
 					if miss := u.dashboard.Misses[e.Key]; miss.Tokens > 0 {
-						ui.Text(c, Tf("Suspected cache miss: %s tokens · %s", tokenNumber(miss.Tokens), T(miss.Reason))).FontSize(textSmall).TextColor(yellow)
+						ui.Text(Tf("Suspected cache miss: %s tokens · %s", tokenNumber(miss.Tokens), T(miss.Reason))).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(yellow)
+						}))
 					}
-					ui.Button(c, T("Filter this session")).OnClick(func() { u.Session = e.Session; u.Page = 0; u.Expanded = ""; a.refreshDaily(false) })
+					ui.Button(T("Filter this session")).OnClick(modelAction(func() { u.Session = e.Session; u.Page = 0; u.Expanded = ""; a.refreshDaily(false) }))
 				})
 			}
 		}
 	})
-	dailyPager(c, "daily-call-pages", &u.Page, len(calls))
+	dailyPager("daily-call-pages", &u.Page, len(calls))
 }
-func (a *App) dailyGroupRows(c *ui.Context) {
+func (a *App) dailyGroupRows() {
 	u := &a.daily
 	groups := u.dashboard.DetailsModels
 	title := "Model"
@@ -374,7 +519,7 @@ func (a *App) dailyGroupRows(c *ui.Context) {
 	}
 	u.Page = min(u.Page, max(0, (len(groups)-1)/8))
 	cols := []dailyColumn{{title, 220}, {"Calls", 60}, {"Cost", 82}, {"Tokens", 82}, {"Cache hit", 80}, {"Median tok/s", 92}, {"TTFT", 72}, {"Miss overhead", 108}}
-	dailyTable(c, "daily-groups", cols, func() {
+	dailyTable("daily-groups", cols, func() {
 		for i := u.Page * 8; i < min(len(groups), (u.Page+1)*8); i++ {
 			g := groups[i]
 			name := g.Key
@@ -386,13 +531,15 @@ func (a *App) dailyGroupRows(c *ui.Context) {
 				speed = fmt.Sprintf("%.1f", g.Timing.Median)
 				ttft = fmt.Sprintf("%.2fs", g.Timing.TTFTMedian)
 			}
-			ui.ButtonBase(c.Key(g.Key)).Label(Tf("Inspect %s", g.Key)).FillWidth().Padding(8).BorderWidth(0, 0, 1, 0).BorderColor(edge).
+			ui.ButtonBase().Key(g.Key).Label(Tf("Inspect %s", g.Key)).Style(style.Width(style.Fill), style.Padding(8), themeStyle(func() style.Attr {
+				return style.BorderColor(edge)
+			}), style.BorderWidth(0, 0, 1, 0)).
 				Children(func() {
-					ui.Row(c).Children(func() {
-						dailyCells(c, cols, []string{name, strconv.Itoa(g.Requests), dailyCost(g.Group), tokenNumber(g.Tokens.Total()), usagePercent(g.Tokens.CacheRead, g.Tokens.Prompt()), speed, ttft, dailyMissCost(g.MissCalls, g.MissPriced, g.MissCost)})
+					ui.Row().Children(func() {
+						dailyCells(cols, []string{name, strconv.Itoa(g.Requests), dailyCost(g.Group), tokenNumber(g.Tokens.Total()), usagePercent(g.Tokens.CacheRead, g.Tokens.Prompt()), speed, ttft, dailyMissCost(g.MissCalls, g.MissPriced, g.MissCost)})
 					})
 				}).
-				OnClick(func() {
+				OnClick(modelAction(func() {
 					if u.Tab == 1 {
 						u.Session = g.Key
 					} else {
@@ -401,10 +548,10 @@ func (a *App) dailyGroupRows(c *ui.Context) {
 					u.Tab = 2
 					u.Page = 0
 					a.refreshDaily(false)
-				})
+				}))
 		}
 	})
-	dailyPager(c, "daily-group-pages", &u.Page, len(groups))
+	dailyPager("daily-group-pages", &u.Page, len(groups))
 }
 func dailySpeedText(t usage.Timing) string {
 	if t.Samples < 3 || t.Median == 0 {
@@ -412,17 +559,21 @@ func dailySpeedText(t usage.Timing) string {
 	}
 	return fmt.Sprintf("%.1f", t.Median)
 }
-func (a *App) dailySpeed(c *ui.Context) {
+func (a *App) dailySpeed() {
 	u := &a.daily
 	d := u.dashboard
 	if len(d.Speed) == 0 {
-		ui.Text(c, T("Not enough timed calls yet")).TextColor(muted)
+		ui.Text(T("Not enough timed calls yet")).Style(themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 		return
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		ui.Text(c, T("Generation speed · tok/s")).FontSize(textLabel).FontWeight(600)
-		ui.Spacer(c)
-		segmented(c.Key("speed-hours"), &u.HourView, T("Last 24 hours"), T("Today")).Label(T("Speed time range"))
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		ui.Text(T("Generation speed · tok/s")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textLabel)
+		}), style.FontWeight(600))
+		ui.Spacer()
+		segmented(&u.HourView, T("Last 24 hours"), T("Today")).Label(T("Speed time range"))
 	})
 	var names []string
 	var hours, days [][]usage.Timing
@@ -435,44 +586,68 @@ func (a *App) dailySpeed(c *ui.Context) {
 		hours = append(hours, h)
 		days = append(days, s.Days)
 	}
-	dailySpeedChart(c, "daily-hour-speed", names, hours, true)
-	ui.Row(c).FillWidth().Children(func() {
+	dailySpeedChart("daily-hour-speed", names, hours, true)
+	ui.Row().Style(style.Width(style.Fill)).Children(func() {
 		start := d.HourStart.Format("01-02 15:04")
 		if u.HourView == 1 {
 			start = "00:00"
 		}
-		ui.Text(c, start).FontSize(textMicro).TextColor(faint)
-		ui.Spacer(c)
+		ui.Text(start).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textMicro)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
+		ui.Spacer()
 		end := "23:00"
 		if u.HourView == 0 {
 			end = d.HourStart.Add(23 * time.Hour).Format("01-02 15:04")
 		}
-		ui.Text(c, end).FontSize(textMicro).TextColor(faint)
+		ui.Text(end).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textMicro)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
 	})
-	ui.Text(c, T("Last 30 days · daily median")).FontSize(textLabel).FontWeight(600)
-	dailySpeedChart(c, "daily-month-speed", names, days, false)
-	ui.Row(c).FillWidth().Children(func() {
-		ui.Text(c, d.End.AddDate(0, 0, -30).Format("01-02")).FontSize(textMicro).TextColor(faint)
-		ui.Spacer(c)
-		ui.Text(c, T("Today")).FontSize(textMicro).TextColor(faint)
+	ui.Text(T("Last 30 days · daily median")).Style(themeStyle(func() style.Attr {
+		return style.FontSize(textLabel)
+	}), style.FontWeight(600))
+	dailySpeedChart("daily-month-speed", names, days, false)
+	ui.Row().Style(style.Width(style.Fill)).Children(func() {
+		ui.Text(modelValue(func() string {
+			return d.End.AddDate(0, 0, -30).Format("01-02")
+		})).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textMicro)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
+		ui.Spacer()
+		ui.Text(T("Today")).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textMicro)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
 	})
-	dailyLegend(c, names)
+	dailyLegend(names)
 	cols := []dailyColumn{{"Model", 230}, {"Last hour", 88}, {"Today", 88}, {"Previous 7d", 96}, {"30 days", 88}, {"TTFT today", 92}, {"Samples today", 100}}
-	dailyTable(c, "daily-speed-stats", cols, func() {
+	dailyTable("daily-speed-stats", cols, func() {
 		for _, s := range d.Speed {
 			first := "—"
 			if s.Today.Samples >= 3 {
 				first = fmt.Sprintf("%.2fs", s.Today.TTFTMedian)
 			}
-			ui.Row(c.Key(s.Model)).Padding(8).Children(func() {
-				dailyCells(c, cols, []string{s.Model, dailySpeedText(s.Recent), dailySpeedText(s.Today), dailySpeedText(s.Week), dailySpeedText(s.Month), first, strconv.Itoa(s.Today.Samples)})
+			ui.Row().Key(s.Model).Style(style.Padding(8)).Children(func() {
+				dailyCells(cols, []string{s.Model, dailySpeedText(s.Recent), dailySpeedText(s.Today), dailySpeedText(s.Week), dailySpeedText(s.Month), first, strconv.Itoa(s.Today.Samples)})
 			})
 		}
 	})
-	ui.Text(c, T("At least 3 samples per point · includes thinking and first-token wait")).FontSize(textMicro).TextColor(faint).
+	ui.Text(T("At least 3 samples per point · includes thinking and first-token wait")).Style(themeStyle(func() style.Attr {
+		return style.FontSize(textMicro)
+	}), themeStyle(func() style.Attr {
+		return style.TextColor(faint)
+	})).
 		Tooltip(T("Top 5 models by valid samples. Output ≥100 tokens and duration ≥0.3s. 7/30-day baselines are medians of daily medians; gaps stay disconnected."))
 }
-func dailySpeedChart(c *ui.Context, key string, names []string, values [][]usage.Timing, hourly bool) {
+func dailySpeedChart(key string, names []string, values [][]usage.Timing, hourly bool) {
 	peak := 1.0
 	count := 0
 	for _, line := range values {
@@ -483,14 +658,21 @@ func dailySpeedChart(c *ui.Context, key string, names []string, values [][]usage
 			}
 		}
 	}
-	colors := make([]ui.Color, len(names))
+	colors := make([]style.Color, len(names))
 	for i, name := range names {
 		colors[i] = dailyColor(name)
 	}
 	grid := edge
-	ui.Column(c.Key(key)).FillWidth().Gap(4).Children(func() {
-		ui.Row(c).FillWidth().Children(func() { ui.Spacer(c); ui.Text(c, fmt.Sprintf("%.0f tok/s", peak)).FontSize(textMicro).TextColor(faint) })
-		ui.Box(c).FillWidth().Height(120).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Column().Key(key).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+			ui.Spacer()
+			ui.Textf("%.0f tok/s", peak).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}))
+		})
+		ui.Box().Style(style.Width(style.Fill), style.Height(120)).Draw(func(p *ui.Painter, r ui.Rect) {
 			for j := 0; j < 3; j++ {
 				y := r.Y + r.H*float32(j)/2
 				p.Line(r.X, y, r.X+r.W, y, 1, grid)
@@ -514,7 +696,7 @@ func dailySpeedChart(c *ui.Context, key string, names []string, values [][]usage
 				}
 			}
 		}).Children(func() {
-			ui.Row(c).Fill().Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 				for i := 0; i < count; i++ {
 					var tip strings.Builder
 					for n, line := range values {
@@ -522,7 +704,7 @@ func dailySpeedChart(c *ui.Context, key string, names []string, values [][]usage
 							fmt.Fprintf(&tip, "%s · %s tok/s · %d\n", names[n], dailySpeedText(line[i]), line[i].Samples)
 						}
 					}
-					ui.Box(c.Key(i)).Grow(1).Basis(0).MinWidth(0).FillHeight().Tooltip(strings.TrimSpace(tip.String()))
+					ui.Box().Key(i).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(style.Fill)).Tooltip(strings.TrimSpace(tip.String()))
 				}
 			})
 		})

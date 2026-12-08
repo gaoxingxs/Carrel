@@ -8,6 +8,7 @@ import (
 
 	"carrel/internal/agentexec"
 	"carrel/internal/gitrepo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,29 +27,36 @@ func (a *App) selectedCommitAgent() string {
 	return agentexec.Names[0]
 }
 
-func (a *App) commitGenerationControls(c *ui.Context, d *commitDraft, staged int, conflicts bool) {
-	selected := a.selectedCommitAgent()
-	ui.Row(c.Key("commit-generation")).Absolute().Top(4).Right(4).Height(26).Children(func() {
-		if d.Generating {
-			iconButtonWith(c, "commit-generate-cancel", T("Cancel"), func() { spinner(c, 14) }).Size(26, 26).OnClick(d.cancelGeneration)
-		} else {
-			// Do not disable on a.loading: background watcher refreshes are read-only
-			// and generateCommitMessage reads and verifies its own index snapshot.
-			iconButtonWith(c, "commit-generate", T("Generate commit message"), func() {
-				mark, col := brand(selected)
-				ui.Icon(c, mark).Size(18, 18).TextColor(col)
-			}).Size(26, 26).Tooltip(selected + " · " + T("Generate commit message")).
-				Disabled(a.gitWriting() || staged == 0 || conflicts).OnClick(a.generateCommitMessage)
-		}
-		iconButton(c, "commit-agent", "down", T("Commit message agent")).Size(20, 26).Disabled(d.Generating || d.Busy).
-			PopoverMenuButton(func(m *ui.Menu) {
-				for _, name := range agentexec.Names {
-					if markedItem(m, name, name).Radio(name == selected).Chosen() {
-						a.state.CommitMessageAgent = name
-						a.save()
+func (a *App) commitGenerationControls(d *commitDraft) {
+	modelSection(func() any { return []any{a.selectedCommitAgent(), d.Generating} }, func() {
+		selected := a.selectedCommitAgent()
+		ui.Row().Key("commit-generation").Style(s.Position(s.Absolute), s.Top(4), s.Right(4), s.Height(26)).Children(func() {
+			if d.Generating {
+				iconButtonWith("commit-generate-cancel", T("Cancel"), func() { spinner(14) }).Style(s.Width(26), s.Height(26)).OnClick(modelAction(d.cancelGeneration))
+			} else {
+				// Do not disable on a.loading: background watcher refreshes are read-only
+				// and generateCommitMessage reads and verifies its own index snapshot.
+				iconButtonWith("commit-generate", T("Generate commit message"), func() {
+					mark, _ := brand(selected)
+					ui.Icon(mark).Style(s.Width(18), s.Height(18), themeStyle(func() s.Attr { _, col := brand(selected); return s.TextColor(col) }))
+				}).Style(s.Width(26), s.Height(26)).Tooltip(selected + " · " + T("Generate commit message")).
+					Disabled(modelValue(func() bool {
+						staged, conflicts := stagedChanges(a.git.Changes)
+						return a.gitWriting() || staged == 0 || conflicts
+					})).OnClick(modelAction(a.generateCommitMessage))
+			}
+			iconButton("commit-agent", "down", T("Commit message agent")).Style(s.Width(20), s.Height(26)).Disabled(modelValue(func() bool {
+				return d.Generating || d.Busy
+			})).
+				PopoverMenuButton(func(m *ui.Menu) {
+					for _, name := range agentexec.Names {
+						markedItem(m, name, name).Radio(name == selected).OnClick(modelAction(func() {
+							a.state.CommitMessageAgent = name
+							a.save()
+						}))
 					}
-				}
-			}, menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorTopEnd, Self: ui.AnchorBottomEnd}))
+				}, menuLook(ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideTop, Align: s.End}}))
+		})
 	})
 }
 

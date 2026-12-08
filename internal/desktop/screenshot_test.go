@@ -15,6 +15,7 @@ import (
 )
 
 func TestScreenshotAgentsAtWork(t *testing.T) {
+	ui.TakeTurn(t)
 	out := os.Getenv("CARREL_SCREENSHOT") // a PNG path, for reviewing the layout
 	if out == "" {
 		t.Skip()
@@ -63,7 +64,7 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 	_ = os.Mkdir(filepath.Join(p.Root, "internal"), 0700)
 	a.root = p.Root
 	a.refresh()
-	tt := ui.NewTester(a.view, 1440, 860)
+	tt := newTester(t, a.view, 1440, 860)
 	waitUI(t, tt, func() bool { return len(a.fileRows) >= 5 })
 	// "tab" or "popup": main.go open there; "markdown": the README in a tab.
 	if mode := os.Getenv("CARREL_SCREENSHOT_FILE"); mode != "" {
@@ -89,8 +90,8 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 		a.openPalette()
 		a.palette.Query = q
 	}
-	tt.Frame()
-	tt.Frame()
+	publishFrame(tt)
+	publishFrame(tt)
 	tt.Advance(time.Second) // past every animation
 	f, err := os.Create(out)
 	if err != nil {
@@ -103,6 +104,7 @@ func TestScreenshotAgentsAtWork(t *testing.T) {
 // TestScreenshotGitPanels shows the changes as a tree, then a commit opened
 // from the graph, as PNGs beside CARREL_SCREENSHOT_GIT, for review.
 func TestScreenshotGitPanels(t *testing.T) {
+	ui.TakeTurn(t)
 	out := os.Getenv("CARREL_SCREENSHOT_GIT")
 	if out == "" {
 		t.Skip()
@@ -151,7 +153,7 @@ func TestScreenshotGitPanels(t *testing.T) {
 	a.state.ActiveSession = s.ID
 	a.state.ChangesTree = true
 	a.panel = panelChanges
-	tt := ui.NewTester(a.view, 1440, 860)
+	tt := newTester(t, a.view, 1440, 860)
 	waitUI(t, tt, func() bool { return !a.loading && len(a.git.Changes) == 3 })
 	save := func(name string) {
 		t.Helper()

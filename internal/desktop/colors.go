@@ -1,6 +1,6 @@
 package desktop
 
-import "github.com/egoist/mygo/ui"
+import "github.com/egoist/mygo/style"
 
 // Color tokens follow Radix Colors: each hue is a scale of twelve steps,
 // and each step has one job, alike in light and dark, so that a part of the
@@ -16,14 +16,14 @@ import "github.com/egoist/mygo/ui"
 // light mode (#f6f6fb canvas, #ededf5 window/sidebar, #4f54d9 indigo primary)
 // and deep cool-indigo graphite in dark mode (#12131a canvas, #181922 sidebar,
 // #6369e8 fill / #9aa0ff ink). Red, amber and green are Radix's own.
-type scale [12]ui.Color
+type scale [12]style.Color
 
 // step is the color of step n, from 1 to 12.
-func (s scale) step(n int) ui.Color { return s[n-1] }
+func (s scale) step(n int) style.Color { return s[n-1] }
 
 func hexScale(steps ...string) (s scale) {
 	for i, h := range steps {
-		s[i] = ui.Hex(h)
+		s[i] = style.Hex(h)
 	}
 	return s
 }
@@ -53,10 +53,10 @@ var gray, primary, danger scale
 // Chart series: four hues for the four kinds of tokens, in a fixed order
 // and stepped for each ground. The primary is too quiet to tell apart from
 // them, so it marks only single-series bars.
-var seriesLight = [4]ui.Color{ui.Hex("#2a78d6"), ui.Hex("#eb6834"), ui.Hex("#1baf7a"), ui.Hex("#6250d6")}
-var seriesDark = [4]ui.Color{ui.Hex("#3987e5"), ui.Hex("#d95926"), ui.Hex("#199e70"), ui.Hex("#9085e9")}
+var seriesLight = [4]style.Color{style.Hex("#2a78d6"), style.Hex("#eb6834"), style.Hex("#1baf7a"), style.Hex("#6250d6")}
+var seriesDark = [4]style.Color{style.Hex("#3987e5"), style.Hex("#d95926"), style.Hex("#199e70"), style.Hex("#9085e9")}
 
-func series() [4]ui.Color {
+func series() [4]style.Color {
 	if dark {
 		return seriesDark
 	}

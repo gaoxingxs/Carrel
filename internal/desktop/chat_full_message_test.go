@@ -8,19 +8,21 @@ import (
 	"time"
 
 	"carrel/internal/agents"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestChatFullMessageMarkdownPreview(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	text := "# 全文预览\n\n**完整的 Markdown 内容**，支持列表、表格与代码。\n\n- 默认渲染\n- 可切换源码\n\n| 功能 | 状态 |\n| --- | --- |\n| 预览 | 已启用 |\n\n```go\nfmt.Println(\"hello\")\n```\n\n" + strings.Repeat("后续段落保留完整内容。\n\n", 400)
 	r := agents.ChatRef{ID: "markdown-detail", Kind: "agent", Preview: "全文预览"}
 	v.append([]agents.ChatRef{r})
 	v.cache(r.ID, text, false)
 	v.list.ScrollToEnd()
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	click(t, tt, T("Read full message"))
 	waitUI(t, tt, func() bool { return v.detailOpen && v.detail != nil })
@@ -41,7 +43,7 @@ func TestChatFullMessageMarkdownPreview(t *testing.T) {
 		t.Fatal("preview did not return")
 	}
 	click(t, tt, T("Close"))
-	tt.Frame()
+	publishFrame(tt)
 	if v.detailOpen || v.detail != nil {
 		t.Fatal("closed detail retained content")
 	}
@@ -53,6 +55,7 @@ func TestChatFullMessageMarkdownPreview(t *testing.T) {
 }
 
 func TestChatFullMessageFormats(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, tc := range []struct {
 		name, text string
 		want       bool
@@ -82,17 +85,19 @@ func TestChatFullMessageFormats(t *testing.T) {
 }
 
 func TestChatFullMessageFileOutputAndRawInput(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	v := &chatView{cwd: t.TempDir(), bodies: map[string]chatBody{}}
 	call := agents.ChatRef{ID: "read", Kind: "tool", Tool: "Read", Target: "docs/guide.MD", CallID: "read-md"}
 	result := agents.ChatRef{ID: "result", Kind: "result", CallID: call.CallID}
 	v.refs = []agents.ChatRef{call}
 	text := "1→# File heading\n" + strings.Repeat("2→Markdown paragraph\n", 50)
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.drainUpdates()
+	tt := newTester(t, func() {
+		c := ui.Current()
+		mountTestApp(a)
 		c.SetTheme(a.theme)
-		ui.Column(c).Fill().Children(func() { a.chatCode(c, v, text, true, result) })
-		a.chatDetail(c, v)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatCode(v, text, true, result) })
+		a.chatDetail(v)
 	}, 1100, 850)
 	click(t, tt, T("Read full message"))
 	waitUI(t, tt, func() bool { return v.detail != nil })
@@ -112,7 +117,7 @@ func TestChatFullMessageFileOutputAndRawInput(t *testing.T) {
 		t.Fatal("relative link used the conversation directory", a.preview.Doc.Path)
 	}
 	click(t, tt, T("Close"))
-	tt.Frame()
+	publishFrame(tt)
 	// A Markdown-looking comment in a known source file remains literal.
 	v.refs[0].Target = "script.py"
 	a.openChatRefDetail(v, result, "# comment\nprint('hello')")
@@ -121,7 +126,7 @@ func TestChatFullMessageFileOutputAndRawInput(t *testing.T) {
 		t.Fatal("source file was rendered as Markdown")
 	}
 	click(t, tt, T("Close"))
-	tt.Frame()
+	publishFrame(tt)
 	a.openChatSource(v, "*** Begin Patch\n*** End Patch")
 	waitUI(t, tt, func() bool { return v.detail != nil })
 	if v.detail.preview {

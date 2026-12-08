@@ -32,12 +32,13 @@ func navigationFixture(t testing.TB) (*App, workspace.Project, workspace.Worktre
 }
 
 func TestWorktreeListGroupsSessionsAndSeparatesSelectionFromFolding(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, w := navigationFixture(t)
 	a.state.Sessions = []workspace.Session{
 		{ID: "main-session", ProjectID: p.ID, Cwd: p.Root, Agent: "Codex", Name: "更新文档", Updated: time.Now()},
 		{ID: "linked-session", ProjectID: p.ID, Cwd: w.Path, Agent: "Claude Code", Name: "调整工作树导航", Updated: time.Now()},
 	}
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	row := func(name string) ui.Rect {
 		t.Helper()
 		r, ok := tt.Find(name)
@@ -84,7 +85,7 @@ func TestWorktreeListGroupsSessionsAndSeparatesSelectionFromFolding(t *testing.T
 		t.Fatal("same checkout reloaded Git")
 	}
 	a.search = "调整"
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	if _, ok := tt.Find("切换到工作树 main"); ok {
 		t.Fatal("search kept unrelated checkout")
@@ -94,8 +95,8 @@ func TestWorktreeListGroupsSessionsAndSeparatesSelectionFromFolding(t *testing.T
 	}
 	a.search = ""
 	a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: "second", ProjectID: p.ID, Cwd: w.Path, Agent: "Codex", Name: "补充切换测试", Updated: time.Now().Add(-time.Minute)})
-	tt.Frame()
-	tt.Move(900, 700)
+	publishFrame(tt)
+	tt.MoveTo(ui.Point{X: 900, Y: 700})
 	tt.Advance(time.Second)
 	path := filepath.Join("..", "..", "artifacts", "worktree-navigation.png")
 	_ = os.MkdirAll(filepath.Dir(path), 0700)
@@ -110,6 +111,7 @@ func TestWorktreeListGroupsSessionsAndSeparatesSelectionFromFolding(t *testing.T
 }
 
 func TestWorktreeNavigationRestoresViewsAndDirtyBuffers(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, w := navigationFixture(t)
 	a.terminals = []workspace.Session{{ID: "main-terminal", ProjectID: p.ID, Cwd: p.Root}, {ID: "linked-one", ProjectID: p.ID, Cwd: w.Path}, {ID: "linked-two", ProjectID: p.ID, Cwd: w.Path}}
 	a.state.ActiveSession = "main-terminal"
@@ -143,6 +145,7 @@ func TestWorktreeNavigationRestoresViewsAndDirtyBuffers(t *testing.T) {
 }
 
 func TestWorktreeListPlainProjectAndMissingCheckout(t *testing.T) {
+	ui.TakeTurn(t)
 	a, p, w := navigationFixture(t)
 	a.state.Worktrees = nil
 	a.state.ActiveSession = "last-session"
@@ -162,8 +165,8 @@ func TestWorktreeListPlainProjectAndMissingCheckout(t *testing.T) {
 	w.Missing = true
 	a.state.Worktrees = []workspace.Worktree{w}
 	a.checkoutGroups = nil
-	tt := ui.NewTester(a.view, 1440, 900)
-	if _, ok := tt.Access("切换到工作树 feat/worktrees"); ok {
+	tt := newTester(t, a.view, 1440, 900)
+	if _, ok := tt.AccessNamed("切换到工作树 feat/worktrees"); ok {
 		t.Fatal("missing checkout listed")
 	}
 	a.search = "feat/worktrees"

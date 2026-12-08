@@ -8,27 +8,28 @@ import (
 )
 
 func TestSettingsSearchFindsAcrossSections(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	tt.Key(ui.Cmd, ui.KeyComma)
 	if !tt.HasText("语言") || tt.HasText("自动换行") {
 		t.Fatal("settings did not open on General")
 	}
 	// The name shown, in another section.
 	typeField(t, tt, "搜索设置", "换行")
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("自动换行") || tt.HasText("语言") {
 		t.Fatalf("search for 换行: %v", tt.Texts())
 	}
 	// A word it answers to in English, and its section named above it.
 	a.settings.query = "dark"
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("主题") || !tt.HasText("外观") || tt.HasText("自动换行") {
 		t.Fatal("search for dark did not find the theme")
 	}
 	// Words of the section's name find its settings.
 	a.settings.query = "agent codex"
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.AccessByRole(ui.RoleTextField, "Codex 启动命令"); !ok {
 		t.Fatal("search for agent codex did not find Codex's command")
 	}
@@ -36,7 +37,7 @@ func TestSettingsSearchFindsAcrossSections(t *testing.T) {
 		t.Fatal("search for codex found Claude Code's command")
 	}
 	a.settings.query = "zzzz"
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("没有匹配的设置") {
 		t.Fatal("no word for nothing found")
 	}
@@ -48,9 +49,10 @@ func TestSettingsSearchFindsAcrossSections(t *testing.T) {
 }
 
 func TestKeyboardShortcutsListed(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1300, 820)
-	tt.Frame()
+	tt := newTester(t, a.view, 1300, 820)
+	publishFrame(tt)
 	keys, ok := tt.Find(T("Keyboard shortcuts") + " · " + shortcut("/"))
 	usage, ok2 := tt.Find(T("Usage"))
 	if !ok || !ok2 || keys.X >= usage.X || keys.Y != usage.Y {

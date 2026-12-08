@@ -47,8 +47,8 @@ func (a *App) beforeClose(e *mygo.CloseEvent) {
 			a.win.Close()
 		}
 	})
-	if a.win != nil {
-		a.win.Invalidate()
+	if a.uiModel != nil {
+		a.uiModel.schedule()
 	}
 }
 

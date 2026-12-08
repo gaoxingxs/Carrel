@@ -12,6 +12,7 @@ import (
 
 	"carrel/internal/agents"
 	"carrel/internal/conversationsearch"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -271,7 +272,7 @@ func (v *chatView) locateSearchHit() {
 		v.open["out:"+v.refs[i].ID] = true
 	}
 	v.highlight = h.Ref.ID
-	v.list.ScrollTo(row, ui.Start)
+	v.list.ScrollTo(row, style.Start)
 	f.reveal = false
 }
 func (a *App) stepSearch(v *chatView, step int) {
@@ -322,52 +323,87 @@ func (a *App) openSearchHit(h conversationsearch.Hit, query string) {
 
 // chatSearchBar shares the top right with the view switch. No modal, and no
 // focus changes when results arrive. Narrow panes put it below the switch.
-func (a *App) chatSearchBar(c *ui.Context, v *chatView) {
-	if !v.outline {
-		return
-	}
-	f := &v.find
-	bar := ui.Row(c.Key("chat-search")).Absolute().Top(46).Right(14).Width(400).MaxWidthPercent(94).Height(34).Gap(4).Padding(0, 5, 0, 10).Radius(radiusControl).Background(bgSide).Border(1, edge)
-	bar.Children(func() {
-		icon(c, "search").Size(14, 14).TextColor(muted)
-		input := ui.TextInputBase(c.Key("chat-find-input"), &v.query).Label(T("Search messages")).Placeholder(T("Search conversation")).Grow(1).MinWidth(30).FontSize(textSmall).
-			OnChange(func() { f.dirty = true }).OnTextKey(func(k ui.TextKey) bool {
-			if k.Key != ui.KeyEnter {
-				return false
-			}
-			if k.Mods == ui.Shift {
-				a.stepSearch(v, -1)
-			} else if k.Mods == 0 {
-				a.stepSearch(v, 1)
-			} else {
-				return false
-			}
-			return true
-		}).
-			OnShortcut(0, ui.KeyEscape, func() { v.closeSearch() })
-		if f.focus {
-			input.Focus()
-			f.focus = false
+func (a *App) chatSearchBar(v *chatView) {
+	modelShow(func() bool { return v.outline }, func() {
+		if !v.outline {
+			return
 		}
-		if f.search.busy {
-			spinner(c, 12)
-		} else if v.query != "" {
-			label := fmt.Sprintf("%d / %d", 0, 0)
-			if n := len(f.search.result.Hits); n > 0 {
-				label = fmt.Sprintf("%d / %d", f.search.offset+f.selected+1, f.search.offset+n)
-				if f.search.result.More {
-					label += "+"
+		f := &v.find
+		bar := ui.Row().Key("chat-search").Style(style.Position(style.Absolute), style.Top(46), style.Right(14), style.Width(400), style.MaxWidth(style.Percent(94)), style.Height(34), style.Gap(4), style.Padding(0, 5, 0, 10), style.Radius(radiusControl), themeStyle(func() style.Attr {
+			return style.Background(bgSide)
+		}), style.BorderWidth(1), themeStyle(func() style.Attr {
+			return style.BorderColor(edge)
+		}))
+		bar.Children(func() {
+			icon("search").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
+
+			input := ui.TextInputBase(bindField(&v.query)).Placeholder(T("Search conversation")).
+				OnTextKey(modelTextKey(func(k ui.TextKey) bool {
+					if k.Key != ui.KeyEnter {
+						return false
+					}
+					if k.Mods == ui.Shift {
+						a.stepSearch(v, -1)
+					} else if k.Mods == 0 {
+						a.stepSearch(v, 1)
+					} else {
+						return false
+					}
+					return true
+				})).Key("chat-find-input").Label(T("Search messages")).Style(style.Grow(1), style.MinWidth(30), themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			})).
+				OnChange(modelAction(func() { f.dirty = true })).
+				OnShortcut(0, ui.KeyEscape, modelAction(v.closeSearch))
+			if f.focus {
+				input.Focus()
+				f.focus = false
+			}
+			modelSection(func() any {
+				return []any{f.search.busy, v.query, len(f.search.result.Hits), f.search.offset, f.selected, f.search.result.More}
+			}, func() {
+				if f.search.busy {
+					spinner(12)
+				} else if v.query != "" {
+					label := fmt.Sprintf("%d / %d", 0, 0)
+					if n := len(f.search.result.Hits); n > 0 {
+						label = fmt.Sprintf("%d / %d", f.search.offset+f.selected+1, f.search.offset+n)
+						if f.search.result.More {
+							label += "+"
+						}
+					}
+					ui.Text(label).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}), style.SingleLine(true))
 				}
-			}
-			ui.Text(c, label).FontSize(textMicro).TextColor(muted).SingleLine()
-		}
-		iconButton(c, "find-prev", "up", T("Previous match")).Size(24, 24).Disabled(f.search.busy || len(f.search.result.Hits) == 0 || f.search.offset == 0 && f.selected == 0).OnClick(func() { a.stepSearch(v, -1) })
-		iconButton(c, "find-next", "down", T("Next match")).Size(24, 24).Disabled(f.search.busy || len(f.search.result.Hits) == 0 || !f.search.result.More && f.selected == len(f.search.result.Hits)-1).OnClick(func() { a.stepSearch(v, 1) })
-		iconButton(c, "find-close", "close", T("Close messages")).Size(24, 24).OnClick(v.closeSearch)
+			})
+			iconButton("find-prev", "up", T("Previous match")).Style(style.Width(24), style.Height(24)).Disabled(modelValue(func() bool {
+				return f.search.busy || len(f.search.result.Hits) == 0 || f.search.offset == 0 && f.selected == 0
+			})).OnClick(modelAction(func() { a.stepSearch(v, -1) }))
+			iconButton("find-next", "down", T("Next match")).Style(style.Width(24), style.Height(24)).Disabled(modelValue(func() bool {
+				return f.search.busy || len(f.search.result.Hits) == 0 || !f.search.result.More && f.selected == len(f.search.result.Hits)-1
+			})).OnClick(modelAction(func() { a.stepSearch(v, 1) }))
+			iconButton("find-close", "close", T("Close messages")).Style(style.Width(24), style.Height(24)).OnClick(modelAction(v.closeSearch))
+		})
+		modelShow(
+			func() bool {
+				return f.search.err != ""
+			}, func() {
+				ui.Text(modelValue(func() string {
+					return f.search.err
+				})).Style(style.Position(style.Absolute), style.Top(84), style.Right(14), style.MaxWidth(style.Percent(90)), themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(red)
+				}), themeStyle(func() style.Attr {
+					return style.Background(bgSide)
+				}))
+			})
 	})
-	if f.search.err != "" {
-		ui.Text(c, f.search.err).Absolute().Top(84).Right(14).MaxWidthPercent(90).FontSize(textSmall).TextColor(red).Background(bgSide)
-	}
 }
 func (v *chatView) closeSearch() {
 	v.outline = false
@@ -379,7 +415,7 @@ func (v *chatView) closeSearch() {
 
 // Native highlights use bounded text windows. Even a multi-megabyte tool
 // result is never laid out whole to reveal a match beyond its usual excerpt.
-func (a *App) chatSearchText(c *ui.Context, v *chatView, r agents.ChatRef, text string, ready bool) bool {
+func (a *App) chatSearchText(v *chatView, r agents.ChatRef, text string, ready bool) bool {
 	if !v.outline || v.find.search.query == "" || !ready {
 		return false
 	}
@@ -405,40 +441,48 @@ func (a *App) chatSearchText(c *ui.Context, v *chatView, r agents.ChatRef, text 
 	}
 	shown := text[start:end]
 	if start > 0 {
-		ui.Text(c, "…").TextColor(faint)
+		ui.Text("…").Style(themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
 	}
 	activeAt := -1
 	if active {
 		activeAt = f.focusHit.Start - start
 	}
-	highlightedTextAt(c, shown, f.search.query, activeAt).FontSize(textTitle).FillWidth().Selectable()
+	highlightedTextAt(shown, f.search.query, activeAt).Style(themeStyle(func() style.Attr {
+		return style.FontSize(textTitle)
+	}), style.Width(style.Fill)).Selectable()
 	if end < len(text) {
-		ui.Text(c, "…").TextColor(faint)
+		ui.Text("…").Style(themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}))
 	}
 	if start > 0 || end < len(text) {
-		button(c, "search-full-message", T("Read full message")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatRefDetail(v, r, text) })
+		button("search-full-message", T("Read full message")).Style(style.Height(heightSmall), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		})).OnClick(modelAction(func() { a.openChatRefDetail(v, r, text) }))
 	}
 	return true
 }
 
 // ui.Local retains the spans: no per-frame matching, parsing or allocation
 // for an unchanged visible result. The text is already bounded by its caller.
-func highlightedText(c *ui.Context, text, query string) ui.Element {
-	return highlightedTextAt(c, text, query, -1)
+func highlightedText(text, query string) ui.Element {
+	return highlightedTextAt(text, query, -1)
 }
-func highlightedTextAt(c *ui.Context, text, query string, active int) ui.Element {
-	return highlightedTextLayout(c, text, query, active, false)
+func highlightedTextAt(text, query string, active int) ui.Element {
+	return highlightedTextLayout(text, query, active, false)
 }
 
-func highlightedTextLayout(c *ui.Context, text, query string, active int, singleLine bool) ui.Element {
-	box := ui.Column(c.Key("highlighted-text"))
+func highlightedTextLayout(text, query string, active int, singleLine bool) ui.Element {
+	box := ui.Column().Key("highlighted-text")
 	type cached struct {
 		text, query string
 		dark        bool
 		active      int
 		spans       []ui.Span
 	}
-	cache := ui.Local(box, "spans", func() cached { return cached{} })
+	cache := &cached{}
 	if cache.text != text || cache.query != query || cache.dark != dark || cache.active != active {
 		cache.active = active
 		cache.text, cache.query, cache.dark = text, query, dark
@@ -455,7 +499,7 @@ func highlightedTextLayout(c *ui.Context, text, query string, active int, single
 					if p[0] == active {
 						color = yellow.Alpha(.65)
 					}
-					cache.spans = append(cache.spans, ui.Span{Text: text[p[0]:p[1]], Background: color, Color: fg, Radius: 2})
+					cache.spans = append(cache.spans, ui.Span{Text: text[p[0]:p[1]], Style: style.Of(style.Background(color), style.TextColor(fg), style.Radius(2))})
 					last = p[1]
 				}
 			}
@@ -465,25 +509,31 @@ func highlightedTextLayout(c *ui.Context, text, query string, active int, single
 		}
 	}
 	box.Children(func() {
-		label := ui.RichText(c, cache.spans...).FillWidth()
+		label := ui.Spans(cache.spans).Style(style.Width(style.Fill))
 		if singleLine {
-			label.SingleLine()
+			label.Style(style.SingleLine(true))
 		}
 	})
 	return box
 }
 
-func (a *App) searchScope(c *ui.Context, s *contentSearch, query string, done func()) {
+func (a *App) searchScope(s *contentSearch, query string, done func()) {
 	for _, scope := range []struct {
 		label   string
 		current bool
 	}{{"All projects", false}, {"Current project", true}} {
 		active := s.currentProject == scope.current
-		b := button(c, scope.label, T(scope.label)).Height(26).FontSize(textSmall)
+		b := button(scope.label, T(scope.label)).Style(style.Height(26), themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}))
 		if active {
-			b.Background(fillSelected).TextColor(fg)
+			b.Style(themeStyle(func() style.Attr {
+				return style.Background(fillSelected)
+			})).Style(themeStyle(func() style.Attr {
+				return style.TextColor(fg)
+			}))
 		}
-		b.OnClick(func() {
+		b.OnClick(modelAction(func() {
 			if s.currentProject == scope.current {
 				return
 			}
@@ -491,80 +541,126 @@ func (a *App) searchScope(c *ui.Context, s *contentSearch, query string, done fu
 			s.selected, s.showNames = 0, false
 			s.result = conversationsearch.Result{}
 			a.globalSearch(s, query, 0, done)
-		})
+		}))
 	}
 }
-func (a *App) searchStatus(c *ui.Context, s *contentSearch) {
+func (a *App) searchStatus(s *contentSearch) {
 	if s.busy {
-		ui.Row(c).Padding(6, 10).Gap(6).Children(func() {
-			spinner(c, 12)
+		ui.Row().Style(style.Padding(6, 10), style.Gap(6)).Children(func() {
+			spinner(12)
 			label := T("Searching conversation content…")
 			if s.result.Sources > 0 && s.result.Indexed < s.result.Sources {
 				label = Tf("Indexing conversations %d / %d", s.result.Indexed, s.result.Sources)
 			}
-			ui.Text(c, label).FontSize(textSmall).TextColor(muted)
+			ui.Text(label).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		})
 	}
 	if s.err != "" {
-		ui.Text(c, s.err).FontSize(textSmall).TextColor(red).Padding(6)
+		ui.Text(s.err).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(red)
+		}), style.Padding(6))
 	}
 	if s.result.Skipped > 0 {
-		ui.Text(c, Tf("%d conversations unavailable", s.result.Skipped)).FontSize(textSmall).TextColor(muted).Padding(6)
+		ui.Text(Tf("%d conversations unavailable", s.result.Skipped)).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}), style.Padding(6))
 	}
 }
 
-func (a *App) sidebarSearchResults(c *ui.Context) {
+func (a *App) sidebarSearchResults() {
+	modelSection(func() any {
+		s := &a.sideSearch
+		return []any{a.search, s.currentProject, s.busy, s.err, s.result, s.offset, s.selected, s.showNames}
+	}, a.sidebarSearchRows)
+}
+func (a *App) sidebarSearchRows() {
 	s := &a.sideSearch
-	ui.Row(c).Padding(2, 8).Gap(4).Children(func() { a.searchScope(c, s, a.search, nil) })
-	a.searchStatus(c, s)
+	ui.Row().Style(style.Padding(2, 8), style.Gap(4)).Children(func() { a.searchScope(s, a.search, nil) })
+	a.searchStatus(s)
 	items := a.sidebarSearchItems()
 	keys := paletteItemKeys(items)
 	a.searchList.Key = func(i int) any { return keys[i] }
-	rowMotion := searchRowMotion(c)
-	ui.List(c.Key("search-results"), &a.searchList, len(items), func(i int) {
-		it := items[i]
-		if i == 0 || sidebarSearchGroup(it) != sidebarSearchGroup(items[i-1]) {
-			ui.Text(c, T(sidebarSearchGroup(it))).FontSize(textMicro).TextColor(faint).Padding(8, 9, 3, 9)
-		}
-		label := it.Label
-		if label == "" {
-			label = it.Title
-		}
-		b := ui.ButtonBase(c.Key(keys[i])).Label(label).FillWidth().Padding(7, 9, 7, 9+float32(min(it.Depth, 8)*sessionIndent)).Radius(radiusControl).Transition(rowMotion)
-		if b.Hovered() {
-			b.Background(fillHover)
-		}
-		if i == s.selected {
-			b.Background(fillSelected)
-		}
-		b.Children(func() {
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
-				ui.Row(c).FillWidth().Gap(8).Children(func() {
-					if it.Icon != "" {
-						icon(c, it.Icon).Size(15, 15).TextColor(muted)
-					}
-					title := highlightedTextLayout(c, it.Title, strings.TrimSpace(a.search), -1, true).FontSize(textSmall).TextColor(fg).Grow(1).MinWidth(0)
-					if it.Icon == "folder" {
-						title.FontWeight(600)
-					}
-					if it.Hint != "" {
-						ui.Text(c, it.Hint).FontSize(textMicro).TextColor(faint).SingleLine().MaxWidth(75)
+	rowMotion := searchRowMotion()
+	indexedList(
+		&a.searchList, func() int {
+			return len(items)
+		}, func(i int) {
+			it := items[i]
+			if i == 0 || sidebarSearchGroup(it) != sidebarSearchGroup(items[i-1]) {
+				ui.Text(T(sidebarSearchGroup(it))).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textMicro)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(faint)
+				}), style.Padding(8, 9, 3, 9))
+			}
+			label := it.Label
+			if label == "" {
+				label = it.Title
+			}
+			b := ui.ButtonBase().Key(keys[i]).Label(label).Style(style.Width(style.Fill), style.Padding(7, 9, 7, 9+float32(min(it.Depth, 8)*sessionIndent)), style.Radius(radiusControl)).Style(rowMotion)
+			b.Style(themeStyle(func() style.
+				Attr {
+				return style.Hover(
+
+					style.Background(fillHover))
+			}))
+
+			if i == s.selected {
+				b.Style(themeStyle(func() style.Attr {
+					return style.Background(fillSelected)
+				}))
+			}
+			b.Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+						if it.Icon != "" {
+							icon(it.Icon).Style(style.Width(15), style.Height(15), themeStyle(func() style.Attr {
+								return style.TextColor(muted)
+							}))
+						}
+						title := highlightedTextLayout(it.Title, strings.TrimSpace(a.search), -1, true).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(fg)
+						}), style.Grow(1), style.MinWidth(0))
+						if it.Icon == "folder" {
+							title.Style(style.FontWeight(600))
+						}
+						if it.Hint != "" {
+							ui.Text(it.Hint).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textMicro)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}), style.SingleLine(true), style.MaxWidth(75))
+						}
+					})
+					if it.Hit != nil {
+						highlightedText(it.Hit.Snippet, s.query).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), style.MaxHeight(48), style.Overflow(style.Clip))
 					}
 				})
-				if it.Hit != nil {
-					highlightedText(c, it.Hit.Snippet, s.query).FontSize(textSmall).MaxHeight(48).Clip()
-				}
-			})
-		}).OnClick(func() { s.selected = i; it.Run() })
-	}).Grow(1).MinHeight(0).Padding(0, 6).Children(func() {
+			}).OnClick(modelAction(func() { s.selected = i; it.Run() }))
+		}).Key("search-results").
+		Style(style.Grow(1), style.MinHeight(0), style.Padding(0, 6)).Children(func() {
 		if len(items) == 0 && !s.busy {
-			ui.Text(c, T("No matches")).Padding(12).TextColor(muted)
+			ui.Text(T("No matches")).Style(style.Padding(12), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		}
 	})
 	if s.offset > 0 || s.result.More {
-		ui.Row(c).Padding(6).Gap(6).Children(func() {
-			button(c, "search-prev", T("Previous")).Height(28).Disabled(s.offset == 0 || s.busy).OnClick(func() { a.globalSearch(s, a.search, max(0, s.offset-globalSearchPage), nil) })
-			button(c, "search-next", T("Next")).Height(28).Disabled(!s.result.More || s.busy).OnClick(func() { a.globalSearch(s, a.search, s.offset+len(s.result.Hits), nil) })
+		ui.Row().Style(style.Padding(6), style.Gap(6)).Children(func() {
+			button("search-prev", T("Previous")).Style(style.Height(28)).Disabled(s.offset == 0 || s.busy).OnClick(modelAction(func() { a.globalSearch(s, a.search, max(0, s.offset-globalSearchPage), nil) }))
+			button("search-next", T("Next")).Style(style.Height(28)).Disabled(!s.result.More || s.busy).OnClick(modelAction(func() { a.globalSearch(s, a.search, s.offset+len(s.result.Hits), nil) }))
 		})
 	}
 }
@@ -627,7 +723,7 @@ func (a *App) sidebarSearchItems() []paletteItem {
 	}
 	if s.rowsQuery != a.search || s.rowsProject != project || s.rowsScoped != s.currentProject {
 		s.showNames, s.selected = false, 0
-		a.searchList.ScrollTo(0, ui.Start)
+		a.searchList.ScrollTo(0, style.Start)
 	}
 	items := make([]paletteItem, 0, 80)
 	query := strings.TrimSpace(a.search)

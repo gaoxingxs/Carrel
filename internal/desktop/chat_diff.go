@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -125,13 +126,13 @@ func chatDiffs(tool, text string) []chatFileDiff {
 	return out
 }
 
-func chatPatchSeparator(c *ui.Context, sep ui.Element, s *editor.DiffSeparator) {
+func chatPatchSeparator(sep ui.Element, s *editor.DiffSeparator) {
 	if s.Lines == 0 {
 		if _, section, ok := strings.Cut(strings.TrimPrefix(s.Header, "@@"), "@@"); ok {
 			s.Header = "@@" + section
 		}
 	}
-	editor.DefaultSeparator(c, sep, s)
+	editor.DefaultSeparator(sep, s)
 }
 
 // apply_patch omits absolute line numbers. Preserve its context/hunks but
@@ -205,27 +206,59 @@ func chatApplyPatch(text string) []editor.FilePatch {
 	return files
 }
 
-func (a *App) chatToolDiff(c *ui.Context, v *chatView, id, text string) bool {
+func (a *App) chatToolDiff(v *chatView, id, text string) bool {
 	b := v.bodies[id]
 	if len(b.diffs) == 0 {
 		return false
 	}
 	for i, f := range b.diffs {
-		ui.Column(c.Key(i)).FillWidth().Gap(6).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				ui.Text(c, f.name).Font(a.monoFont()).FontSize(textSmall).Grow(1).MinWidth(0).Selectable()
-				if f.added+f.removed > 0 {
-					ui.Textf(c, "+%d", f.added).FontSize(textSmall).TextColor(green)
-					ui.Textf(c, "−%d", f.removed).FontSize(textSmall).TextColor(red)
-				}
+		ui.Column().Key(i).Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				ui.Text(modelValue(func() string {
+					return f.name
+				})).Style(style.Font(modelValue(a.monoFont)), themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), style.Grow(1), style.MinWidth(0)).Selectable()
+				modelShow(func() bool {
+					return f.added+f.removed > 0
+				}, func() {
+					ui.Textf("+%d", f.added).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(green)
+					}))
+					ui.Textf("−%d", f.removed).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(red)
+					}))
+				})
 			})
 			if f.lines > 0 {
-				f.state.Font = ui.Font{Family: a.monoFont(), Size: textBody}
-				f.state.Theme = a.codeTheme()
-				editor.DiffView(c.Key("chat-file-diff"), f.state).Label(Tf("Changes in %s", f.name)).FillWidth().Height(float32(min(340, max(90, f.lines*20+38))))
+				options := modelValue(func() struct {
+					font  editor.Font
+					theme *editor.Theme
+				} {
+					return struct {
+						font  editor.Font
+						theme *editor.Theme
+					}{editor.Font{Family: a.monoFont(), Size: textBody}, a.codeTheme()}
+				})
+				ui.Watch(options.Get, func(v, _ struct {
+					font  editor.Font
+					theme *editor.Theme
+				}) {
+					f.state.Font, f.state.Theme = v.font, v.theme
+					f.state.Refresh()
+				})
+				editor.DiffView(f.state).Key("chat-file-diff").Label(modelValue(func() string {
+					return Tf("Changes in %s", f.name)
+				})).Style(style.Width(style.Fill)).Style(style.Height(float32(min(340, max(90, f.lines*20+38)))))
 			}
 		})
 	}
-	button(c, "raw-tool-input", T("View tool input")).Height(heightSmall).FontSize(textSmall).OnClick(func() { a.openChatSource(v, text) })
+	button("raw-tool-input", T("View tool input")).Style(style.Height(heightSmall), themeStyle(func() style.Attr {
+		return style.FontSize(textSmall)
+	})).OnClick(modelAction(func() { a.openChatSource(v, text) }))
 	return true
 }

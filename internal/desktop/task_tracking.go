@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"carrel/internal/workspace"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -320,36 +321,52 @@ func (a *App) taskTracksTerminal(id string, l *liveSession) bool {
 	return false
 }
 
-func (a *App) taskProgressView(c *ui.Context) {
+func (a *App) taskProgressView() {
 	b := &a.tasks
-	rows := b.progressRows
 	names := []string{T("Needs you"), T("Ready to review"), T("In progress"), T("To do"), T("Completed")}
 	b.progressList.Key = func(i int) any {
-		if rows[i].count > 0 {
-			return names[rows[i].group]
+		if b.progressRows[i].count > 0 {
+			return names[b.progressRows[i].group]
 		}
-		return rows[i].task.ID
+		return b.progressRows[i].task.ID
 	}
-	ui.List(c.Key("task-progress"), &b.progressList, len(rows), func(i int) {
-		r := rows[i]
-		if r.count > 0 {
-			ui.Row(c.Key(names[r.group])).Height(38).Padding(8, 10, 0, 10).Gap(8).Children(func() {
-				ui.Text(c, names[r.group]).FontSize(textLabel).FontWeight(600).TextColor(muted)
-				ui.Textf(c, "%d", r.count).FontSize(textSmall).TextColor(faint)
+	b.progressList.Item = func(i int) any { return b.progressRows[i] }
+	indexedList(
+		&b.progressList, func() int {
+			return len(b.progressRows)
+		}, func(i int) {
+			r := b.progressRows[i]
+			if r.count > 0 {
+				ui.Row().Key(names[r.group]).Style(s.Height(38), s.Padding(8, 10, 0, 10), s.Gap(8)).Children(func() {
+					ui.Text(names[r.group]).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textLabel)
+					}), s.FontWeight(600), themeStyle(func() s.Attr {
+						return s.TextColor(muted)
+					}))
+					ui.Textf("%d", r.count).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(faint)
+					}))
+				})
+			} else {
+				a.taskCard(r.task)
+			}
+		}).Key("task-progress").
+		Style(s.Grow(1), s.MinHeight(0), s.Gap(3)).Children(func() {
+		modelShow(func() bool { return len(b.progressRows) == 0 }, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text(T("No tasks")).Style(themeStyle(func() s.Attr {
+					return s.TextColor(faint)
+				}))
 			})
-		} else {
-			a.taskCard(c.Key(r.task.ID), r.task)
-		}
-	}).Grow(1).MinHeight(0).Gap(3).Children(func() {
-		if len(rows) == 0 {
-			ui.Column(c).Fill().Center().Children(func() { ui.Text(c, T("No tasks")).TextColor(faint) })
-		}
+		})
 	})
 }
 
-func (a *App) taskProgressMeta(c *ui.Context, t workspace.Task) {
+func (a *App) taskProgressMeta(t workspace.Task) {
 	status := a.taskStatus(t)
-	ui.Row(c).Height(20).Gap(7).FillWidth().Children(func() {
+	ui.Row().Style(s.Height(20), s.Gap(7), s.Width(s.Fill)).Children(func() {
 		col, mark := faint, markStill
 		switch status {
 		case "working", "merging":
@@ -361,21 +378,32 @@ func (a *App) taskProgressMeta(c *ui.Context, t workspace.Task) {
 		case "review", "done", "merged":
 			col = green
 		}
-		activityMark(c, mark, col, 6)
-		ui.Text(c, taskStatusLabel(status)).FontSize(textSmall).TextColor(muted).SingleLine()
-		if a.tasks.View == 0 {
-			context := a.taskProjectName(t.ProjectID)
-			if t.Agent != "" {
-				if context != "" {
-					context += " · "
+		activityMark(mark, col, 6)
+		ui.Text(taskStatusLabel(status)).Style(themeStyle(func() s.Attr {
+			return s.FontSize(textSmall)
+		}), themeStyle(func() s.Attr {
+			return s.TextColor(muted)
+		}), s.SingleLine(true))
+		modelShow(
+			func() bool {
+				return a.tasks.View == 0
+			}, func() {
+				context := a.taskProjectName(t.ProjectID)
+				if t.Agent != "" {
+					if context != "" {
+						context += " · "
+					}
+					context += t.Agent
 				}
-				context += t.Agent
-			}
-			if context != "" {
-				ui.Text(c, "· "+context).FontSize(textSmall).TextColor(faint).SingleLine().MinWidth(0)
-			}
-		}
-		ui.Box(c).Grow(1)
+				if context != "" {
+					ui.Text("· "+context).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(faint)
+					}), s.SingleLine(true), s.MinWidth(0))
+				}
+			})
+		ui.Box().Style(s.Grow(1))
 		at := t.Updated
 		if id, l := a.taskLive(t); l != nil && l.Running && !l.Lost {
 			if v := a.boardActivity.views[id]; v != nil && v.source.Live == l && v.value.At > at.UnixMilli() {
@@ -386,7 +414,11 @@ func (a *App) taskProgressMeta(c *ui.Context, t workspace.Task) {
 			at = t.Created
 		}
 		if !at.IsZero() {
-			ui.Text(c, taskUpdatedLabel(at)).FontSize(textSmall).TextColor(faint).Tooltip(at.Local().Format("2006-01-02 15:04:05")).SingleLine().Shrink(0)
+			ui.Text(taskUpdatedLabel(at)).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textSmall)
+			}), themeStyle(func() s.Attr {
+				return s.TextColor(faint)
+			}), s.SingleLine(true), s.NoShrink(true)).Tooltip(at.Local().Format("2006-01-02 15:04:05"))
 		}
 	})
 	message := t.StatusMessage
@@ -396,7 +428,11 @@ func (a *App) taskProgressMeta(c *ui.Context, t workspace.Task) {
 		}
 	}
 	if message != "" && !t.Done {
-		ui.Text(c, message).FontSize(textSmall).TextColor(muted).SingleLine().FillWidth().Tooltip(message)
+		ui.Text(message).Style(themeStyle(func() s.Attr {
+			return s.FontSize(textSmall)
+		}), themeStyle(func() s.Attr {
+			return s.TextColor(muted)
+		}), s.SingleLine(true), s.Width(s.Fill)).Tooltip(message)
 	}
 }
 
@@ -414,21 +450,33 @@ func taskUpdatedLabel(at time.Time) string {
 	return at.Local().Format("01-02 15:04")
 }
 
-func (a *App) taskHistoryView(c *ui.Context, t workspace.Task) {
-	a.taskProgressMeta(c, t)
+func (a *App) taskHistoryView(t workspace.Task) {
+	a.taskProgressMeta(t)
 	if len(t.History) == 0 {
 		return
 	}
-	ui.Scroll(c.Key("task-history")).Label(T("Task history")).Height(116).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.ScrollView().Key("task-history").Label(T("Task history")).Style(s.Height(116), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 			for i := len(t.History) - 1; i >= 0; i-- {
 				e := t.History[i]
-				ui.Row(c.Key(i)).Gap(12).FillWidth().AlignItems(ui.Start).Children(func() {
-					ui.Text(c, e.At.Local().Format("01-02 15:04")).FontSize(textSmall).TextColor(faint).Shrink(0)
-					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-						ui.Text(c, taskStatusLabel(e.Status)).FontSize(textSmall).TextColor(muted)
+				ui.Row().Key(i).Style(s.Gap(12), s.Width(s.Fill), s.Align(s.Start)).Children(func() {
+					ui.Text(e.At.Local().Format("01-02 15:04")).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(faint)
+					}), s.NoShrink(true))
+					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ui.Text(taskStatusLabel(e.Status)).Style(themeStyle(func() s.Attr {
+							return s.FontSize(textSmall)
+						}), themeStyle(func() s.Attr {
+							return s.TextColor(muted)
+						}))
 						if e.Message != "" {
-							ui.Text(c, e.Message).FontSize(textSmall).TextColor(faint).MaxLines(2)
+							ui.Text(e.Message).Style(themeStyle(func() s.Attr {
+								return s.FontSize(textSmall)
+							}), themeStyle(func() s.Attr {
+								return s.TextColor(faint)
+							}), s.MaxLines(2))
 						}
 					})
 				})

@@ -12,9 +12,10 @@ import (
 )
 
 func TestChatContextMenusFollowLanguage(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
 	t.Cleanup(func() { i18n.Set("zh") })
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	v := waitChat(t, a, id, tt, 1)
 	question := "Question 1: preserve the CLI and improve navigation"
 	for _, code := range []string{"zh", "en", "zh"} {
@@ -30,35 +31,36 @@ func TestChatContextMenusFollowLanguage(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertMenuLabels(t, tt, T("Copy"), selectAll)
-		if err := tt.ChooseMenuItem(selectAll); err != nil {
+		if err := chooseMenuItem(tt, selectAll); err != nil {
 			t.Fatal(err)
 		}
 		if err := tt.RightClick(question); err != nil {
 			t.Fatal(err)
 		}
-		if err := tt.ChooseMenuItem(T("Copy")); err != nil || !strings.Contains(tt.Clipboard(), question) {
+		if err := chooseMenuItem(tt, T("Copy")); err != nil || !strings.Contains(tt.Clipboard(), question) {
 			t.Fatalf("translated copy failed: %v, clipboard=%q", err, tt.Clipboard())
 		}
 		v.draft = ""
-		tt.Frame()
+		publishFrame(tt)
 		tt.SetClipboard("translated paste")
 		if err := tt.RightClick(T("Message")); err != nil {
 			t.Fatal(err)
 		}
 		assertMenuLabels(t, tt, T("Copy"), T("Paste"), selectAll)
-		if err := tt.ChooseMenuItem(T("Paste")); err != nil || v.draft != "translated paste" {
+		if err := chooseMenuItem(tt, T("Paste")); err != nil || v.draft != "translated paste" {
 			t.Fatalf("translated paste failed: %v, draft=%q", err, v.draft)
 		}
 	}
 }
 
 func TestFileContextMenusFollowLanguage(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	t.Cleanup(func() { i18n.Set("zh") })
 	a.state.AutoSave = false
 	d := a.newDocument(workspace.File{Path: filepath.Join(t.TempDir(), "sample.go"), Text: "package sample\n"})
 	a.showDocument(&preview{Title: "sample.go", Doc: d})
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	for _, code := range []string{"zh", "en", "zh"} {
 		a.setLanguage(code)
 		a.settingsOpen = false
@@ -74,15 +76,15 @@ func TestFileContextMenusFollowLanguage(t *testing.T) {
 				t.Fatal("file editor missing")
 			}
 			r := field.Bounds
-			tt.RightClickAt(r.X+r.W/2, r.Y+10)
+			tt.RightClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + 10})
 		}
 		openMenu()
 		assertMenuLabels(t, tt, T("Copy"), T("Paste"), selectAll, selection, transform)
-		if err := tt.ChooseMenuItem(selectAll); err != nil {
+		if err := chooseMenuItem(tt, selectAll); err != nil {
 			t.Fatal(err)
 		}
 		openMenu()
-		if err := tt.ChooseMenuItem(transform, upper); err != nil || d.state.Buffer.String() != "PACKAGE SAMPLE\n" {
+		if err := chooseMenuItem(tt, transform, upper); err != nil || d.state.Buffer.String() != "PACKAGE SAMPLE\n" {
 			t.Fatalf("translated transform submenu failed: %v", err)
 		}
 	}

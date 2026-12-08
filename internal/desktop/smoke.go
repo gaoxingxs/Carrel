@@ -87,6 +87,7 @@ func (a *App) startSmoke(dir string) {
 		if err == nil {
 			_ = os.WriteFile(filepath.Join(dir, "native-window.png"), png, 0600)
 		}
+		appearanceOK := a.smokeAppearance(dir, s.ID, t)
 		taskTrackingOK := false
 		if os.Getenv("CARREL_SMOKE_TASKS") == "1" {
 			ready := make(chan struct{})
@@ -186,6 +187,7 @@ func (a *App) startSmoke(dir string) {
 		runtime.ReadMemStats(&mem)
 		report := map[string]any{"ptyRoundTrip": ok, "nativeWindow": true, "visible": a.win.IsVisible(), "minimized": a.win.IsMinimized(), "webview": a.win.Page() != nil, "goHeapBytes": mem.HeapAlloc, "goroutines": runtime.NumGoroutine(), "terminalText": t.Text()}
 		report["updatesWhileMinimized"] = minimized && attention == 1
+		report["themeSwitchRetainsTerminal"] = appearanceOK
 		// Go's share of the working set, apart from the native window, GPU and fonts.
 		report["checkout"] = s.Cwd
 		report["goSysBytes"], report["goHeapIdleUnreleasedBytes"], report["goStackBytes"], report["numGC"] = mem.Sys, mem.HeapIdle-mem.HeapReleased, mem.StackSys, mem.NumGC
@@ -214,6 +216,45 @@ func (a *App) startSmoke(dir string) {
 		}
 		a.win.Close()
 	}()
+}
+
+// Exercise palette publication in the real window while the same PTY stays
+// attached. Each capture is taken after the native theme transition settles.
+func (a *App) smokeAppearance(dir, id string, term *terminal.Terminal) bool {
+	previous := make(chan string, 1)
+	a.post(func() { previous <- a.state.Theme })
+	var original string
+	select {
+	case original = <-previous:
+	case <-time.After(5 * time.Second):
+		return false
+	}
+	defer a.post(func() { a.state.Theme = original })
+	for _, theme := range []string{"dark", "light"} {
+		a.post(func() { a.state.Theme = theme })
+		time.Sleep(800 * time.Millisecond)
+		checked := make(chan bool, 1)
+		a.post(func() {
+			live := a.live[id]
+			checked <- dark == (theme == "dark") && live != nil && live.Term == term && live.Running
+		})
+		select {
+		case ok := <-checked:
+			if !ok {
+				return false
+			}
+		case <-time.After(5 * time.Second):
+			return false
+		}
+		shot, err := a.win.CapturePage()
+		if err != nil || len(shot) == 0 {
+			return false
+		}
+		if err := os.WriteFile(filepath.Join(dir, "native-theme-"+theme+".png"), shot, 0600); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // smokeAbout checks the packaged version and real GitHub request in a native

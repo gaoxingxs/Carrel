@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"carrel/internal/tunnel"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,12 +19,12 @@ func (a *App) applyRelaySettings() {
 	a.save()
 }
 
-func (a *App) relaySettings(c *ui.Context) {
+func (a *App) relaySettings() {
 	f := &a.settings
-	a.settingRow(c, T("Relay URL"), func() {
-		ui.TextInput(c.Key("relay-url"), &f.relayURL).Label(T("Relay URL")).Placeholder("https://relay.example.com").Grow(1).MinWidth(0).OnChange(a.applyRelaySettings)
+	a.settingRow(T("Relay URL"), func() {
+		ui.TextInput(bindField(&f.relayURL)).Placeholder("https://relay.example.com").Key("relay-url").Label(T("Relay URL")).Style(s.Grow(1), s.MinWidth(0)).OnChange(modelAction(a.applyRelaySettings))
 	})
-	a.settingRow(c, T("Relay token"), func() {
-		ui.TextInput(c.Key("relay-token"), &f.relayToken).Label(T("Relay token")).Password().Placeholder(T("Paste a new token, or use the saved one")).Grow(1).MinWidth(0).OnChange(a.stopPhoneTunnel)
+	a.settingRow(T("Relay token"), func() {
+		ui.TextInput(bindField(&f.relayToken)).Password(true).Placeholder(T("Paste a new token, or use the saved one")).Key("relay-token").Label(T("Relay token")).Style(s.Grow(1), s.MinWidth(0)).OnChange(modelAction(a.stopPhoneTunnel))
 	})
 }

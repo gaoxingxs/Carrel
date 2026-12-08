@@ -26,13 +26,16 @@ func appendChatRecord(t *testing.T, path, record string) {
 }
 
 func TestChatHistoryOpensAtEndWithoutScrolling(t *testing.T) {
-	// Four full index batches, then a metadata-only batch. The last batch
-	// must finish loading even though it contributes no message refs.
+	ui.
+		// Four full index batches, then a metadata-only batch. The last batch
+		// must finish loading even though it contributes no message refs.
+		TakeTurn(t)
+
 	const turns = 1024
 	a, id, _ := chatFixture(t, turns)
 	path := a.state.Sessions[0].SourcePath
 	appendChatRecord(t, path, `{"type":"metadata"}`)
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	waitUI(t, tt, func() bool {
 		v := a.chats[id]
 		if v == nil {
@@ -80,26 +83,27 @@ func TestChatHistoryOpensAtEndWithoutScrolling(t *testing.T) {
 }
 
 func TestChatReactivationPreservesPositionWithoutAnimatingBacklog(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, atEnd := range []bool{true, false} {
 		t.Run(fmt.Sprint("atEnd=", atEnd), func(t *testing.T) {
 			a, id, _ := chatFixture(t, 100)
-			tt := ui.NewTester(a.view, 1200, 800)
+			tt := newTester(t, a.view, 1200, 800)
 			v := waitChat(t, a, id, tt, 100)
 			if !atEnd {
 				v.jumpUser(20)
-				tt.Frame()
+				publishFrame(tt)
 				waitUI(t, tt, func() bool { return len(v.pending) == 0 })
 			}
 			first, _ := v.list.Visible()
 			v.list.FollowAnimation = &ui.Smooth
 			a.usage.Open = true
-			tt.Frame()
+			publishFrame(tt)
 			if v.active {
 				t.Fatal("chat remained active while hidden")
 			}
 			appendChatRecord(t, v.path, `{"type":"assistant","uuid":"backlog","message":{"content":"Reply recorded while away"}}`)
 			a.hideUsage()
-			tt.Frame()
+			publishFrame(tt)
 			waitUI(t, tt, func() bool {
 				if v.list.FollowAnimation != nil {
 					t.Fatal("returning to a chat animated the backlog")

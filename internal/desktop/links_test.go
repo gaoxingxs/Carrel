@@ -10,10 +10,12 @@ import (
 	"carrel/internal/workspace"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestSplitPlace(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, c := range []struct {
 		link, name string
 		line, col  int
@@ -32,6 +34,7 @@ func TestSplitPlace(t *testing.T) {
 }
 
 func TestLinkName(t *testing.T) {
+	ui.TakeTurn(t)
 	if _, ok := linkName("https://example.com/a.html"); ok {
 		t.Error("a web link taken for a file")
 	}
@@ -52,6 +55,7 @@ func TestLinkName(t *testing.T) {
 }
 
 func TestResolveLink(t *testing.T) {
+	ui.TakeTurn(t)
 	root := t.TempDir()
 	plan := filepath.Join(root, "notes", "plan.md")
 	if err := os.MkdirAll(filepath.Dir(plan), 0700); err != nil {
@@ -90,6 +94,7 @@ func TestResolveLink(t *testing.T) {
 }
 
 func TestResolveWrappedLink(t *testing.T) {
+	ui.TakeTurn(t)
 	root := t.TempDir()
 	target := filepath.Join(root, "internal", "desktop", "very_long_subdir", "dialogs.go")
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
@@ -133,6 +138,7 @@ func TestResolveWrappedLink(t *testing.T) {
 }
 
 func TestFollowLinkChatPaths(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	p := workspace.Project{ID: workspace.ID(), Name: "proj", Root: root}
@@ -149,7 +155,7 @@ func TestFollowLinkChatPaths(t *testing.T) {
 	defer func(f func(string) error) { openSystem = f }(openSystem)
 	openSystem = func(path string) error { sysOpened = append(sysOpened, path); return nil }
 
-	tt := ui.NewTester(a.view, 900, 600)
+	tt := newTester(t, a.view, 900, 600)
 	doc := &document{Path: filepath.Join(root, "conversation.md")}
 
 	cases := []struct {
@@ -195,6 +201,7 @@ func TestFollowLinkChatPaths(t *testing.T) {
 }
 
 func TestLinkOpensByKind(t *testing.T) {
+	ui.TakeTurn(t)
 	dir := t.TempDir()
 	write := func(name string, b []byte) string {
 		p := filepath.Join(dir, name)
@@ -223,6 +230,7 @@ func TestLinkOpensByKind(t *testing.T) {
 }
 
 func TestControlClickOpensAPrintedFile(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -251,15 +259,16 @@ func TestControlClickOpensAPrintedFile(t *testing.T) {
 	defer term.Close()
 	a.terminals = append(a.terminals, workspace.Session{ID: id, ProjectID: p.ID, Agent: "Claude Code", Cwd: p.Root, Name: "终端"})
 	a.live[id] = &liveSession{Term: term, Running: true}
-	tt := ui.NewTester(func(c *ui.Context) { a.drain(); terminal.View(c, term).Fill() }, 900, 500)
+	tt := newTester(t, func() { mountTestApp(a); terminal.View(term).Style(style.Width(style.Fill), style.Height(style.Fill)) }, 900, 500)
 	term.Feed([]byte("main.go:3 holds it\r\nindex.html shows it\r\n"))
-	tt.Frame()
+	publishFrame(tt)
 
 	// The second cell of each row is inside the path that starts it.
 	cellW, cellH := float32(900), float32(500)
 	cols, rows := term.Size()
 	cellW, cellH = cellW/float32(cols), cellH/float32(rows)
-	tt.ClickAtWith(ui.Cmd, cellW*1.5, cellH*.5)
+	tt.Press(ui.Point{X: cellW * 1.5, Y: cellH * .5}, ui.Cmd)
+	tt.Release(ui.Point{X: cellW * 1.5, Y: cellH * .5})
 	waitUI(t, tt, func() bool { return a.docs[source] != nil })
 	if d := a.docs[source]; d.state.Selection().Head != len("package main\n\n") {
 		t.Errorf("the caret is at %d, not on line 3", d.state.Selection().Head)
@@ -267,7 +276,8 @@ func TestControlClickOpensAPrintedFile(t *testing.T) {
 	if len(a.fileTabs) != 1 || !strings.EqualFold(a.fileTabs[0].Doc.Path, source) {
 		t.Error("the file did not open in a tab")
 	}
-	tt.ClickAtWith(ui.Cmd, cellW*1.5, cellH*1.5)
+	tt.Press(ui.Point{X: cellW * 1.5, Y: cellH * 1.5}, ui.Cmd)
+	tt.Release(ui.Point{X: cellW * 1.5, Y: cellH * 1.5})
 	waitUI(t, tt, func() bool { return len(opened) > 0 })
 	if opened[0] != page {
 		t.Errorf("opened %q with the system, want the page", opened[0])

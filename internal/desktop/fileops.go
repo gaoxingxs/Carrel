@@ -10,6 +10,7 @@ import (
 
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,147 +45,174 @@ func trashName() string {
 	return T("the Trash")
 }
 
-func (a *App) filesView(c *ui.Context) {
+func (a *App) filesView() {
 	p := a.currentProject()
 	if p == nil {
 		return
 	}
-	if msg := a.fileErrors[treeKey(p.Root, "")]; msg != "" {
-		a.problemPanel(c, "folder", T("Can't open the main folder"), msg, func() {
-			button(c, "fix-root", T("Edit project")).OnClick(func() { a.editProject(p.ID) })
+	modelDynamic(func() string { return a.fileErrors[treeKey(p.Root, "")] }, func(msg string) {
+		if msg != "" {
+			a.problemPanel("folder", T("Can't open the main folder"), msg, func() {
+				button("fix-root", T("Edit project")).OnClick(modelAction(func() { a.editProject(p.ID) }))
+			})
+			return
+		}
+		a.fileSearchBox()
+		modelShow(func() bool { return a.fsearch.Query != "" }, func() { a.fileSearchResults(*p) }, func() {
+			list := foldingList("files", &a.fileList, func() []treeNode { return a.fileRows }, func(n treeNode) any { return treeKey(n.Root, n.Path) }, func(treeNode) float32 { return 24 }, func(n treeNode) {
+				a.fileRow(*p, n)
+			}).Style(style.Grow(1), style.Padding(0, barRoom, 4, 0))
+			// What a key does to the file or folder chosen, while the tree has
+			// the focus.
+			list.OnShortcut(0, ui.KeyF2, modelAction(func() {
+				if n, ok := a.chosenFile(); ok && n.Path != "" {
+					a.renameEntry(n)
+				}
+			}))
+			list.OnShortcut(0, ui.KeyDelete, modelAction(func() {
+				if n, ok := a.chosenFile(); ok && n.Path != "" {
+					a.trashEntry(n)
+				}
+			}))
+
 		})
-		return
-	}
-	a.fileSearchBox(c)
-	a.syncFileSearch(p.Roots())
-	if a.fsearch.Query != "" {
-		a.fileSearchResults(c, *p)
-		return
-	}
-	list := foldingList(c, "files", &a.fileList, a.fileRows, func(n treeNode) any { return treeKey(n.Root, n.Path) }, func(treeNode) float32 { return 24 }, func(n treeNode) {
-		a.fileRow(c, *p, n)
-	}).Grow(1).Padding(0, barRoom, 4, 0)
-	// What a key does to the file or folder chosen, while the tree has
-	// the focus.
-	if n, ok := a.chosenFile(); ok && n.Path != "" {
-		if list.Shortcut(0, ui.KeyF2) {
-			a.renameEntry(n)
-		}
-		if list.Shortcut(0, ui.KeyDelete) {
-			a.trashEntry(n)
-		}
-	}
+	})
 }
 
-func (a *App) fileRow(c *ui.Context, p workspace.Project, n treeNode) {
+func (a *App) fileRow(p workspace.Project, n treeNode) {
 	k := treeKey(n.Root, n.Path)
 	chosen := a.fileSel == k
-	e := ui.ButtonBase(c.Key(k)).Label(Tf("File %s", n.Root+"/"+n.Path)).Height(24).Margin(0, 2).Padding(0, 8, 0, 6+float32(n.Depth)*14).Gap(6).Radius(radiusControl).Background(fillHover.Alpha(0))
+	e := ui.ButtonBase().Key(k).Label(Tf("File %s", n.Root+"/"+n.Path)).Style(style.Height(24), style.Margin(0, 2), style.Padding(0, 8, 0, 6+float32(n.Depth)*14), style.Gap(6), style.Radius(radiusControl), themeStyle(func() style.Attr {
+		return style.Background(fillHover.Alpha(0))
+	}))
 	switch {
 	case chosen:
-		e.Background(fillSelected)
-	case e.Hovered():
-		e.Background(fillHover)
+		e.Style(themeStyle(func() style.Attr {
+			return style.Background(fillSelected)
+		}))
+	default:
+
+		e.Style(themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover))
+		}))
 	}
 	open := n.Dir && a.expanded[k]
-	e.Transition(fade).Children(func() {
+	e.Style(fade).Children(func() {
 		if n.Dir {
-			chev := icon(c, "chevron").Size(11, 11).TextColor(faint)
-			turn := float32(0)
-			if open {
-				turn = 90
-			}
-			chev.Rotate(chev.AnimateTo("turn", turn, ui.Snappy))
-			folderGlyph(c, n.Name, open, 15)
+			chev := icon("chevron").Style(style.Width(11), style.Height(11), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}))
+			foldChevron(chev, func() bool { return a.expanded[k] })
+			folderGlyph(n.Name, open, 15)
 		} else {
-			ui.Box(c).Width(11)
-			fileGlyph(c, n.Name, 15)
+			ui.Box().Style(style.Width(11))
+			fileGlyph(n.Name, 15)
 		}
 		label := n.Name
 		if n.Path == "" && n.Root == p.Root && p.Worktree != "" {
 			label = p.Name
 		}
-		name := ui.Text(c, label).SingleLine().Grow(1).FontSize(textBody)
+		name := ui.Text(label).Style(style.SingleLine(true), style.Grow(1), themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		}))
 		if n.Path == "" {
-			name.FontWeight(600)
+			name.Style(style.FontWeight(600))
 			tag := T("Extra")
 			if n.Root == p.Root {
 				tag = T("Main")
 			}
-			ui.Text(c, tag).FontSize(textMicro).TextColor(faint).Padding(0, 5).Radius(radiusSmall).Border(1, border)
+			ui.Text(tag).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}), style.Padding(0, 5), style.Radius(radiusSmall), style.BorderWidth(1), themeStyle(func() style.Attr {
+				return style.BorderColor(border)
+			}))
 		} else if strings.HasPrefix(n.Name, ".") {
-			name.TextColor(muted)
+			name.Style(themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		}
 		if a.fileLoading[k] {
-			spinner(c, 10)
+			spinner(10)
 		}
-		if a.fileErrors[k] != "" {
-			ui.Text(c, "!").TextColor(red).Tooltip(a.fileErrors[k])
-		}
+		modelShow(
+			func() bool {
+				return a.fileErrors[k] != ""
+			}, func() {
+				ui.Text("!").Style(themeStyle(func() style.Attr {
+					return style.TextColor(red)
+				})).Tooltip(modelValue(func() string {
+					return a.fileErrors[k]
+				}))
+			})
 	})
-	e.Tooltip(filepath.Join(n.Root, n.Path)).OnClick(func() {
+	e.Tooltip(filepath.Join(n.Root, n.Path)).OnClick(modelAction(func() {
 		a.fileSel = k
 		if n.Dir {
 			a.toggleDir(n)
 		} else {
 			a.openFile(n.Root, n.Path)
 		}
-	})
+	}))
 	contextMenu(e, func(m *ui.Menu) {
 		a.fileSel = k
-		a.fileMenu(c, m, p, n)
+		a.fileMenu(m, p, n)
 	})
 }
 
 // fileMenu is what can be done with a file or folder of the tree.
-func (a *App) fileMenu(c *ui.Context, m *ui.Menu, p workspace.Project, n treeNode) {
+func (a *App) fileMenu(m *ui.Menu, p workspace.Project, n treeNode) {
+	c := ui.Current()
 	full := filepath.Join(n.Root, n.Path)
 	files := fileManager()
 	if n.Dir {
-		if m.Item(T("New file…")).Icon(menuIcon("file-plus")).Chosen() {
+		m.Item(T("New file…")).Icon(menuIcon("file-plus")).OnClick(modelAction(func() {
 			a.newEntry(n.Root, n.Path, false)
-		}
-		if m.Item(T("New folder…")).Icon(menuIcon("folder-plus")).Chosen() {
+		}))
+		m.Item(T("New folder…")).Icon(menuIcon("folder-plus")).OnClick(modelAction(func() {
 			a.newEntry(n.Root, n.Path, true)
-		}
+		}))
 		m.Separator()
-		if m.Item(T("Open terminal here")).Icon(menuIcon("terminal")).Chosen() {
+		m.Item(T("Open terminal here")).Icon(menuIcon("terminal")).OnClick(modelAction(func() {
 			a.terminalIn(full)
-		}
-		if m.Item(openLabel(files)).Icon(menuIcon("folder")).Chosen() {
+		}))
+		m.Item(openLabel(files)).Icon(menuIcon("folder")).OnClick(modelAction(func() {
 			a.openWithSystem(full)
-		}
+		}))
 	} else {
-		if m.Item(T("Open")).Icon(menuIcon("arrow")).Chosen() {
+		m.Item(T("Open")).Icon(menuIcon("arrow")).OnClick(modelAction(func() {
 			a.openFile(n.Root, n.Path)
-		}
-		if m.Item(T("Open with the system's app")).Icon(menuIcon("app")).Chosen() {
+		}))
+		m.Item(T("Open with the system's app")).Icon(menuIcon("app")).OnClick(modelAction(func() {
 			a.openWithSystem(full)
-		}
-		if m.Item(Tf("Show in %s", files.label())).Icon(menuIcon("folder")).Chosen() {
+		}))
+		m.Item(Tf("Show in %s", files.label())).Icon(menuIcon("folder")).OnClick(modelAction(func() {
 			mygo.Shell.ShowItemInFolder(full)
-		}
+		}))
 	}
 	m.Separator()
-	if m.Item(T("Copy path")).Icon(menuIcon("copy")).Chosen() {
+	m.Item(T("Copy path")).Icon(menuIcon("copy")).OnClick(modelAction(func() {
 		c.WriteClipboard(full)
-	}
-	if n.Path != "" && m.Item(T("Copy relative path")).Icon(menuIcon("copy")).Chosen() {
-		c.WriteClipboard(filepath.ToSlash(n.Path))
+	}))
+	if n.Path != "" {
+		m.Item(T("Copy relative path")).Icon(menuIcon("copy")).OnClick(modelAction(func() {
+			c.WriteClipboard(filepath.ToSlash(n.Path))
+		}))
 	}
 	m.Separator()
 	if n.Path == "" {
-		if m.Item(T("Edit project folders…")).Icon(menuIcon("settings")).Chosen() {
+		m.Item(T("Edit project folders…")).Icon(menuIcon("settings")).OnClick(modelAction(func() {
 			a.editProject(p.ID)
-		}
+		}))
 		return
 	}
-	if m.Item(T("Rename…")).Icon(menuIcon("edit")).Shortcut(0, ui.KeyF2).Chosen() {
+	m.Item(T("Rename…")).Icon(menuIcon("edit")).Shortcut(0, ui.KeyF2).OnClick(modelAction(func() {
 		a.renameEntry(n)
-	}
-	if m.Item(T("Delete")).Icon(menuIcon("trash")).Shortcut(0, ui.KeyDelete).Danger().Chosen() {
+	}))
+	m.Item(T("Delete")).Icon(menuIcon("trash")).Shortcut(0, ui.KeyDelete).Danger().OnClick(modelAction(func() {
 		a.trashEntry(n)
-	}
+	}))
 }
 
 // chosenFile is the row chosen in the tree, if it still shows.
@@ -416,8 +444,8 @@ func (a *App) openWithSystem(path string) {
 }
 
 // fileDialog names a file or folder to make, or a new name for one.
-func (a *App) fileDialog(c *ui.Context) {
-	modal(c, "file-dialog", &a.fileForm.Open, 440, func() {
+func (a *App) fileDialog() {
+	modal("file-dialog", &a.fileForm.Open, 440, func() {
 		f := &a.fileForm
 		title, action, hint := T("New file"), T("Create"), T("A name, or a path such as src/app.go")
 		switch f.Mode {
@@ -426,33 +454,51 @@ func (a *App) fileDialog(c *ui.Context) {
 		case entryRename:
 			title, action, hint = T("Rename"), T("Save name"), ""
 		}
-		dialogTitle(c, title)
+		dialogTitle(title)
 		where := f.Dir
 		if f.Mode == entryRename {
 			where = parentDir(f.Path)
 		}
-		ui.Row(c).Gap(6).Children(func() {
-			folderGlyph(c, filepath.Base(f.Root), false, 13)
-			ui.Text(c, filepath.ToSlash(filepath.Join(filepath.Base(f.Root), where))).FontSize(textSmall).TextColor(muted).SingleLine().Shrink(1).MinWidth(0)
+		ui.Row().Style(style.Gap(6)).Children(func() {
+			folderGlyph(filepath.Base(f.Root), false, 13)
+			ui.Text(modelValue(func() string {
+				return filepath.ToSlash(filepath.Join(filepath.Base(f.Root), where))
+			})).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 		})
 		submit := func() {
 			if strings.TrimSpace(f.Name) != "" {
 				a.submitFileForm()
 			}
 		}
-		ui.TextInput(c.Key("file-name"), &f.Name).Label(T("Name")).Placeholder(hint).Height(heightControl).AutoFocus().OnTextKey(func(k ui.TextKey) bool {
+		ui.TextInput(bindField(&f.Name)).Placeholder(hint).OnTextKey(func(k ui.TextKey) bool {
 			if k.Key != ui.KeyEnter || k.Mods != 0 {
 				return false
 			}
 			a.post(submit)
 			return true
-		})
-		if f.Error != "" {
-			ui.Text(c, f.Error).FontSize(textBody).TextColor(red)
-		}
-		ui.Row(c).Justify(ui.End).Gap(10).Margin(4, 0, 0, 0).Children(func() {
-			button(c, "cancel", T("Cancel")).OnClick(func() { f.Open = false })
-			primaryButton(c, "file-submit", action).Disabled(strings.TrimSpace(f.Name) == "" || f.Busy).OnClick(submit)
+		}).Key("file-name").Label(T("Name")).Style(style.Height(heightControl)).AutoFocus()
+		modelShow(
+
+			func() bool {
+				return f.Error != ""
+			}, func() {
+				ui.Text(modelValue(func() string {
+					return f.Error
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(red)
+				}))
+			})
+		ui.Row().Style(style.Justify(style.End), style.Gap(10), style.Margin(4, 0, 0, 0)).Children(func() {
+			button("cancel", T("Cancel")).OnClick(modelAction(func() { f.Open = false }))
+			primaryButton("file-submit", action).Disabled(modelValue(func() bool {
+				return strings.TrimSpace(f.Name) == "" || f.Busy
+			})).OnClick(modelAction(submit))
 		})
 	})
 }

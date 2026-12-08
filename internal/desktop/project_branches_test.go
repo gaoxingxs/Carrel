@@ -12,6 +12,7 @@ import (
 )
 
 func TestProjectBranchLabelsLoadOffscreenAndFit(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	name := "feature/" + strings.Repeat("long-branch-", 12)
@@ -25,7 +26,7 @@ func TestProjectBranchLabelsLoadOffscreenAndFit(t *testing.T) {
 	}
 	a.state.Projects = []workspace.Project{{ID: "git", Name: "Repository with a long name", Root: root}, {ID: "plain", Name: "Folder", Root: t.TempDir()}}
 	a.refreshProjectBranches()
-	tt := ui.NewTester(func(c *ui.Context) { a.drain(); c.SetTheme(a.theme); a.sidebar(c) }, 252, 400)
+	tt := newTester(t, func() { c := ui.Current(); mountTestApp(a); c.SetTheme(a.theme); a.sidebar() }, 252, 400)
 	waitUI(t, tt, func() bool { return !a.branchesLoading })
 	if a.mainBranches["git"] != name || a.mainBranches["plain"] != "" {
 		t.Fatalf("branches %v", a.mainBranches)
@@ -50,6 +51,7 @@ func TestProjectBranchLabelsLoadOffscreenAndFit(t *testing.T) {
 }
 
 func TestApplicationMenuIcons(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, name := range []string{"file-plus", "folder-plus", "terminal", "folder", "arrow", "app", "copy", "settings", "edit", "trash", "image", "refresh", "stop", "split", "close", "play", "branch", "changes"} {
 		pic := menuIcon(name)
 		if pic == nil || pic.PlatformMenuIcon() == nil {

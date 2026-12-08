@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,97 +37,101 @@ func (a *App) addMenuShown(key string) bool { return a.addMenu.open && a.addMenu
 // Settings chose; held, or clicked with the secondary button, it offers a
 // terminal and each agent. ready puts the checkout in front first, and
 // says whether it is.
-func (a *App) addButton(c *ui.Context, key, place string, size float32, ready func() bool) ui.Element {
-	action := a.addAction()
-	label := Tf("New terminal in %s", place)
-	if action != "" {
-		label = Tf("Start %s in %s", action, place)
-	}
+func (a *App) addButton(key, place string, size float32, ready func() bool) ui.Element {
+	c := ui.Current()
+	model := currentModel()
+	shown := ui.NewSignal(a.addMenuShown(key))
+	ui.Watch(modelValue(func() bool { return a.addMenuShown(key) }).Get, func(on, _ bool) { shown.Set(on) })
+	ui.Watch(shown.Get, func(on, _ bool) {
+		if !on && a.addMenu.key == key && a.addMenu.open {
+			a.addMenu.open = false
+			model.schedule()
+		}
+	})
+	label := modelValue(func() string {
+		if action := a.addAction(); action != "" {
+			return Tf("Start %s in %s", action, place)
+		}
+		return Tf("New terminal in %s", place)
+	})
 	run := func(agent string) {
 		if ready() {
 			a.startHere(agent)
 		}
 	}
-	open := func() {
-		a.addMenu.key, a.addMenu.open = key, true
-		c.Invalidate()
-	}
-	e := iconButtonWith(c, key, label, func() {
-		// The menu hangs from the button; it takes no pointer of its own.
-		anchor := ui.Box(c.Key("menu")).Absolute().Left(0).Right(0).Top(0).Bottom(0).IgnoreInput(true)
-		shown := &a.addMenu.open
-		if a.addMenu.key != key {
-			closed := false
-			shown = &closed
-		}
-		anchor.PopoverMenuButton(func(m *ui.Menu) { a.addMenuItems(m, run) },
-			menuLook(ui.PopoverMenuButtonOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart, Open: shown}))
-		icon(c, "plus")
-	}).Size(size, size)
-	if a.addMenuShown(key) {
-		e.Background(fillPressed).TextColor(fg)
-	}
-	// held is when the press began; offered, that this press opened the
-	// menu, so its release starts nothing.
-	held := ui.Local(e, "held", func() time.Time { return time.Time{} })
-	offered := ui.Local(e, "offered", func() bool { return false })
-	if button, ok := e.PressedButton(); ok {
-		if held.IsZero() {
-			*held = c.Now()
-		}
-		switch {
-		case *offered:
-		case button == 1, c.Now().Sub(*held) >= longPress:
-			*offered = true
-			open()
-		default:
-			c.Invalidate()
-		}
-	} else {
-		*held = time.Time{}
-		if !a.addMenuShown(key) && !e.Clicked() {
-			*offered = false
+	open := func() { a.addMenu.key, a.addMenu.open = key, true; shown.Set(true); model.publish() }
+	offered := false
+	var cancel func()
+	stop := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
 		}
 	}
-	return e.OnClick(func() {
-		if *offered {
-			*offered = false
+	ui.OnCleanup(stop)
+	e := iconButtonWith(key, label.Peek(), func() {
+		anchor := ui.Box().Key("menu").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0)).IgnoreInput(true)
+		anchor.PopoverMenuButton(func(m *ui.Menu) { a.addMenuItems(m, run) }, menuLook(ui.PopoverMenuButtonOptions{
+			Placement: ui.Placement{Side: ui.SideBottom, Align: s.Start}, Open: shown}))
+		icon("plus")
+	}).Label(label).Tooltip(label).Style(s.Width(size), s.Height(size), s.Dynamic(func() s.Attr {
+		if shown.Get() {
+			return s.Of(s.Background(fillPressed), s.TextColor(fg))
+		}
+		return s.Attr{}
+	}))
+	e.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			stop()
+			offered = false
+			if ev.Button == 1 {
+				offered = true
+				open()
+				return
+			}
+			if ev.Button == 0 {
+				cancel = c.After(longPress, func() { offered = true; open() })
+			}
+		case ui.PointerRelease:
+			stop()
+		case ui.PointerCancel:
+			stop()
+			offered = true
+		}
+	})
+	return e.OnClick(modelAction(func() {
+		if offered {
+			offered = false
 			return
 		}
-		run(action)
-	})
+		run(a.addAction())
+	}))
 }
 
 // addMenuItems are the + button's choices: a terminal, then each agent,
 // those not installed unusable. Their marks draw as vectors in the item, as
 // a bitmap scaled down to a menu's icon blurs the fine ones (Codex's knot).
 func (a *App) addMenuItems(m *ui.Menu, run func(string)) {
-	if markedItem(m, T("New terminal"), "").Chosen() {
-		run("")
-	}
+	markedItem(m, T("New terminal"), "").OnClick(modelAction(func() { run("") }))
 	m.Separator()
 	for _, name := range defaultAgents {
 		found, known := a.agentsFound[name]
-		if markedItem(m, name, name).Disabled(known && !found).Chosen() {
-			run(name)
-		}
+		markedItem(m, name, name).Disabled(known && !found).OnClick(modelAction(func() { run(name) }))
 	}
 }
 
-// markedItem is a menu item led by an agent's mark, or by the terminal's
-// for none, in the agent's color, the label's while it is unusable.
 func markedItem(m *ui.Menu, label, agent string) *ui.MenuItem {
 	return m.Item(label).Content(func(x ui.MenuItemContent) {
-		c := x.Context
 		mark, col := brand(agent)
-		// menuLook uses a neutral highlight. Content's Text/Muted still
-		// describe MyGo's accent highlight, so keep the palette's mark color.
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			pic := ui.Icon(c, mark).Size(16, 16).Shrink(0).TextColor(col)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			pic := ui.Icon(mark).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.TextColor(col))
 			if x.Disabled {
-				pic.TextColor(x.Text).Opacity(.5)
+				pic.Style(themeStyle(func() s.Attr {
+					return s.TextColor(muted)
+				}), s.Opacity(.5))
 			}
-			ui.Text(c, label).SingleLine()
+			ui.Text(label).Style(s.SingleLine(true))
 		})
 	})
 }

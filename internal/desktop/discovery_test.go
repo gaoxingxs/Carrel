@@ -15,6 +15,7 @@ import (
 )
 
 func TestCodexTerminalMessagesAttachToChatAfterDelayedDiscovery(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -46,7 +47,7 @@ func TestCodexTerminalMessagesAttachToChatAfterDelayedDiscovery(t *testing.T) {
 	// the second stays in Terminal until discovery has finished.
 	a.chatFor(ids[1])
 	a.state.ActiveSession = ids[0]
-	tt := ui.NewTester(a.view, 1200, 800)
+	tt := newTester(t, a.view, 1200, 800)
 	click(t, tt, T("Chat"))
 	a.catalogRecords, a.catalogLoaded = records, true
 	a.mergeCatalog()
@@ -59,7 +60,7 @@ func TestCodexTerminalMessagesAttachToChatAfterDelayedDiscovery(t *testing.T) {
 		}
 		a.state.ActiveSession = id
 		term := a.live[id].Term
-		tt.Frame()
+		publishFrame(tt)
 		if i == 0 && a.chats[id].terminal {
 			t.Fatal("attaching the transcript switched away from Chat")
 		}
@@ -82,6 +83,7 @@ func TestCodexTerminalMessagesAttachToChatAfterDelayedDiscovery(t *testing.T) {
 }
 
 func TestReattachedCodexPlaceholderBindsExistingTranscript(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -101,6 +103,7 @@ func TestReattachedCodexPlaceholderBindsExistingTranscript(t *testing.T) {
 }
 
 func TestConcurrentCodexTranscriptsRemainUnboundWhenAmbiguous(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -125,7 +128,7 @@ func fixtureTerminal(t testing.TB, a *App, p workspace.Project) string {
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
-	term, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), Padding: terminal.Padding{X: 20, Y: 14}, Cursor: terminal.CursorBar, NoBlink: true})
+	term, err := terminal.New(terminal.Options{OnKey: a.terminalKey, Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), Padding: terminal.Padding{X: 20, Y: 14}, Cursor: terminal.CursorBar, NoBlink: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,17 +140,18 @@ func fixtureTerminal(t testing.TB, a *App, p workspace.Project) string {
 }
 
 func TestDetectionBindingExitAndSecondAgent(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
 	id := fixtureTerminal(t, a, p)
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	if len(a.state.Sessions) != 0 {
 		t.Fatal("ordinary terminal created a conversation")
 	}
 	a.processChanged(id, agentproc.Agent{PID: 123, Name: "Codex", Started: time.Now()})
-	tt.Frame()
+	publishFrame(tt)
 	if len(a.state.Sessions) != 1 || !a.sessionSelected(a.state.Sessions[0].ID) {
 		t.Fatal("agent not added or selected")
 	}
@@ -156,7 +160,7 @@ func TestDetectionBindingExitAndSecondAgent(t *testing.T) {
 	r := agents.Record{Agent: "Codex", ID: "external-123", Cwd: p.Root, Title: "扫描标题", Created: time.Now(), Updated: time.Now()}
 	a.catalogRecords = []agents.Record{r}
 	a.mergeCatalog()
-	tt.Frame()
+	publishFrame(tt)
 	if len(a.state.Sessions) != 1 || a.live[id].SessionID != r.Key() || a.state.Sessions[0].Name != "保留名称" {
 		t.Fatalf("provisional merge failed: %+v", a.state.Sessions)
 	}
@@ -165,7 +169,7 @@ func TestDetectionBindingExitAndSecondAgent(t *testing.T) {
 		t.Fatal("duplicate import")
 	}
 	a.processChanged(id, agentproc.Agent{})
-	tt.Frame()
+	publishFrame(tt)
 	if tid, _ := a.sessionTerminal(r.Key()); tid != "" {
 		t.Fatal("exited agent still marked running")
 	}
@@ -173,18 +177,19 @@ func TestDetectionBindingExitAndSecondAgent(t *testing.T) {
 		t.Fatal("agent exit killed shell or kept binding")
 	}
 	a.processChanged(id, agentproc.Agent{PID: 456, Name: "Claude Code"})
-	tt.Frame()
+	publishFrame(tt)
 	if len(a.state.Sessions) != 2 {
 		t.Fatal("second agent overwrote first conversation")
 	}
 	a.closeTerminal(id)
-	tt.Frame()
+	publishFrame(tt)
 	if len(a.terminals) != 0 || len(a.state.Sessions) != 2 {
 		t.Fatal("closing tab discarded conversations")
 	}
 }
 
 func TestAmbiguousSessionsAndExplicitResume(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -207,6 +212,7 @@ func TestAmbiguousSessionsAndExplicitResume(t *testing.T) {
 }
 
 func TestProjectMatchingAndRefreshIsolation(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	a.state.Projects = []workspace.Project{{ID: "parent", Root: root, Extra: []string{filepath.Join(root, "extra")}}, {ID: "nested", Root: filepath.Join(root, "nested")}}
@@ -222,6 +228,7 @@ func TestProjectMatchingAndRefreshIsolation(t *testing.T) {
 }
 
 func TestNativeOrdinaryTerminalsRetainStoppedHistory(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires terminal")
 	}
@@ -230,7 +237,7 @@ func TestNativeOrdinaryTerminalsRetainStoppedHistory(t *testing.T) {
 	p := workspace.Project{ID: workspace.ID(), Name: "项目", Root: shellDir(t)}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject = p.ID
-	tt := ui.NewTester(a.view, 1200, 700)
+	tt := newTester(t, a.view, 1200, 700)
 	tt.Key(appMod, ui.KeyT)
 	if len(a.terminals) != 1 || len(a.state.Sessions) != 0 {
 		t.Fatal("ordinary terminal became session")
@@ -258,6 +265,7 @@ func TestNativeOrdinaryTerminalsRetainStoppedHistory(t *testing.T) {
 }
 
 func TestVanishedTranscriptsLeaveTheList(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -285,6 +293,7 @@ func TestVanishedTranscriptsLeaveTheList(t *testing.T) {
 }
 
 func TestSavesWaitForChangesToPause(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	path := filepath.Join(a.store.Dir, "workspace.json")
 	for i := range 40 {

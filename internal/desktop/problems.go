@@ -6,20 +6,27 @@ import (
 	"time"
 
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // problemPanel says what went wrong in a panel, the error's own words when
 // they help, and what can be done.
-func (a *App) problemPanel(c *ui.Context, ic, title, detail string, actions func()) {
-	ui.Column(c).Grow(1).FillWidth().Center().Gap(10).Padding(20).Children(func() {
-		emptyIcon(c, ic, yellow)
-		ui.Text(c, title).FontSize(textBody).FontWeight(600).TextAlign(ui.Center)
+func (a *App) problemPanel(ic, title, detail string, actions func()) {
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10), style.Padding(20)).Children(func() {
+		emptyIcon(ic, yellow)
+		ui.Text(title).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		}), style.FontWeight(600), style.TextAlign(style.Center))
 		if detail != "" {
-			ui.Text(c, detail).FontSize(textSmall).TextColor(muted).TextAlign(ui.Center).MaxWidth(320).Selectable()
+			ui.Text(detail).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}), style.TextAlign(style.Center), style.MaxWidth(320)).Selectable()
 		}
 		if actions != nil {
-			ui.Row(c).Gap(8).Margin(4, 0, 0, 0).Children(actions)
+			ui.Row().Style(style.Gap(8), style.Margin(4, 0, 0, 0)).Children(actions)
 		}
 	})
 }

@@ -10,6 +10,7 @@ import (
 )
 
 func TestPhoneAlertsIndependentOfAcknowledgementAndQuiet(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.alertDelay = 0
 	l := &liveSession{Running: true, SessionID: "session", RunID: "run"}
@@ -46,6 +47,7 @@ func TestPhoneAlertsIndependentOfAcknowledgementAndQuiet(t *testing.T) {
 }
 
 func TestPhoneQuestionsWhileAnsweringOnDesktop(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.alertDelay = 0
 	l := &liveSession{Running: true, RunID: "run"}
@@ -93,6 +95,7 @@ func TestPhoneQuestionsWhileAnsweringOnDesktop(t *testing.T) {
 }
 
 func TestPhoneAlertDesktopFocusDuringDelay(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, paint := range []bool{false, true} {
 		t.Run(map[bool]string{false: "before next frame", true: "after frame"}[paint], func(t *testing.T) {
 			a := testApp(t)
@@ -120,6 +123,7 @@ func TestPhoneAlertDesktopFocusDuringDelay(t *testing.T) {
 }
 
 func TestPhoneAlertsFollowDesktopPanes(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.alertDelay = 0
 	p := workspace.Project{ID: workspace.ID(), Name: "project", Root: t.TempDir()}
@@ -129,7 +133,7 @@ func TestPhoneAlertsFollowDesktopPanes(t *testing.T) {
 	a.state.ActiveSession, a.focused = first, true
 	var received []remote.Alert
 	a.phoneAlertFn = func(v remote.Alert) { received = append(received, v) }
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	set := func(id, state string) { a.setStatus(id, a.live[id], agentStatus{State: state}) }
 	for _, state := range []string{"blocked", "done", "error", stateAttention} {
 		set(first, state)
@@ -157,6 +161,7 @@ func TestPhoneAlertsFollowDesktopPanes(t *testing.T) {
 }
 
 func TestPhoneAlertCoalescingExitAndReplacement(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.alertDelay = 10 * time.Millisecond
 	l := &liveSession{Running: true, RunID: "run"}
@@ -197,6 +202,7 @@ func TestPhoneAlertCoalescingExitAndReplacement(t *testing.T) {
 }
 
 func TestPhoneNewQuestionWithoutStatusTransition(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.alertDelay = 0
 	l := &liveSession{Running: true, RunID: "run"}

@@ -15,6 +15,7 @@ import (
 const capacityError = "Selected model is at capacity. Please try a different model."
 
 func TestChatTerminalErrorLayouts(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, tc := range []struct{ agent, screen, want string }{
 		{"Codex", "■ " + capacityError + "\n\n›\n? for shortcuts", capacityError},
 		{"Codex", "■ " + capacityError + "\n\n›\n  gpt-5 · 99% context left", capacityError},
@@ -46,6 +47,7 @@ func TestChatTerminalErrorLayouts(t *testing.T) {
 }
 
 func TestChatTerminalErrorLifecycle(t *testing.T) {
+	ui.TakeTurn(t)
 	var state chatErrorState
 	agent := agentproc.Agent{Name: "Codex", PID: 42}
 	input := time.Now()
@@ -71,6 +73,7 @@ func TestChatTerminalErrorLifecycle(t *testing.T) {
 }
 
 func TestChatTerminalErrorClearsOnTranscriptProgress(t *testing.T) {
+	ui.TakeTurn(t)
 	agent := agentproc.Agent{Name: "Codex", PID: 42}
 	diagnostic := parseChatTerminalError(agent.Name, "■ "+capacityError)
 	v := &chatView{loading: true}
@@ -94,6 +97,7 @@ func TestChatTerminalErrorClearsOnTranscriptProgress(t *testing.T) {
 }
 
 func TestChatTerminalErrorSurvivesBatchedHistoryLoad(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 600)
 	v := a.chatFor(id)
 	l := a.live[id]
@@ -101,7 +105,7 @@ func TestChatTerminalErrorSurvivesBatchedHistoryLoad(t *testing.T) {
 	// 512-record batches while a current diagnostic is already visible.
 	v.questionAfter = time.Now().Add(time.Hour)
 	v.cliError.observe(parseChatTerminalError("Claude Code", "API Error: provider unavailable"), l.lastInput, l.Detected, l.gen)
-	tt := ui.NewTester(a.view, 1100, 800)
+	tt := newTester(t, a.view, 1100, 800)
 	waitUI(t, tt, func() bool { return !v.loading && len(v.users) == 600 })
 	if !tt.HasText("API Error: provider unavailable") {
 		t.Fatal("old history hid current terminal failure")
@@ -109,6 +113,7 @@ func TestChatTerminalErrorSurvivesBatchedHistoryLoad(t *testing.T) {
 }
 
 func TestChatTerminalErrorsVisibleAcrossProviders(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, d := range agentDefs {
 		if !agents.HasConversation(d.Name) || !agentregistry.Get(d.Name).Capabilities().Diagnostics {
 			continue
@@ -127,11 +132,11 @@ func TestChatTerminalErrorsVisibleAcrossProviders(t *testing.T) {
 			l := a.live[id]
 			l.Status.State = "working"
 			v.terminal = true
-			tt.Frame()
+			publishFrame(tt)
 			conn.out <- []byte("\x1b[2J\x1b[H" + mark + errorText + "\r\n\r\n> ")
 			waitUI(t, tt, func() bool { return strings.Contains(l.Term.Text(), errorText) })
 			v.terminal = false
-			tt.Frame()
+			publishFrame(tt)
 			waitUI(t, tt, func() bool { return tt.HasText(errorText) })
 			if v.working || len(v.refs) != 1 {
 				t.Fatal("error kept working indicator or fabricated transcript")
@@ -144,9 +149,9 @@ func TestChatTerminalErrorsVisibleAcrossProviders(t *testing.T) {
 				t.Fatal("error terminal action failed")
 			}
 			v.terminal = false
-			tt.Frame()
+			publishFrame(tt)
 			l.lastInput = time.Now()
-			tt.Frame()
+			publishFrame(tt)
 			if tt.HasText(errorText) {
 				t.Fatal("stale error survived new input")
 			}
@@ -154,12 +159,12 @@ func TestChatTerminalErrorsVisibleAcrossProviders(t *testing.T) {
 			waitUI(t, tt, func() bool { return v.cliError.shown.text == "" })
 			// Authoritative status errors need no screen recognition.
 			l.Status = agentStatus{State: "error", Msg: "Authentication expired"}
-			tt.Frame()
+			publishFrame(tt)
 			if !tt.HasText("Authentication expired") {
 				t.Fatal("reported error not shown")
 			}
 			l.Lost = true
-			tt.Frame()
+			publishFrame(tt)
 			if tt.HasText("Authentication expired") {
 				t.Fatal("disconnected status error shown")
 			}
@@ -168,6 +173,7 @@ func TestChatTerminalErrorsVisibleAcrossProviders(t *testing.T) {
 }
 
 func TestChatDurableErrorsVisibleAcrossProviders(t *testing.T) {
+	ui.TakeTurn(t)
 	for agent, line := range map[string]string{
 		"Codex":          `{"type":"event_msg","payload":{"type":"error","message":"Provider unavailable"}}`,
 		"Claude Code":    `{"type":"assistant","uuid":"error","isApiErrorMessage":true,"message":{"role":"assistant","content":"Provider unavailable"}}`,
@@ -197,7 +203,7 @@ func TestChatDurableErrorsVisibleAcrossProviders(t *testing.T) {
 			v.pending[ref.ID] = true
 			l := a.live[id]
 			v.cliError.observe(parseChatTerminalError("Codex", "■ Provider unavailable"), l.lastInput, l.Detected, l.gen)
-			tt.Frame()
+			publishFrame(tt)
 			count := 0
 			for _, text := range tt.Texts() {
 				if text == "Provider unavailable" {

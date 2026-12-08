@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"carrel/internal/tunnel"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,16 +26,19 @@ func cloudflareSettingsTest(t *testing.T) (*App, *ui.Tester) {
 	a.state.Phone.Provider = string(tunnel.Cloudflare)
 	a.state.Phone.CloudflareMode = tunnel.CloudflareAccount
 	a.openSettings()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := newTester(t, func() {
+		c := ui.Current()
+		mountTestApp(a)
 		a.drain()
-		a.followTheme(c)
+		a.followTheme()
 		c.SetTheme(a.theme)
-		ui.Column(c).Fill().Padding(24).Background(bgCenter).Children(func() { a.phoneSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Background(bgCenter)).Children(func() { a.phoneSettings() })
 	}, 850, 1100)
 	return a, tt
 }
 
 func TestPhoneCloudflareAccountFlow(t *testing.T) {
+	ui.TakeTurn(t)
 	a, tt := cloudflareSettingsTest(t)
 	var logins atomic.Int32
 	a.phone.cloudflareLogin = func(context.Context, func(string)) error { logins.Add(1); return nil }
@@ -86,6 +90,7 @@ func TestPhoneCloudflareAccountFlow(t *testing.T) {
 }
 
 func TestPhoneCloudflareTokenFlow(t *testing.T) {
+	ui.TakeTurn(t)
 	a, tt := cloudflareSettingsTest(t)
 	click(t, tt, "Token")
 	const secret = "test-token-not-in-workspace-json"
@@ -120,7 +125,7 @@ func TestPhoneCloudflareTokenFlow(t *testing.T) {
 	saveCloudflareShot(t, tt, "token")
 	// Reopen settings and reconnect with an empty input, using the saved token.
 	a.openSettings()
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "重新连接")
 	waitUI(t, tt, func() bool { return a.phone.tunnelURL != "" })
 	if <-seen != secret {
@@ -129,6 +134,7 @@ func TestPhoneCloudflareTokenFlow(t *testing.T) {
 }
 
 func TestPhoneCloudflareCancelledLogin(t *testing.T) {
+	ui.TakeTurn(t)
 	a, tt := cloudflareSettingsTest(t)
 	a.phone.cloudflareLogin = func(ctx context.Context, progress func(string)) error {
 		progress("Open the authorization link")
@@ -140,13 +146,14 @@ func TestPhoneCloudflareCancelledLogin(t *testing.T) {
 	waitUI(t, tt, func() bool { return a.phone.tunnelMessage != "" })
 	click(t, tt, "Token")
 	<-a.phone.tunnelDone
-	tt.Frame()
+	publishFrame(tt)
 	if a.phone.tunnelMessage != "" || a.phone.tunnelErr != nil || a.phone.tunnelLogin {
 		t.Fatal("cancelled login mutated new mode")
 	}
 }
 
 func TestPhoneCloudflareSettingsDialog(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.phone.listen = "127.0.0.1:0"
 	a.setPhone(true)
@@ -160,12 +167,14 @@ func TestPhoneCloudflareSettingsDialog(t *testing.T) {
 		return ctx.Err()
 	}
 	a.openSettingsAt(settingsPhone)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := newTester(t, func() {
+		c := ui.Current()
+		mountTestApp(a)
 		a.drain()
-		a.followTheme(c)
+		a.followTheme()
 		c.SetTheme(a.theme)
-		ui.Box(c).Fill().Background(bgCenter)
-		a.settingsDialog(c)
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bgCenter))
+		a.settingsDialog()
 	}, 1024, 768)
 	tt.Advance(time.Second)
 	for _, label := range []string{T("Sign in to Cloudflare"), T("Tunnel name or ID"), T("Public URL"), T("Create and bind")} {
@@ -178,13 +187,13 @@ func TestPhoneCloudflareSettingsDialog(t *testing.T) {
 	click(t, tt, T("Connect"))
 	waitUI(t, tt, func() bool { return a.phone.tunnelURL != "" })
 	click(t, tt, T("Pair a phone"))
-	tt.Scroll(800, 480, 0, 400)
+	tt.Scroll(ui.Point{X: 800, Y: 480}, 0, 400)
 	tt.Advance(time.Second)
 	click(t, tt, T("Hide"))
 	if a.phone.pairing {
 		t.Fatal("pairing controls cannot be reached by scrolling")
 	}
-	tt.Scroll(800, 480, 0, -1000)
+	tt.Scroll(ui.Point{X: 800, Y: 480}, 0, -1000)
 	click(t, tt, "Token")
 	saveCloudflareShot(t, tt, "dialog-token")
 	click(t, tt, T("Done"))

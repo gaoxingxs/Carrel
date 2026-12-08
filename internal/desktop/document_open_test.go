@@ -13,6 +13,7 @@ import (
 )
 
 func TestFilePopupOpenDefault(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, name := range []string{"页面 #1.html", "notes.txt", "picture.png"} {
 		t.Run(name, func(t *testing.T) {
 			a := testApp(t)
@@ -30,7 +31,7 @@ func TestFilePopupOpenDefault(t *testing.T) {
 			original := openSystem
 			openSystem = func(path string) error { opened <- path; return nil }
 			t.Cleanup(func() { openSystem = original })
-			tt := ui.NewTester(a.view, 1200, 780)
+			tt := newTester(t, a.view, 1200, 780)
 			a.openDocument(path, name, nil)
 			waitUI(t, tt, func() bool { return a.popup != nil })
 			d := a.popup.Doc
@@ -61,18 +62,19 @@ func TestFilePopupOpenDefault(t *testing.T) {
 }
 
 func TestFilePopupOpenDefaultUnavailable(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	d := a.newDocument(workspace.File{Path: filepath.Join(t.TempDir(), "page.html"), Missing: true})
 	a.state.FilePopup = true
 	a.showDocument(&preview{Title: "page.html", Doc: d})
-	tt := ui.NewTester(a.view, 1200, 780)
+	tt := newTester(t, a.view, 1200, 780)
 	tt.Advance(time.Second)
 	button, ok := tt.AccessByRole(ui.RoleButton, T("Open with default app"))
 	if !ok || !button.Disabled {
 		t.Fatal("deleted file can be opened")
 	}
 	d.rev = "abc123"
-	tt.Frame()
+	publishFrame(tt)
 	if _, ok := tt.AccessByRole(ui.RoleButton, T("Open with default app")); ok {
 		t.Fatal("commit snapshot offers to open the working copy")
 	}
@@ -80,19 +82,20 @@ func TestFilePopupOpenDefaultUnavailable(t *testing.T) {
 	original := openSystem
 	openSystem = func(string) error { return errors.New("no default application") }
 	t.Cleanup(func() { openSystem = original })
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, T("Open with default app"))
 	waitUI(t, tt, func() bool { return a.message == "no default application" })
 }
 
 func TestMarkdownPreviewUsesConfiguredMonoFont(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.TerminalFont = "JetBrains Mono"
 	path := filepath.Join(t.TempDir(), "notes.md")
 	if err := os.WriteFile(path, []byte("Use `go test` here.\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(a.view, 1000, 700)
+	tt := newTester(t, a.view, 1000, 700)
 	a.openDocument(path, "notes.md", nil)
 	waitUI(t, tt, func() bool { return a.docs[path] != nil && a.docs[path].md != nil })
 	d := a.docs[path]
@@ -100,7 +103,7 @@ func TestMarkdownPreviewUsesConfiguredMonoFont(t *testing.T) {
 		t.Fatalf("markdown preview CodeFont = %v, want %q", d.md.Theme, a.monoFont())
 	}
 	a.state.TerminalFont = "Fira Code"
-	tt.Frame()
+	publishFrame(tt)
 	if d.md.Theme.CodeFont != a.monoFont() {
 		t.Fatalf("markdown preview CodeFont did not update: got %q, want %q", d.md.Theme.CodeFont, a.monoFont())
 	}

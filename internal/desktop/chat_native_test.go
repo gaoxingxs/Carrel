@@ -43,9 +43,10 @@ func nativeDesktopFixture(t *testing.T) (*App, string, string) {
 }
 
 func TestChatNativeSubagentReadOnlyAndLifecycle(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, id, childPath := nativeDesktopFixture(t)
-	tt := ui.NewTester(a.view, 1400, 1000)
+	tt := newTester(t, a.view, 1400, 1000)
 	v := waitChat(t, a, id, tt, 1)
 	waitUI(t, tt, func() bool { return len(v.native) == 1 })
 	if v.childView != nil {
@@ -76,7 +77,7 @@ func TestChatNativeSubagentReadOnlyAndLifecycle(t *testing.T) {
 	waitUI(t, tt, func() bool { return tt.HasText("Incremental child update") })
 	shotTo(t, tt, "CARREL_SCREENSHOT_NATIVE_AGENTS")
 	click(t, tt, "Close subagents")
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	if v.childView != nil || a.nativeChatCurrent(id, child) {
 		t.Fatal("closed reader still attached")
@@ -88,16 +89,17 @@ func TestChatNativeSubagentReadOnlyAndLifecycle(t *testing.T) {
 		t.Fatal("closed cache retained")
 	}
 	v.terminal = true
-	tt.Frame()
+	publishFrame(tt)
 	if v.childView != nil || v.nativeOpen {
 		t.Fatal("hidden chat kept child reader")
 	}
 }
 
 func TestChatNativeSubagentMissingAndDelayedTranscript(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, id, _ := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1300, 950)
+	tt := newTester(t, a.view, 1300, 950)
 	v := waitChat(t, a, id, tt, 1)
 	child := agents.Subagent{ID: "late", Name: "Late child", State: "running"}
 	v.native = []agents.Subagent{child}
@@ -118,6 +120,7 @@ func TestChatNativeSubagentMissingAndDelayedTranscript(t *testing.T) {
 }
 
 func TestChatNativeSubagentBuiltInCompatibility(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, d := range agentDefs {
 		if d.Retired {
 			continue
@@ -138,6 +141,7 @@ func TestChatNativeSubagentBuiltInCompatibility(t *testing.T) {
 }
 
 func TestChatNativeSubagentNested(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, id, path := nativeDesktopFixture(t)
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
@@ -154,7 +158,7 @@ func TestChatNativeSubagentNested(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(filepath.Dir(path), "agent-grandchild.jsonl"), []byte(`{"type":"assistant","isSidechain":true,"uuid":"grandchild-reply","message":{"content":"Nested conversation"}}`+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(a.view, 1400, 1000)
+	tt := newTester(t, a.view, 1400, 1000)
 	v := waitChat(t, a, id, tt, 1)
 	click(t, tt, "View subagent Reviewer")
 	waitUI(t, tt, func() bool { return v.childView != nil && len(v.childView.native) > 0 && tt.HasText("Tester") })
@@ -167,13 +171,14 @@ func TestChatNativeSubagentNested(t *testing.T) {
 		t.Fatal("cycle was opened")
 	}
 	v.closeNativeChat()
-	tt.Frame()
+	publishFrame(tt)
 	if v.childView != nil || a.nativeChatCurrent(id, before) {
 		t.Fatal("nested reader not released")
 	}
 }
 
 func TestChatNativeSubagentPendingID(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, id, _ := chatFixture(t, 1)
 	path := a.state.Sessions[0].SourcePath
@@ -186,7 +191,7 @@ func TestChatNativeSubagentPendingID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(a.view, 1300, 950)
+	tt := newTester(t, a.view, 1300, 950)
 	v := waitChat(t, a, id, tt, 1)
 	click(t, tt, "View subagent Pending")
 	waitUI(t, tt, func() bool { return v.childView != nil && !v.childView.loading })
@@ -221,7 +226,7 @@ func BenchmarkChatNativeSubagentList1000(b *testing.B) {
 		v.native = append(v.native, agents.Subagent{ID: fmt.Sprint(i), Name: fmt.Sprintf("Review %d", i), State: "completed"})
 	}
 	v.nativeOpen = true
-	tt := ui.NewTester(func(c *ui.Context) { a.nativeChatDialog(c, id, v) }, 1400, 1000)
+	tt := newTester(b, func() { a.nativeChatDialog(id, v) }, 1400, 1000)
 	tt.Frame()
 	tt.Advance(time.Second)
 	b.ReportAllocs()

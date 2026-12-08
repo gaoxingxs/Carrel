@@ -7,6 +7,7 @@ import (
 	"carrel/internal/agentproc"
 	"carrel/internal/agentregistry"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -74,10 +75,10 @@ func (a *App) chatLiveError(id string, v *chatView) string {
 	return st.shown.text
 }
 
-func (a *App) chatErrorNotice(c *ui.Context, id string, v *chatView) {
+func (a *App) chatErrorText(id string, v *chatView) string {
 	text := a.chatLiveError(id, v)
 	if text == "" {
-		return
+		return ""
 	}
 	// If the current turn saved the same diagnostic, its error row is the
 	// durable version. Do not show a second copy above the composer.
@@ -91,15 +92,34 @@ func (a *App) chatErrorNotice(c *ui.Context, id string, v *chatView) {
 			// The row already paints its preview while the body loads. A
 			// complete matching preview must suppress the duplicate too.
 			if (ready || !strings.HasSuffix(body, "…")) && strings.Join(strings.Fields(body), " ") == strings.Join(strings.Fields(text), " ") {
-				return
+				return ""
 			}
 		}
 	}
-	ui.Row(c.Key("chat-cli-error")).FillWidth().Justify(ui.Center).Padding(8, 20, 0, 20).Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().MaxWidth(820).MinWidth(0).Gap(8).Padding(10, 12).Radius(radiusControl).Background(red.Alpha(.06)).Border(1, red.Alpha(.25)).Children(func() {
-			icon(c, "alert").Size(16, 16).TextColor(red).Shrink(0)
-			ui.Text(c, text).FontSize(textSmall).TextColor(red).Selectable().Grow(1).MinWidth(0).MaxLines(8).Tooltip(text)
-			iconButton(c, "error-terminal", "terminal", T("Open terminal")).Size(28, 28).OnClick(func() { v.terminal = true })
+	return text
+}
+
+func (a *App) chatErrorNotice(id string, v *chatView) {
+	modelDynamic(func() string { return a.chatErrorText(id, v) }, func(text string) {
+		if text == "" {
+			return
+		}
+		ui.Row().Key("chat-cli-error").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(8, 20, 0, 20), style.NoShrink(true)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.MaxWidth(820), style.MinWidth(0), style.Gap(8), style.Padding(10, 12), style.Radius(radiusControl), themeStyle(func() style.Attr {
+				return style.Background(red.Alpha(.06))
+			}), style.BorderWidth(1), themeStyle(func() style.Attr {
+				return style.BorderColor(red.Alpha(.25))
+			})).Children(func() {
+				icon("alert").Style(style.Width(16), style.Height(16), themeStyle(func() style.Attr {
+					return style.TextColor(red)
+				}), style.NoShrink(true))
+				ui.Text(text).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), themeStyle(func() style.Attr {
+					return style.TextColor(red)
+				}), style.Grow(1), style.MinWidth(0), style.MaxLines(8)).Selectable().Tooltip(text)
+				iconButton("error-terminal", "terminal", T("Open terminal")).Style(style.Width(28), style.Height(28)).OnClick(modelAction(func() { v.terminal = true }))
+			})
 		})
 	})
 }

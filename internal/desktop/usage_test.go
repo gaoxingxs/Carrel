@@ -27,6 +27,7 @@ func waitUsage(t *testing.T, a *App, tt *ui.Tester) {
 }
 
 func TestUsageSidebarFiltersPricingAndReturn(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	root := t.TempDir()
@@ -41,7 +42,7 @@ func TestUsageSidebarFiltersPricingAndReturn(t *testing.T) {
 	if err := os.WriteFile(path, []byte(line), 0600); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(a.view, 1440, 1000)
+	tt := newTester(t, a.view, 1440, 1000)
 	click(t, tt, "Usage")
 	waitUsage(t, a, tt)
 	if a.usage.report.Total.Tokens.Total() != 200 || !tt.HasText("Tokens processed") {
@@ -59,24 +60,24 @@ func TestUsageSidebarFiltersPricingAndReturn(t *testing.T) {
 	}
 	a.usage.Model = ""
 	click(t, tt, "Usage source")
-	option, ok := tt.AccessByRole(ui.RoleOption, "CodeBuddy Code")
+	option, ok := tt.AccessByRole(ui.RoleListItem, "CodeBuddy Code")
 	if !ok {
 		t.Fatal("default agent missing")
 	}
-	tt.ClickAt(option.Bounds.X+10, option.Bounds.Y+10)
+	tt.ClickAt(ui.Point{X: option.Bounds.X + 10, Y: option.Bounds.Y + 10})
 	waitUsage(t, a, tt)
 	if a.usage.report.Total.Requests != 0 || !tt.HasText("No usage in this period") {
 		t.Fatal("source filter not applied")
 	}
 	click(t, tt, "Usage source")
-	option, ok = tt.AccessByRole(ui.RoleOption, "All agents")
+	option, ok = tt.AccessByRole(ui.RoleListItem, "All agents")
 	if !ok {
 		t.Fatal("all sources missing")
 	}
-	tt.ClickAt(option.Bounds.X+10, option.Bounds.Y+10)
+	tt.ClickAt(ui.Point{X: option.Bounds.X + 10, Y: option.Bounds.Y + 10})
 	waitUsage(t, a, tt)
 	a.openUsagePricing()
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	for _, name := range []string{"Fresh input", "Output", "Cache read", "Cache write"} {
 		typeField(t, tt, name+" price", "1")
@@ -84,7 +85,7 @@ func TestUsageSidebarFiltersPricingAndReturn(t *testing.T) {
 	click(t, tt, "Save prices")
 	until := time.Now().Add(5 * time.Second)
 	for a.usage.pricing.Busy && time.Now().Before(until) {
-		tt.Frame()
+		publishFrame(tt)
 		time.Sleep(10 * time.Millisecond)
 	}
 	waitUsage(t, a, tt)
@@ -128,13 +129,14 @@ func usageDemo(a *App, n int) {
 }
 
 func TestUsageNativeScreens(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	usageDemo(a, 720)
-	tt := ui.NewTester(a.view, 1440, 1000)
+	tt := newTester(t, a.view, 1440, 1000)
 	for _, theme := range []string{"dark", "light"} {
 		a.state.Theme = theme
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		if !tt.HasText("Tokens processed") || !tt.HasText("Daily usage") {
 			t.Fatal("metrics missing")
@@ -143,7 +145,7 @@ func TestUsageNativeScreens(t *testing.T) {
 	}
 	a.state.Theme = "dark"
 	a.state.SidebarWidth = 300
-	tt.SetSize(1000, 720)
+	tt.Resize(1000, 720)
 	tt.Advance(time.Second)
 	if r, ok := tt.Find("Close usage"); !ok || r.X+r.W > 1000 {
 		t.Fatalf("compact overflow: %+v", r)
@@ -154,7 +156,7 @@ func TestUsageNativeScreens(t *testing.T) {
 func BenchmarkUsageFrame(b *testing.B) {
 	a := testApp(b)
 	usageDemo(a, 10000)
-	tt := ui.NewTester(a.view, 1440, 1000)
+	tt := newTester(b, a.view, 1440, 1000)
 	tt.Frame()
 	tt.Advance(time.Second)
 	b.ResetTimer()
@@ -165,6 +167,7 @@ func BenchmarkUsageFrame(b *testing.B) {
 }
 
 func TestUsageSupportsEveryDefaultAgent(t *testing.T) {
+	ui.TakeTurn(t)
 	i := usage.New(agents.Roots{}, "")
 	s := i.Scan(t.Context())
 	names := map[string]bool{}

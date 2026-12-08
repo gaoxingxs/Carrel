@@ -49,11 +49,12 @@ func appendChatTurn(t testing.TB, path string) {
 }
 
 func TestChatToolRuns(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a, id, _ := chatFixture(t, 2)
 	appendChatTurn(t, a.state.Sessions[0].SourcePath)
-	a.live[id].Status = agentStatus{State: "working", Since: time.Now().Add(-42 * time.Second)}
-	tt := ui.NewTester(a.view, 1200, 1100)
+	a.live[id].Status = agentStatus{State: "working", Since: time.Unix(1_000_000, 0).Add(-42 * time.Second)}
+	tt := newTester(t, a.view, 1200, 1100)
 	v := waitChat(t, a, id, tt, 3)
 	waitUI(t, tt, func() bool { return len(v.results) == 5 })
 	// user, agent, user, agent, user, prose, run of five, prose, run of one.
@@ -67,7 +68,7 @@ func TestChatToolRuns(t *testing.T) {
 	if got := runSentence(v.refs[run.first:run.last+1], false); got != "Read 2 files, searched once, ran a command, edited a file" {
 		t.Fatalf("sentence %q", got)
 	}
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("1 failed") {
 		t.Fatalf("failed call not counted: %q", tt.Texts())
 	}
@@ -78,20 +79,20 @@ func TestChatToolRuns(t *testing.T) {
 		t.Fatalf("working line missing: %v", tt.Texts())
 	}
 	click(t, tt, "Read 2 files, searched once, ran a command, edited a file")
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("chat.go") || !tt.HasText("func (a \\*App) chatTool") {
 		t.Fatal("run did not open into its calls")
 	}
 	// Navigation counts the person's messages by row.
 	v.jumpUser(2)
-	tt.Frame()
+	publishFrame(tt)
 	if v.currentUser() != 2 || v.userRef(2).ID != "turn:0" {
 		t.Fatal("user navigation lost its row", v.currentUser())
 	}
 	if out := os.Getenv("CARREL_SCREENSHOT_CHAT_TOOLS"); out != "" {
 		v.list.ScrollToEnd()
 		for range 4 {
-			tt.Frame()
+			publishFrame(tt)
 		}
 		tt.Advance(time.Second)
 		f, err := os.Create(out)
@@ -106,6 +107,7 @@ func TestChatToolRuns(t *testing.T) {
 }
 
 func TestChatToolWords(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	refs := []agents.ChatRef{{Tool: "exec_command"}, {Tool: "shell"}, {Tool: "mcp__dbx__dbx_list_tables"}, {Tool: "apply_patch"}}
 	if got := runSentence(refs, true); got != "Running 2 commands, using an integration, editing a file" {

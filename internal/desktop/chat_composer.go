@@ -10,6 +10,7 @@ import (
 	"carrel/internal/agentregistry"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -98,63 +99,111 @@ func (a *App) chatLocation(id string, v *chatView) (name, branch, path string) {
 // text, not the primary, as Lody's: the composer raised white (dark, a
 // step up) on a hairline and a soft shadow; a message a gray pill with no
 // edge.
-func composerFace() (face, edge ui.Color) {
+func composerFace() (face, edge style.Color) {
 	if dark {
-		return gray.step(4), ui.RGBA(255, 255, 255, .10)
+		return gray.step(4), style.RGBA(255, 255, 255, .10)
 	}
 	return gray.step(1), fg.Alpha(.11)
 }
 
-func bubbleFace() (face, edge ui.Color) {
+func bubbleFace() (face, edge style.Color) {
 	if dark {
-		return fg.Alpha(.08), ui.Transparent
+		return fg.Alpha(.08), style.Transparent
 	}
-	return fg.Alpha(.06), ui.Transparent
+	return fg.Alpha(.06), style.Transparent
 }
 
-func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
-	svc := c.Services()
-	ui.Row(c.Key("chat-composer-wrap")).FillWidth().Justify(ui.Center).Padding(4, 20, 10, 20).Shrink(0).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(820).MinWidth(0).Gap(6).Children(func() {
-			a.chatOutbox(c, id, v)
-			if v.inputErr != "" {
-				ui.Row(c.Key("chat-input-error")).FillWidth().Gap(6).PaddingX(4).Children(func() {
-					icon(c, "alert").Size(13, 13).TextColor(red)
-					ui.Text(c, v.inputErr).FontSize(textSmall).TextColor(red).Grow(1).MinWidth(0)
+func (a *App) chatComposer(id string, v *chatView, focus bool) {
+	c := ui.Current()
+	modelState := currentModel()
+	ui.Row().Key("chat-composer-wrap").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(4, 20, 10, 20), style.NoShrink(true)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(820), style.MinWidth(0), style.Gap(6)).Children(func() {
+			a.chatOutbox(id, v)
+			modelShow(
+				func() bool {
+					return v.inputErr != ""
+				}, func() {
+					ui.Row().Key("chat-input-error").Style(style.Width(style.Fill), style.Gap(6), style.Padding(0, 4, 0, 4)).Children(func() {
+						icon("alert").Style(style.Width(13), style.Height(13), themeStyle(func() style.Attr {
+							return style.TextColor(red)
+						}))
+						ui.Text(modelValue(func() string {
+							return v.inputErr
+						})).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(red)
+						}), style.Grow(1), style.MinWidth(0))
+					})
 				})
-			}
-			face, edge := composerFace()
-			card := ui.Column(c.Key("chat-composer")).FillWidth().Padding(8, 8, 6, 8).Gap(4).Radius(radiusSurface+6).Background(face).Border(1, edge).
-				Shadow(0, 4, 16, -2, ui.RGBA(15, 23, 42, shadowAlpha()*.45))
-			if card.FocusWithin() {
-				card.Border(1.5, accent.Alpha(.65)).Shadow(0, 4, 18, -2, accent.Alpha(.16))
-			}
-			card.Transition(fade).Children(func() {
-				if len(v.attachments) > 0 {
-					ui.Row(c.Key("chat-attachments")).FillWidth().Wrap().Gap(6).Padding(4, 4, 2, 4).Children(func() {
-						for _, path := range v.attachments {
-							ui.Row(c.Key(path)).Height(26).MaxWidth(260).Padding(0, 2, 0, 8).Gap(6).Radius(radiusControl+2).Background(fillHover).Border(1, edge).Children(func() {
-								icon(c, "file").Size(13, 13).TextColor(muted)
-								ui.Text(c, filepath.Base(path)).FontSize(textSmall).TextColor(fg).SingleLine().Shrink(1).MinWidth(0).Tooltip(path)
-								iconButton(c, "remove-attachment", "close", Tf("Remove attachment %s", filepath.Base(path))).Size(20, 20).OnClick(func() {
-									v.attachments = slices.DeleteFunc(v.attachments, func(p string) bool { return p == path })
+			face := func() style.Color { face, _ := composerFace(); return face }
+			edge := func() style.Color { _, edge := composerFace(); return edge }
+			card := ui.Column().Key("chat-composer").Style(style.Width(style.Fill), style.Padding(8, 8, 6, 8), style.Gap(4), style.Radius(radiusSurface+6), themeStyle(func() style.Attr { return style.Background(face()) }), style.BorderWidth(1), themeStyle(func() style.Attr {
+				return style.BorderColor(edge())
+			}), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: -2, Color: style.RGBA(15, 23, 42, shadowAlpha()*.45)}))
+			card.Style(themeStyle(func() style.Attr {
+				return style.FocusWithin(
+
+					style.BorderWidth(1.5), style.BorderColor(accent.Alpha(.65)), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 18, Spread: -2, Color: accent.Alpha(.16)}))
+			}))
+
+			completionVersion := ui.NewSignal(uint64(0))
+			card.Style(fade).Children(func() {
+				modelShow(
+					func() bool {
+						return len(v.attachments) > 0
+					}, func() {
+						ui.Row().Key("chat-attachments").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6), style.Padding(4, 4, 2, 4)).Children(func() {
+							modelItems(func() []string { return slices.Clone(v.attachments) }, func(path string) string { return path }, func(path string) {
+								ui.Row().Key(path).Style(style.Height(26), style.MaxWidth(260), style.Padding(0, 2, 0, 8), style.Gap(6), style.Radius(radiusControl+2), themeStyle(func() style.Attr {
+									return style.Background(fillHover)
+								}), style.BorderWidth(1), themeStyle(func() style.Attr {
+									return style.BorderColor(edge())
+								})).Children(func() {
+									icon("file").Style(style.Width(13), style.Height(13), themeStyle(func() style.Attr {
+										return style.TextColor(muted)
+									}))
+									ui.Text(filepath.Base(path)).Style(themeStyle(func() style.Attr {
+										return style.FontSize(textSmall)
+									}), themeStyle(func() style.Attr {
+										return style.TextColor(fg)
+									}), style.SingleLine(true), style.Shrink(1), style.MinWidth(0)).Tooltip(path)
+									iconButton("remove-attachment", "close", Tf("Remove attachment %s", filepath.Base(path))).Style(style.Width(20), style.Height(20)).OnClick(modelAction(func() {
+										v.attachments = slices.DeleteFunc(v.attachments, func(p string) bool { return p == path })
+									}))
 								})
 							})
-						}
+						})
 					})
+				draft := bindField(&v.draft)
+				input := ui.TextArea(draft).Placeholder(Tf("Message %s…", v.agent)).Lines(2, 8)
+				input.OnPaste(func(text string) bool {
+					if text != "" {
+						return false
+					}
+					defer modelState.publish()
+					return a.pasteChat(id, v, c.Clipboard().Data())
+				}).Key("chat-input").Label(T("Message")).Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(52), style.Padding(6, 8), themeStyle(func() style.Attr {
+					return style.FontSize(textLabel)
+				}), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent))
+
+				refreshInput := func() {
+					a.chatHistoryInput(v, input)
+					a.chatCompletion(id, v, input)
+					completionVersion.Update(func(n uint64) uint64 { return n + 1 })
 				}
-				input := ui.TextArea(c.Key("chat-input"), &v.draft).Label(T("Message")).Placeholder(Tf("Message %s…", v.agent)).FillWidth().MinWidth(0).
-					Lines(2, 8).MinHeight(52).Padding(6, 8).FontSize(textLabel).Background(ui.Transparent).Border(0, ui.Transparent).
-					OnPaste(func(text string) bool {
-						if text != "" {
-							return false
-						}
-						return a.pasteChat(id, v, svc.ReadClipboardData())
-					})
-				a.chatHistoryInput(v, input)
-				start, end := input.TextSelection()
-				frameText := v.draft
+				ui.Watch(modelState.version.Get, func(_, _ uint64) { refreshInput() })
 				input.OnTextKey(func(k ui.TextKey) bool {
+					defer modelState.schedule()
+					if k.Key == ui.KeyV && k.Mods == appMod {
+						if !a.pasteChat(id, v, c.Clipboard().Data()) {
+							start, end := input.TextSelection()
+							input.ReplaceText(start, end, c.Clipboard().Text())
+						}
+						return true
+					}
+					start, end := input.TextSelection()
+					frameText := k.Text()
 					if v.chatCompleteKey(k) {
 						return true
 					}
@@ -176,74 +225,143 @@ func (a *App) chatComposer(c *ui.Context, id string, v *chatView, focus bool) {
 				if focus {
 					input.AutoFocus()
 				}
-				v.composerFocused = input.Focused()
-				a.chatCompletion(id, v, input)
-				ui.Row(c.Key("chat-composer-tools")).FillWidth().Height(32).Gap(6).Children(func() {
-					iconButton(c, "attach-files", "plus", T("Attach files")).Size(30, 30).Radius(15).TextColor(muted).Disabled(v.pasting > 0).OnClick(func() { a.pickChatFiles(id) })
-					model := v.status.Model
-					if model == "" {
-						model = v.agent
-					}
-					ui.Row(c.Key("chat-model")).Grow(1).MinWidth(0).Height(26).Gap(6).Children(func() {
-						busy := !a.canChatSend(id, v) || v.sending || v.working || len(v.outbox) > 0
-						ui.ButtonBase(c.Key("choose-model")).Label(T("Choose model")).Height(26).PaddingX(8).Gap(5).Radius(13).Background(fillHover).Border(1, edge).Shrink(1).MinWidth(0).Disabled(busy || !agentregistry.Get(v.agent).Capabilities().Model).
-							Tooltip(strings.Trim(model+" · "+v.status.Provider, " ·")).Children(func() {
-							agentIcon(c, v.agent, 14)
-							ui.Text(c, model).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1)
-							icon(c, "down").Size(10, 10).TextColor(faint)
-						}).OnClick(func() { a.openChatSetting(id, v, false) })
-						if chatEffortAvailable(v.agent, v.status.Effort) {
-							effort := effortName(v.status.Effort)
-							if effort == "" {
-								effort = T("Thinking")
-							}
-							ui.ButtonBase(c.Key("chat-effort")).Label(T("Choose thinking effort")).Height(26).Padding(0, 8, 0, 7).Gap(4).Radius(13).Background(fillHover).Border(1, edge).Shrink(0).Disabled(busy).
-								Children(func() {
-									icon(c, "brain").Size(12, 12).TextColor(muted)
-									ui.Text(c, effort).FontSize(textSmall).TextColor(muted).SingleLine()
-									icon(c, "down").Size(10, 10).TextColor(faint)
-								}).OnClick(func() { a.openChatSetting(id, v, true) })
+				input.OnFocus(func(focused bool) { v.composerFocused = focused; modelState.schedule() })
+				input.OnPointer(func(ui.PointerEvent) { modelState.schedule() })
+				modelSection(func() any {
+					return []any{v.status, a.canChatSend(id, v), v.sending, v.working, len(v.outbox), v.pasting, strings.TrimSpace(v.draft) == "" && len(v.attachments) == 0, v.question != nil}
+				}, func() {
+					ui.Row().Key("chat-composer-tools").Style(style.Width(style.Fill), style.Height(32), style.Gap(6)).Children(func() {
+						iconButton("attach-files", "plus", T("Attach files")).Style(style.Width(30), style.Height(30), style.Radius(15), themeStyle(func() style.Attr {
+							return style.TextColor(muted)
+						})).Disabled(modelValue(func() bool {
+							return v.pasting > 0
+						})).OnClick(modelAction(func() { a.pickChatFiles(id) }))
+						model := v.status.Model
+						if model == "" {
+							model = v.agent
 						}
+						ui.Row().Key("chat-model").Style(style.Grow(1), style.MinWidth(0), style.Height(26), style.Gap(6)).Children(func() {
+							busy := !a.canChatSend(id, v) || v.sending || v.working || len(v.outbox) > 0
+							ui.ButtonBase().Key("choose-model").Label(T("Choose model")).Style(style.Height(26), style.Padding(0, 8, 0, 8), style.Gap(5), style.Radius(13), themeStyle(func() style.Attr {
+								return style.Background(fillHover)
+							}), style.BorderWidth(1), themeStyle(func() style.Attr {
+								return style.BorderColor(edge())
+							}), style.Shrink(1), style.MinWidth(0)).Disabled(busy || !agentregistry.Get(v.agent).Capabilities().Model).
+								Tooltip(modelValue(func() string {
+									return strings.Trim(model+" · "+v.status.Provider, " ·")
+								})).Children(func() {
+								agentIcon(v.agent, 14)
+								ui.Text(model).Style(themeStyle(func() style.Attr {
+									return style.FontSize(textSmall)
+								}), themeStyle(func() style.Attr {
+									return style.TextColor(muted)
+								}), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+								icon("down").Style(style.Width(10), style.Height(10), themeStyle(func() style.Attr {
+									return style.TextColor(faint)
+								}))
+							}).OnClick(modelAction(func() { a.openChatSetting(id, v, false) }))
+							modelShow(
+								func() bool {
+									return chatEffortAvailable(v.agent, v.status.Effort)
+								}, func() {
+									effort := effortName(v.status.Effort)
+									if effort == "" {
+										effort = T("Thinking")
+									}
+									ui.ButtonBase().Key("chat-effort").Label(T("Choose thinking effort")).Style(style.Height(26), style.Padding(0, 8, 0, 7), style.Gap(4), style.Radius(13), themeStyle(func() style.Attr {
+										return style.Background(fillHover)
+									}), style.BorderWidth(1), themeStyle(func() style.Attr {
+										return style.BorderColor(edge())
+									}), style.NoShrink(true)).Disabled(busy).
+										Children(func() {
+											icon("brain").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+												return style.TextColor(muted)
+											}))
+											ui.Text(effort).Style(themeStyle(func() style.Attr {
+												return style.FontSize(textSmall)
+											}), themeStyle(func() style.Attr {
+												return style.TextColor(muted)
+											}), style.SingleLine(true))
+											icon("down").Style(style.Width(10), style.Height(10), themeStyle(func() style.Attr {
+												return style.TextColor(faint)
+											}))
+										}).OnClick(modelAction(func() { a.openChatSetting(id, v, true) }))
+								})
+						})
+						usage, tip := v.contextLabel()
+						ui.Text(usage).Label(T("Context usage")).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}), style.NoShrink(true)).Tooltip(tip)
+						can := a.canChatSend(id, v)
+						modelShow(func() bool {
+							return !can && v.question == nil
+						}, func() {
+							iconButton("chat-input-terminal", "terminal", T("Open terminal")).Style(style.Width(30), style.Height(30), style.Radius(15)).OnClick(modelAction(func() { v.terminal = true }))
+						})
+						empty := strings.TrimSpace(v.draft) == "" && len(v.attachments) == 0
+						send := iconButton("chat-send", "send", T("Send message")).Style(style.Width(30), style.Height(30), style.Radius(15), themeStyle(func() style.Attr {
+							return style.Background(inkFill)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(onInk)
+						})).
+							Disabled(!can || empty).Tooltip(T("Enter to send · Shift+Enter for a new line")).OnClick(modelAction(func() { a.sendChat(id, v, v.draft) }))
+						if !can || empty {
+							send.Style(themeStyle(func() style.Attr {
+								return style.Background(fillPressed)
+							})).Style(themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}))
+						} else {
+							send.Style(themeStyle(func() style.Attr {
+								return style.Hover(style.
+									Background(inkHover))
+							}))
+						}
+
+						send.Style(fade)
 					})
-					usage, tip := v.contextLabel()
-					ui.Text(c, usage).Label(T("Context usage")).FontSize(textSmall).TextColor(faint).Tooltip(tip).Shrink(0)
-					can := a.canChatSend(id, v)
-					if !can && v.question == nil {
-						iconButton(c, "chat-input-terminal", "terminal", T("Open terminal")).Size(30, 30).Radius(15).OnClick(func() { v.terminal = true })
-					}
-					empty := strings.TrimSpace(v.draft) == "" && len(v.attachments) == 0
-					send := iconButton(c, "chat-send", "send", T("Send message")).Size(30, 30).Radius(15).Background(inkFill).TextColor(onInk).
-						Disabled(!can || empty).Tooltip(T("Enter to send · Shift+Enter for a new line")).OnClick(func() { a.sendChat(id, v, v.draft) })
-					if !can || empty {
-						send.Background(fillPressed).TextColor(faint)
-					} else if send.Hovered() {
-						send.Background(inkHover)
-					}
-					send.Transition(fade)
 				})
 			})
-			a.chatSuggestions(c, v, card)
-			name, branch, path := a.chatLocation(id, v)
-			ui.Row(c.Key("chat-location")).FillWidth().Height(20).Gap(8).PaddingX(8).Children(func() {
-				icon(c, "folder").Size(12, 12).TextColor(faint)
-				ui.Text(c, name).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1).Tooltip(path)
-				if path != "" {
-					if branch == "" && v.branches.current != "" {
-						branch = v.branches.current
+			ui.DynamicOn(completionVersion.Get, func(uint64) { a.chatSuggestions(v, card) })
+			modelSection(func() any { n, b, p := a.chatLocation(id, v); return []string{n, b, p, v.branches.current} }, func() {
+				name, branch, path := a.chatLocation(id, v)
+				ui.Row().Key("chat-location").Style(style.Width(style.Fill), style.Height(20), style.Gap(8), style.Padding(0, 8, 0, 8)).Children(func() {
+					icon("folder").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
+					ui.Text(name).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).Tooltip(path)
+					if path != "" {
+						if branch == "" && v.branches.current != "" {
+							branch = v.branches.current
+						}
+						if branch == "" {
+							branch = T("Branch")
+						}
+						ui.ButtonBase().Key("chat-branch").Label(T("Choose branch")).Style(style.Height(20), style.Padding(0, 4, 0, 4), style.Gap(4), style.Radius(radiusSmall), style.MinWidth(0), style.Shrink(1)).Tooltip(path).Children(func() {
+							icon("branch").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}))
+							ui.Text(branch).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textSmall)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(muted)
+							}), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+							icon("down").Style(style.Width(10), style.Height(10), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}))
+						}).OnClick(modelAction(func() { a.openChatBranches(id, v) }))
 					}
-					if branch == "" {
-						branch = T("Branch")
-					}
-					ui.ButtonBase(c.Key("chat-branch")).Label(T("Choose branch")).Height(20).PaddingX(4).Gap(4).Radius(radiusSmall).MinWidth(0).Shrink(1).Tooltip(path).Children(func() {
-						icon(c, "branch").Size(12, 12).TextColor(faint)
-						ui.Text(c, branch).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Shrink(1)
-						icon(c, "down").Size(10, 10).TextColor(faint)
-					}).OnClick(func() { a.openChatBranches(id, v) })
-				}
+				})
 			})
 		})
 	})
-	a.chatBranchDialog(c, id, v)
+	a.chatBranchDialog(id, v)
 }
 
 // effortName is a thinking level as the CLIs write it, in words: high,
@@ -271,64 +389,97 @@ func effortName(e string) string {
 // chatOutbox shows the messages sent but not yet in the conversation, as
 // the person's own, each with where it is: sending, queued behind the
 // agent's turn, or what went wrong and what can be done.
-func (a *App) chatOutbox(c *ui.Context, id string, v *chatView) {
-	if len(v.outbox) == 0 {
-		return
-	}
-	face, edge := bubbleFace()
-	ui.Column(c.Key("chat-outbox")).FillWidth().Gap(8).Padding(0, 0, 4, 0).Children(func() {
-		for _, o := range v.outbox {
-			ui.Column(c.Key(o.key)).FillWidth().AlignItems(ui.End).Gap(4).Transition(tabMotion).Children(func() {
-				bubble := ui.Column(c.Key("bubble")).MaxWidthPercent(82).MinWidth(0).Padding(8, 12).Gap(4).Radius(radiusSurface+4).Background(face).Border(1, edge)
-				if o.state == outFailed {
-					bubble.Border(1, red.Alpha(.45))
-				}
-				bubble.Children(func() {
-					if o.draft != "" {
-						ui.Text(c.Key("text"), o.draft).FontSize(textLabel).TextColor(fg).MaxLines(4).FillWidth()
-					}
-					for _, path := range o.attachments {
-						ui.Row(c.Key(path)).Gap(6).Children(func() {
-							icon(c, "file").Size(12, 12).TextColor(muted)
-							ui.Text(c, filepath.Base(path)).FontSize(textSmall).TextColor(muted).SingleLine().MinWidth(0).Tooltip(path)
-						})
-					}
-				})
-				ui.Row(c.Key("state")).Height(22).Gap(6).PaddingX(4).Children(func() {
-					a.chatOutState(c, id, v, o)
-				})
-			})
+func (a *App) chatOutbox(id string, v *chatView) {
+	modelSection(func() any {
+		out := make([]chatOutgoing, len(v.outbox))
+		for i, o := range v.outbox {
+			out[i] = *o
 		}
+		return []any{out, v.working}
+	}, func() {
+		if len(v.outbox) == 0 {
+			return
+		}
+		face := func() style.Color { face, _ := bubbleFace(); return face }
+		edge := func() style.Color { _, edge := bubbleFace(); return edge }
+		ui.Column().Key("chat-outbox").Style(style.Width(style.Fill), style.Gap(8), style.Padding(0, 0, 4, 0)).Children(func() {
+			for _, o := range v.outbox {
+				ui.Column().Key(o.key).Style(style.Width(style.Fill), style.Align(style.End), style.Gap(4)).Style(tabMotion).Children(func() {
+					bubble := ui.Column().Key("bubble").Style(style.MaxWidth(style.Percent(82)), style.MinWidth(0), style.Padding(8, 12), style.Gap(4), style.Radius(radiusSurface+4), themeStyle(func() style.Attr { return style.Background(face()) }), style.BorderWidth(1), themeStyle(func() style.Attr {
+						return style.BorderColor(edge())
+					}))
+					if o.state == outFailed {
+						bubble.Style(style.BorderWidth(1), themeStyle(func() style.Attr {
+							return style.BorderColor(red.Alpha(.45))
+						}))
+					}
+					bubble.Children(func() {
+						if o.draft != "" {
+							ui.Text(o.draft).Key("text").Style(themeStyle(func() style.Attr {
+								return style.FontSize(textLabel)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(fg)
+							}), style.MaxLines(4), style.Width(style.Fill))
+						}
+						for _, path := range o.attachments {
+							ui.Row().Key(path).Style(style.Gap(6)).Children(func() {
+								icon("file").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+									return style.TextColor(muted)
+								}))
+								ui.Text(filepath.Base(path)).Style(themeStyle(func() style.Attr {
+									return style.FontSize(textSmall)
+								}), themeStyle(func() style.Attr {
+									return style.TextColor(muted)
+								}), style.SingleLine(true), style.MinWidth(0)).Tooltip(path)
+							})
+						}
+					})
+					ui.Row().Key("state").Style(style.Height(22), style.Gap(6), style.Padding(0, 4, 0, 4)).Children(func() {
+						a.chatOutState(id, v, o)
+					})
+				})
+			}
+		})
 	})
 }
 
-func (a *App) chatOutState(c *ui.Context, id string, v *chatView, o *chatOutgoing) {
+func (a *App) chatOutState(id string, v *chatView, o *chatOutgoing) {
 	remove := func(label string) {
-		iconButton(c, "out-remove", "close", label).Size(20, 20).OnClick(func() {
+		iconButton("out-remove", "close", label).Style(style.Width(20), style.Height(20)).OnClick(modelAction(func() {
 			v.outbox = slices.DeleteFunc(v.outbox, func(p *chatOutgoing) bool { return p == o })
 			a.pumpChat(id, v)
-		})
+		}))
 	}
-	note := func(text string, col ui.Color) {
-		ui.Text(c.Key("note"), text).FontSize(textSmall).TextColor(col).SingleLine().MinWidth(0).Shrink(1).Tooltip(text)
+	note := func(text string, col style.Color) {
+		ui.Text(text).Key("note").Style(themeStyle(func() style.Attr {
+			return style.FontSize(textSmall)
+		}), style.TextColor(col), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).Tooltip(text)
 	}
 	link := func(key, text string, fn func()) {
-		ui.ButtonBase(c.Key(key)).Label(text).Height(20).Padding(0, 4).Radius(radiusSmall).Background(fillHover.Alpha(0)).Children(func() {
-			ui.Text(c, text).FontSize(textSmall).FontWeight(500).TextColor(accentInk)
-		}).OnClick(fn)
+		ui.ButtonBase().Key(key).Label(text).Style(style.Height(20), style.Padding(0, 4), style.Radius(radiusSmall), themeStyle(func() style.Attr {
+			return style.Background(fillHover.Alpha(0))
+		})).Children(func() {
+			ui.Text(text).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), style.FontWeight(500), themeStyle(func() style.Attr {
+				return style.TextColor(accentInk)
+			}))
+		}).OnClick(modelAction(fn))
 	}
 	switch o.state {
 	case outWaiting:
 		note(T("Waiting to send"), faint)
 		remove(T("Cancel message"))
 	case outSending, outEntered:
-		spinner(c, 11)
+		spinner(11)
 		note(T("Sending…"), faint)
 	case outRecorded:
 		if v.working {
 			note(T("Queued"), faint)
 		} else {
-			icon(c, "check").Size(12, 12).TextColor(faint)
+			icon("check").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+				return style.TextColor(faint)
+			}))
 			note(T("Sent"), faint)
 		}
 	case outUnconfirmed:

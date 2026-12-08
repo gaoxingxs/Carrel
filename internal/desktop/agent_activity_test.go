@@ -15,6 +15,7 @@ import (
 )
 
 func TestAgentActivityUpdatesWithoutOpeningChat(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: "p", Name: "agentdesk", Root: t.TempDir()}
 	a.state.Projects, a.state.ActiveProject = []workspace.Project{p}, p.ID
@@ -29,7 +30,7 @@ func TestAgentActivityUpdatesWithoutOpeningChat(t *testing.T) {
 	l.SessionID, l.Detected = "s", agentproc.Agent{Name: "Codex", PID: 123}
 	l.Status = agentStatus{State: "working", Since: time.Now().Add(-time.Minute)}
 	a.showOverview()
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	feed := func(payload any) {
 		t.Helper()
 		line, err := json.Marshal(map[string]any{"type": "response_item", "timestamp": time.Now().UTC(), "payload": payload})
@@ -57,7 +58,7 @@ func TestAgentActivityUpdatesWithoutOpeningChat(t *testing.T) {
 	feed(map[string]string{"type": "function_call_output", "call_id": "run", "output": "Exit code: 1\nFAIL"})
 	waitUI(t, tt, func() bool { return tt.HasText("执行失败：go test ./internal/desktop") })
 	l.Status = agentStatus{State: "blocked", Kind: "permission", Msg: "允许修改配置文件？"}
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText(l.Status.Msg) || tt.HasText("执行失败：go test ./internal/desktop") {
 		t.Fatal("activity hid the approval request")
 	}
@@ -72,6 +73,7 @@ func TestAgentActivityUpdatesWithoutOpeningChat(t *testing.T) {
 	}
 	feed(map[string]string{"type": "function_call", "call_id": "edit", "name": "apply_patch", "arguments": `{"patch":"*** Update File: internal/main.go"}`})
 	a.showOverview()
+	publishFrame(tt)
 	waitUI(t, tt, func() bool { return tt.HasText("正在修改 main.go") })
 	// Switching the source must clear its previous activity before reading.
 	path = filepath.Join(t.TempDir(), "replacement.jsonl")
@@ -79,20 +81,21 @@ func TestAgentActivityUpdatesWithoutOpeningChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.state.Sessions[0].SourcePath = path
-	tt.Frame()
+	publishFrame(tt)
 	if tt.HasText("正在修改 main.go") {
 		t.Fatal("old transcript activity crossed into a different session")
 	}
 	feed(map[string]string{"type": "function_call", "call_id": "read", "name": "read_file", "arguments": `{"path":"README.md"}`})
 	waitUI(t, tt, func() bool { return tt.HasText("正在读取 README.md") })
 	l.Running = false
-	tt.Frame()
+	publishFrame(tt)
 	if len(a.boardActivity.views) != 0 {
 		t.Fatal("ended terminal retained activity")
 	}
 }
 
 func TestAgentActivityDoesNotClaimOldToolsAreRunning(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	l := &liveSession{DetectedAt: time.Now()}
 	a.boardActivity.views = map[string]*activityView{"t": {source: activitySource{Live: l}, value: agents.Activity{State: "running", Tool: "exec_command", Target: "go test", At: time.Now().Add(-time.Hour).UnixMilli()}}}
@@ -117,6 +120,7 @@ func TestAgentActivityDoesNotClaimOldToolsAreRunning(t *testing.T) {
 }
 
 func TestAgentActivityReopenRefillsUnchangedCards(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	a.state.Projects = []workspace.Project{{ID: "p", Root: t.TempDir()}}
 	t.Cleanup(func() { clear(a.live) })

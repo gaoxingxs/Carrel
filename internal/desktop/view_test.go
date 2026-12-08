@@ -11,6 +11,7 @@ import (
 
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,6 +27,7 @@ func testApp(t testing.TB) *App {
 }
 
 func TestTerminalNativePaint(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("run after mygo build with MYGO_GHOSTTY_VT set")
 	}
@@ -34,9 +36,9 @@ func TestTerminalNativePaint(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := ui.NewTester(func(c *ui.Context) { terminal.View(c, term).Fill() }, 900, 500)
+	tt := newTester(t, func() { terminal.View(term).Style(style.Width(style.Fill), style.Height(style.Fill)) }, 900, 500)
 	term.Feed([]byte("Native terminal paint verification\r\n\x1b[32mVISIBLE OUTPUT\x1b[0m\r\n中文输入测试\r\n"))
-	tt.Frame()
+	publishFrame(tt)
 	path := filepath.Join("..", "..", "artifacts", "terminal-paint.png")
 	_ = os.MkdirAll(filepath.Dir(path), 0700)
 	f, err := os.Create(path)
@@ -78,13 +80,14 @@ func typeField(t *testing.T, tt *ui.Tester, label, value string) {
 		t.Fatalf("input not found: %s", label)
 	}
 	r := f.Bounds
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Type(value)
 }
 
 func TestNativeWorkspaceForms(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	if !tt.HasText("让每个 Agent，各就其位。") {
 		t.Fatal("empty state missing")
 	}
@@ -100,7 +103,7 @@ func TestNativeWorkspaceForms(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for a.projectForm.Open && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
-		tt.Frame()
+		publishFrame(tt)
 	}
 	if len(a.state.Projects) != 1 || len(a.state.Projects[0].Extra) != 2 {
 		t.Fatalf("project not created: %s", a.projectForm.Error)
@@ -119,27 +122,28 @@ func TestNativeWorkspaceForms(t *testing.T) {
 		t.Fatal("focus shortcut failed")
 	}
 	tt.Key(appMod, ui.KeyB)
-	tt.SetSize(1000, 640)
+	tt.Resize(1000, 640)
 	if _, ok := tt.Find("设置 · " + cmdShortcut(",")); !ok {
 		t.Fatal("compact layout lost controls")
 	}
 }
 
 func TestSessionRenameAndFilter(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "Carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.state.ActiveProject, a.open[p.ID] = p.ID, true
 	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "实现原生终端", Updated: time.Now()}, {ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: "检查 Git 图谱", Updated: time.Now().Add(-time.Hour)}}
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	if err := tt.RightClick("会话 实现原生终端"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("重命名"); err != nil {
+	if err := chooseMenuItem(tt, "重命名"); err != nil {
 		t.Fatal(err)
 	}
 	a.renameText = "终端输入与布局"
-	tt.Frame()
+	publishFrame(tt)
 	click(t, tt, "保存名称")
 	if a.state.Sessions[0].Name != "终端输入与布局" {
 		t.Fatal("rename not saved")
@@ -151,12 +155,13 @@ func TestSessionRenameAndFilter(t *testing.T) {
 		t.Fatal("filter failed")
 	}
 	tt.Advance(time.Second) // past the hover and focus fades
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("idle UI continually requests frames")
 	}
 }
 
 func TestNativeScreenshots(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "Carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -164,7 +169,7 @@ func TestNativeScreenshots(t *testing.T) {
 	a.state.Sessions = []workspace.Session{{ID: workspace.ID(), ProjectID: p.ID, Agent: "Claude Code", Name: "原生终端与会话管理", Updated: time.Now()}, {ID: workspace.ID(), ProjectID: p.ID, Agent: "Codex", Name: "检查 Git 分支与合并", Updated: time.Now().Add(-time.Hour)}, {ID: workspace.ID(), ProjectID: p.ID, Agent: "Gemini CLI", Name: "梳理项目结构", Updated: time.Now().Add(-2 * time.Hour)}}
 	a.fileRows = []treeNode{{Entry: workspace.Entry{Name: "Carrel", Dir: true}, Root: p.Root}, {Entry: workspace.Entry{Name: "internal", Path: "internal", Dir: true}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "main.go", Path: "main.go"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "go.mod", Path: "go.mod"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "mygo.json", Path: "mygo.json"}, Root: p.Root, Depth: 1}, {Entry: workspace.Entry{Name: "README.md", Path: "README.md"}, Root: p.Root, Depth: 1}}
 	a.expanded[treeKey(p.Root, "")] = true
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	dir := filepath.Join("..", "..", "artifacts")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -186,6 +191,7 @@ func TestNativeScreenshots(t *testing.T) {
 }
 
 func TestSecondLaunchProjectArgument(t *testing.T) {
+	ui.TakeTurn(t)
 	cwd := t.TempDir()
 	for _, tc := range []struct {
 		args []string
@@ -213,6 +219,7 @@ func TestSecondLaunchProjectArgument(t *testing.T) {
 }
 
 func TestOlderSessionsFoldBehindShowMore(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "Carrel", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
@@ -222,7 +229,7 @@ func TestOlderSessionsFoldBehindShowMore(t *testing.T) {
 	}
 	// The oldest is in front, so it stays listed.
 	a.state.ActiveSession = a.state.Sessions[7].ID
-	tt := ui.NewTester(a.view, 1440, 900)
+	tt := newTester(t, a.view, 1440, 900)
 	if !tt.HasText("会话 4") || tt.HasText("会话 5") || !tt.HasText("会话 7") || !tt.HasText("显示更多 · 2") {
 		t.Fatal("older sessions not folded behind show more")
 	}
@@ -237,16 +244,16 @@ func TestOlderSessionsFoldBehindShowMore(t *testing.T) {
 		t.Fatal("did not fold again")
 	}
 	a.search = "会话 6"
-	tt.Frame()
+	publishFrame(tt)
 	if !tt.HasText("会话 6") || tt.HasText("显示更多") {
 		t.Fatal("a search should list every match")
 	}
 	a.search = ""
-	tt.Frame()
+	publishFrame(tt)
 	if err := tt.RightClick("项目 Carrel"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(tt.Menu(), openLabel(fileManager())) {
-		t.Fatalf("no file manager in the project menu: %v", tt.Menu())
+	if !slices.Contains(menuItems(tt), openLabel(fileManager())) {
+		t.Fatalf("no file manager in the project menu: %v", menuItems(tt))
 	}
 }

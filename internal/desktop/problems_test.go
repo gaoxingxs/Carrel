@@ -11,11 +11,12 @@ import (
 )
 
 func TestFolderOutsideGitIsNoError(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	p := workspace.Project{ID: workspace.ID(), Name: "笔记", Root: t.TempDir()}
 	a.state.Projects = []workspace.Project{p}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	waitUI(t, tt, func() bool { return !a.loading })
 	click(t, tt, "变更")
 	if !tt.HasText("不是 Git 仓库") || tt.HasText("fatal") || a.statusText() != "本地工作区" {
@@ -24,6 +25,7 @@ func TestFolderOutsideGitIsNoError(t *testing.T) {
 }
 
 func TestMissingRootOffersToEditTheProject(t *testing.T) {
+	ui.TakeTurn(t)
 	a := testApp(t)
 	root := t.TempDir()
 	p := workspace.Project{ID: workspace.ID(), Name: "已移动", Root: root}
@@ -32,7 +34,7 @@ func TestMissingRootOffersToEditTheProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.selectProject(p.ID)
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	waitUI(t, tt, func() bool { return a.fileErrors[treeKey(root, "")] != "" })
 	if !tt.HasText("无法打开主目录") {
 		t.Fatal("missing root not explained")
@@ -44,6 +46,7 @@ func TestMissingRootOffersToEditTheProject(t *testing.T) {
 }
 
 func TestCoreStartFailureCanBeRetried(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("set CARREL_TEST_HC=1 and MYGO_GHOSTTY_VT")
 	}
@@ -64,7 +67,7 @@ func TestCoreStartFailureCanBeRetried(t *testing.T) {
 	}
 	a.terminals = append(a.terminals, s)
 	a.state.ActiveSession = s.ID
-	tt := ui.NewTester(a.view, 1300, 820)
+	tt := newTester(t, a.view, 1300, 820)
 	waitUI(t, tt, func() bool { l := a.live[s.ID]; return l != nil && l.StartErr != "" && !l.Running })
 	if !tt.HasText("无法启动") || !strings.Contains(a.live[s.ID].StartErr, "carrel-no-such-program") {
 		t.Fatalf("start failure not explained: %q", a.live[s.ID].StartErr)

@@ -9,10 +9,12 @@ import (
 
 	"carrel/internal/hc"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestPhoneSizeRestoresLatestDesktop(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -35,8 +37,8 @@ func TestPhoneSizeRestoresLatestDesktop(t *testing.T) {
 	}
 	_ = first.Resize(44, 36)
 	check(44, 36)
-	tt := ui.NewTester(func(ctx *ui.Context) { terminal.View(ctx, term).Fill() }, 1100, 700)
-	tt.Frame()
+	tt := newTester(t, func() { terminal.View(term).Style(style.Width(style.Fill), style.Height(style.Fill)) }, 1100, 700)
+	publishFrame(tt)
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		c.mu.Lock()
@@ -67,6 +69,7 @@ func TestPhoneSizeRestoresLatestDesktop(t *testing.T) {
 }
 
 func TestPhoneSizeDesktopInput(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal library")
 	}
@@ -77,10 +80,10 @@ func TestPhoneSizeDesktopInput(t *testing.T) {
 	}
 	defer term.Close()
 	c.screen = term
-	tt := ui.NewTester(func(ctx *ui.Context) {
-		terminal.View(ctx, term).Fill().AutoFocus().ObserveInput(c.desktopInput)
+	tt := newTester(t, func() {
+		terminal.View(term).Style(style.Width(style.Fill), style.Height(style.Fill)).AutoFocus().ObserveInput(c.desktopInput)
 	}, 1000, 600)
-	tt.Frame()
+	publishFrame(tt)
 	phone := &phoneSize{conn: c}
 	check := func(phoneOwns bool) {
 		t.Helper()
@@ -116,6 +119,7 @@ func TestPhoneSizeDesktopInput(t *testing.T) {
 // A real ConPTY/core process sees the phone's size and returns to the
 // desktop's size without restarting. This only starts an isolated shell.
 func TestPhoneSizeCoreProcess(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires CARREL_TEST_HC=1 and native terminal library")
 	}

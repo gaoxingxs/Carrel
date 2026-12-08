@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -41,6 +43,7 @@ type document struct {
 	md      *markdown.Options
 	mdText  string
 	mdTaken uint64
+	mdView  *markdown.ViewElement
 	// pic: an image file, shown rather than edited.
 	pic *picture
 }
@@ -80,7 +83,7 @@ func isMarkdown(path string) bool {
 }
 
 // markdownView shows d as it reads.
-func (a *App) markdownView(c *ui.Context, d *document) {
+func (a *App) markdownView(d *document) {
 	if d.md == nil {
 		d.md = &markdown.Options{LoadImage: markdown.FileImages(filepath.Dir(d.Path)), OnLink: func(url string) { a.followLink(d, url) }}
 		d.md.EnableFrontmatter()
@@ -89,13 +92,21 @@ func (a *App) markdownView(c *ui.Context, d *document) {
 	if d.md.Theme == nil {
 		d.md.Theme = &markdown.Theme{}
 	}
-	d.md.Theme.CodeFont = a.monoFont()
-	if v := d.state.Buffer.Version(); v != d.mdTaken {
-		d.mdText, d.mdTaken = d.state.Buffer.String(), v
-	}
-	ui.Scroll(c.Key("markdown")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		ui.Column(c).Padding(16, 32, 40, 32).MaxWidth(880).Children(func() {
-			markdown.View(c, d.mdText, d.md)
+	modelDynamic(func() string { return a.monoFont() }, func(string) {
+		d.md.Theme.CodeFont = a.monoFont()
+		if v := d.state.Buffer.Version(); v != d.mdTaken {
+			d.mdText, d.mdTaken = d.state.Buffer.String(), v
+		}
+		ui.ScrollView().Key("markdown").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Padding(16, 32, 40, 32), s.MaxWidth(880)).Children(func() {
+				d.mdView = markdown.View(modelValue(func() string {
+					if version := d.state.Buffer.Version(); version != d.mdTaken {
+						d.mdText, d.mdTaken = d.state.Buffer.String(), version
+					}
+					return d.mdText
+				}), d.md)
+				ui.OnCleanup(func() { d.mdView = nil })
+			})
 		})
 	})
 }
@@ -104,8 +115,9 @@ func (a *App) markdownView(c *ui.Context, d *document) {
 // the browser, or a file beside it here.
 func (a *App) followLink(d *document, url string) {
 	if strings.HasPrefix(url, "#") {
-		d.md.Anchor = url
-		d.md.AnchorVersion++
+		if d.mdView != nil {
+			d.mdView.ScrollToAnchor(url)
+		}
 		return
 	}
 	raw, frag, _ := strings.Cut(url, "#")
@@ -356,6 +368,7 @@ func (a *App) checkDocuments() {
 				d.file = f
 				d.state.Buffer.Reset(f.Text)
 				d.state.ReadOnly = f.Missing
+				d.state.Refresh()
 				d.checked = ^uint64(0)
 			})
 		}()
@@ -395,99 +408,169 @@ func (a *App) codeTheme() *editor.Theme {
 	return a.code
 }
 
-func (a *App) documentView(c *ui.Context, p *preview) {
+func (a *App) documentView(p *preview) {
 	d := p.Doc
 	if d.pic != nil {
-		a.pictureView(c, p)
+		a.pictureView(p)
 		return
 	}
-	font := ui.Font{Family: a.monoFont(), Size: max(12, a.state.FontSize-1)}
+	model := currentModel()
 	popup := p == a.popup
-	header := ui.Row(c).Height(34).Shrink(0).Padding(0, 4, 0, 12).Gap(8)
-	// Keep the header above the editor, but build the diff before reading
-	// Stats: DiffView registers the window that receives its background
-	// comparison. Stats on an unseen buffer would compare synchronously.
-	if p.Changes != nil {
-		p.Changes.Font, p.Changes.Theme, p.Changes.Wrap = font, a.codeTheme(), a.state.WordWrap
-		editor.DiffView(c, p.Changes).Grow(1).FillWidth().MinHeight(0)
-	} else if isMarkdown(d.Path) && !d.source {
-		a.markdownView(c, d)
-	} else {
-		d.state.Font, d.state.Theme, d.state.SoftWrap = font, a.codeTheme(), a.state.WordWrap
-		editor.View(c, &d.state).Grow(1).FillWidth().MinHeight(0)
-	}
+	header := ui.Row().Style(s.Height(34), s.NoShrink(true), s.Padding(0, 4, 0, 12), s.Gap(8))
+	modelSection(func() any { return []any{p.Changes, isMarkdown(d.Path) && !d.source} }, func() {
+		type appearance struct {
+			Font           editor.Font
+			Theme          *editor.Theme
+			Wrap, ReadOnly bool
+			Layout         editor.DiffLayout
+		}
+		options := modelValue(func() appearance {
+			v := appearance{Font: editor.Font{Family: a.monoFont(), Size: max(12, a.state.FontSize-1)}, Theme: a.codeTheme(), Wrap: a.state.WordWrap, ReadOnly: d.state.ReadOnly}
+			if p.Changes != nil {
+				v.Layout = p.Changes.Layout
+			}
+			return v
+		})
+		if p.Changes != nil {
+			st := p.Changes
+			ui.Watch(options.Get, func(v, _ appearance) { st.Font, st.Theme, st.Wrap = v.Font, v.Theme, v.Wrap; st.Refresh() })
+			editor.DiffView(st).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).ObserveInput(func(ui.InputEvent) { model.schedule() }).OnChange(model.schedule)
+		} else if isMarkdown(d.Path) && !d.source {
+			a.markdownView(d)
+		} else {
+			ui.Watch(options.Get, func(v, _ appearance) {
+				d.state.Font, d.state.Theme, d.state.SoftWrap = v.Font, v.Theme, v.Wrap
+				d.state.Refresh()
+			})
+			editor.View(&d.state).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).ObserveInput(func(ui.InputEvent) { model.schedule() }).OnChange(model.schedule)
+		}
+	})
+
 	header.Children(func() {
 		if popup {
-			fileGlyph(c, d.Path, 14)
-			ui.Text(c, p.Title).FontSize(textBody).FontWeight(600).SingleLine().Shrink(0)
+			fileGlyph(d.Path, 14)
+			ui.Text(modelValue(func() string {
+				return p.Title
+			})).Style(themeStyle(func() s.Attr {
+				return s.FontSize(textBody)
+			}), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true))
 		}
 		shown := a.shortPath(d.Path)
 		if d.revPath != "" {
 			shown = d.revPath
 		}
-		ui.Text(c, shown).Font(a.monoFont()).FontSize(textSmall).TextColor(faint).SingleLine().Shrink(1).MinWidth(0).Tooltip(d.Path)
-		if d.dirty() {
-			ui.Box(c).Size(7, 7).Radius(4).Background(muted).Shrink(0).Tooltip(T("Unsaved"))
-		}
-		if d.stale {
-			ui.Text(c, T("Changed on disk")).FontSize(textSmall).TextColor(yellow).Shrink(0)
-		}
-		ui.Box(c).Grow(1)
-		if p.Changes != nil {
-			if added, deleted := p.Changes.Stats(); added+deleted > 0 {
-				ui.Textf(c, "+%d", added).FontSize(textSmall).TextColor(green).Font(a.monoFont())
-				ui.Textf(c, "-%d", deleted).FontSize(textSmall).TextColor(red).Font(a.monoFont())
-			}
-			iconButton(c, "diff-layout", "split", T("Side by side or inline")).Size(26, 26).OnClick(func() {
-				if p.Changes.Layout == editor.DiffSplit {
-					p.Changes.Layout = editor.DiffUnified
-				} else {
-					p.Changes.Layout = editor.DiffSplit
+		ui.Text(shown).Style(s.Font(modelValue(a.monoFont)), themeStyle(func() s.Attr {
+			return s.FontSize(textSmall)
+		}), themeStyle(func() s.Attr {
+			return s.TextColor(faint)
+		}), s.SingleLine(true), s.Shrink(1), s.MinWidth(0)).Tooltip(modelValue(
+			func() string {
+				return d.Path
+			}))
+		modelShow(func() bool {
+			return d.dirty()
+		}, func() {
+			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), themeStyle(func() s.Attr {
+				return s.Background(muted)
+			}), s.NoShrink(true)).Tooltip(T("Unsaved"))
+		})
+		modelShow(
+			func() bool {
+				return d.stale
+			}, func() {
+				ui.Text(T("Changed on disk")).Style(themeStyle(func() s.Attr {
+					return s.FontSize(textSmall)
+				}), themeStyle(func() s.Attr {
+					return s.TextColor(yellow)
+				}), s.NoShrink(true))
+			})
+		ui.Box().Style(s.Grow(1))
+		modelShow(
+			func() bool {
+				return p.Changes != nil
+			}, func() {
+				ui.Show(func() bool { added, deleted := p.Changes.Stats(); return added+deleted > 0 }, func() {
+					ui.Text(func() string { added, _ := p.Changes.Stats(); return fmt.Sprintf("+%d", added) }).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(green)
+					}), s.Font(modelValue(a.monoFont)))
+					ui.Text(func() string { _, deleted := p.Changes.Stats(); return fmt.Sprintf("-%d", deleted) }).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(red)
+					}), s.Font(modelValue(a.monoFont)))
+				})
+				iconButton("diff-layout", "split", T("Side by side or inline")).Style(s.Width(26), s.Height(26)).OnClick(modelAction(func() {
+					if p.Changes.Layout == editor.DiffSplit {
+						p.Changes.Layout = editor.DiffUnified
+					} else {
+						p.Changes.Layout = editor.DiffSplit
+					}
+				}))
+			})
+		modelShow(func() bool {
+			return p.Changes == nil && isMarkdown(d.Path)
+		}, func() {
+			modelDynamic(func() bool { return d.source }, func(bool) {
+				ic, label := "code", T("Show source")
+				if d.source {
+					ic, label = "eye", T("Show preview")
 				}
+				iconButton("markdown-mode", ic, label).Style(s.Width(26), s.Height(26)).OnClick(modelAction(func() {
+					d.source = !d.source
+					a.state.MarkdownSource = d.source
+					a.save()
+				}))
 			})
-		}
-		if p.Changes == nil && isMarkdown(d.Path) {
-			ic, label := "code", T("Show source")
-			if d.source {
-				ic, label = "eye", T("Show preview")
+		})
+		modelSection(func() any { return []any{d.rev, d.state.ReadOnly, d.dirty(), a.state.AutoSave, d.stale} }, func() {
+			if d.rev != "" {
+				label, hint := d.rev, T("The commit's version, read-only")
+				if d.rev == "index" {
+					label, hint = T("Staged changes"), T("Staged version, read-only")
+				}
+				ui.Text(label).Style(s.Font(modelValue(a.monoFont)), themeStyle(func() s.Attr {
+					return s.FontSize(textSmall)
+				}), themeStyle(func() s.Attr {
+					return s.TextColor(accentInk)
+				})).Tooltip(hint)
+			} else if d.state.ReadOnly {
+				ui.Text(T("Deleted")).Style(themeStyle(func() s.Attr {
+					return s.FontSize(textSmall)
+				}), themeStyle(func() s.Attr {
+					return s.TextColor(faint)
+				}))
+			} else if d.dirty() && (!a.state.AutoSave || d.stale) {
+				button("save", T("Save")).Style(s.Height(heightSmall)).Tooltip(cmdShortcut("S")).OnClick(modelAction(func() { a.saveDocument(d, false) }))
 			}
-			iconButton(c, "markdown-mode", ic, label).Size(26, 26).OnClick(func() {
-				d.source = !d.source
-				a.state.MarkdownSource = d.source
-				a.save()
-			})
-		}
-		if d.rev != "" {
-			label, hint := d.rev, T("The commit's version, read-only")
-			if d.rev == "index" {
-				label, hint = T("Staged changes"), T("Staged version, read-only")
-			}
-			ui.Text(c, label).Font(a.monoFont()).FontSize(textSmall).TextColor(accentInk).Tooltip(hint)
-		} else if d.state.ReadOnly {
-			ui.Text(c, T("Deleted")).FontSize(textSmall).TextColor(faint)
-		} else if d.dirty() && (!a.state.AutoSave || d.stale) {
-			button(c, "save", T("Save")).Height(heightSmall).Tooltip(cmdShortcut("S")).OnClick(func() { a.saveDocument(d, false) })
-		}
+		})
 		if popup {
-			a.openDocumentButton(c, d)
-			iconButton(c, "popup-close", "close", Tf("Close %s", p.Title)).Size(26, 26).OnClick(a.closePopup)
+			a.openDocumentButton(d)
+			iconButton("popup-close", "close", modelValue(func() string {
+				return Tf("Close %s", p.Title)
+			})).Style(s.Width(26), s.Height(26)).OnClick(modelAction(a.closePopup))
 		}
 	})
 }
 
 // Open the saved file through the OS association. A commit snapshot has no
 // matching file on disk, so it must not silently open the working copy.
-func (a *App) openDocumentButton(c *ui.Context, d *document) {
-	if d.rev != "" {
-		return
-	}
-	b := iconButton(c, "open-default", "external", T("Open with default app")).Size(26, 26).
-		Disabled(d.file.Missing || d.Path == "").OnClick(func() {
-		a.openTarget(linkTarget{Path: d.Path, System: true})
+func (a *App) openDocumentButton(d *document) {
+	modelDynamic(func() bool { return d.rev != "" }, func(bool) {
+		if d.rev != "" {
+			return
+		}
+		b := iconButton("open-default", "external", T("Open with default app")).Style(s.Width(26), s.Height(26)).
+			Disabled(modelValue(func() bool {
+				return d.file.Missing || d.Path == ""
+			})).OnClick(modelAction(func() {
+			a.openTarget(linkTarget{Path: d.Path, System: true})
+		}))
+		if d.dirty() {
+			b.Tooltip(T("Open the saved file with the default app"))
+		}
 	})
-	if d.dirty() {
-		b.Tooltip(T("Open the saved file with the default app"))
-	}
 }
 
 // shortPath is a file's path within the project, or its full path when it

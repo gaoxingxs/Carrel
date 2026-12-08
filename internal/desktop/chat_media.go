@@ -9,59 +9,80 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // modeSwitch floats at the pane's top right, over whichever view is in
 // front, so neither gives up a row to it: Terminal, then Chat. Inline, it
 // sits in a split pane's header instead.
-func (a *App) modeSwitch(c *ui.Context, v *chatView, inline bool) {
-	v.mode = 1
+func (a *App) modeSwitch(v *chatView, inline bool) {
+	initial := 1
 	if v.terminal {
-		v.mode = 0
+		initial = 0
 	}
-	parts := ui.SegmentedBase(c.Key("mode-switch"), &v.mode, 2)
-	track := parts.Track.Height(26).Padding(2).Gap(2).Radius(13).AlignItems(ui.Stretch).Shrink(0).Background(gray.step(1)).Border(1, edge)
-	if dark {
-		track.Background(gray.step(3))
-	}
-	// Both views use the terminal's compact size and position, keeping
-	// the segments steady under the pointer when switching views.
-	if inline {
-		track.Background(gray.step(3))
-		if dark {
-			track.Background(gray.step(1))
+	mode := ui.NewSignal(initial)
+	syncMode := func() {
+		if v.terminal {
+			mode.Set(0)
+		} else {
+			mode.Set(1)
 		}
-	} else {
-		track.Absolute().Top(6).Right(8).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, shadowAlpha()*.8))
 	}
-	track.Transition(ui.ElementTransition{Size: true, Position: true, Colors: true, Animation: &slide})
+	ui.Watch(modelValue(func() bool { return v.terminal }).Get, func(_, _ bool) { syncMode() })
+	m := currentModel()
+	ui.Watch(mode.Get, func(value, _ int) {
+		v.mode, v.terminal = value, value == 0
+		if !v.terminal {
+			v.pickerTerminal = false
+		}
+		m.schedule()
+	})
+	parts := ui.SegmentedBase(mode)
+	track := parts.Group.Key("mode-switch").Style(style.Height(26), style.Padding(2), style.Gap(2), style.Radius(13), style.Align(style.Stretch), style.Shrink(0), themeStyle(func() style.Attr {
+		return style.Background(gray.step(1))
+	}), style.BorderWidth(1), themeStyle(func() style.Attr {
+		return style.BorderColor(edge)
+	}))
+	track.Style(themeStyle(func() style.Attr {
+		step := 1
+		if dark != inline {
+			step = 3
+		}
+		return style.Background(gray.step(step))
+	}))
+	if !inline {
+		track.Style(style.Position(style.Absolute), style.Top(6), style.Right(8), themeStyle(func() style.Attr {
+			return style.Shadow(style.BoxShadow{Y: 4, Blur: 14, Color: style.RGBA(0, 0, 0, shadowAlpha()*.8)})
+		}))
+	}
+
 	track.Children(func() {
-		for i, m := range [...]struct{ icon, label string }{{"terminal", T("Terminal")}, {"chat", T("Chat")}} {
-			on := i == v.mode
-			e := parts.Segment(i).Label(m.label).Tooltip(m.label).Padding(0, 8, 0, 6).Gap(5).Center().Radius(11).TextColor(muted)
-			if on || e.Hovered() {
-				e.TextColor(fg)
-			}
-			e.Transition(fade).Children(func() {
-				if on {
-					thumb := ui.Box(c.Key("thumb")).Absolute().Fill().Radius(11).IgnoreInput(true).ZIndex(-1).
-						Transition(ui.ElementTransition{Animation: &slide, Match: segmentMark(track.ID())})
-					if dark {
-						thumb.Background(gray.step(5))
-					} else {
-						thumb.Background(gray.step(map[bool]int{true: 1, false: 3}[inline])).Border(1, edge)
-					}
-				}
-				icon(c, m.icon).Size(13, 13)
-				ui.Text(c.Key("name"), m.label).FontSize(textSmall).FontWeight(500).SingleLine()
+		for i, label := range [...]struct{ icon, label string }{{"terminal", T("Terminal")}, {"chat", T("Chat")}} {
+			on := ui.NewMemo(func() bool { return mode.Get() == i })
+			parts.Segment().Label(label.label).Tooltip(label.label).Style(style.Padding(0, 8, 0, 6), style.Gap(5), style.Align(style.Center), style.Justify(style.Center), style.Radius(11), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}), themeStyle(func() style.Attr {
+				return style.Hover(style.TextColor(fg))
+			}), themeStyle(func() style.Attr {
+				return style.Checked(style.TextColor(fg))
+			}), fade).Children(func() {
+				ui.Show(on, func() {
+					thumb := ui.Box().Key("thumb").Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill), style.Radius(11), style.ZIndex(-1), ui.Animate(&ui.Transition{Animation: slide, Position: true, Size: true, Match: segmentMark(track.ID())})).IgnoreInput(true)
+					thumb.Style(themeStyle(func() style.Attr {
+						if dark {
+							return style.Of(style.Background(gray.step(5)), style.BorderWidth(0))
+						}
+						return style.Of(style.Background(gray.step(map[bool]int{true: 1, false: 3}[inline])), style.BorderWidth(1), style.BorderColor(edge))
+					}))
+				})
+				icon(label.icon).Style(style.Width(13), style.Height(13))
+				ui.Text(label.label).Key("name").Style(themeStyle(func() style.Attr {
+					return style.FontSize(textSmall)
+				}), style.FontWeight(500), style.SingleLine(true))
 			})
 		}
 	})
-	v.terminal = v.mode == 0
-	if !v.terminal {
-		v.pickerTerminal = false
-	}
 }
 
 // railStep is the room each of your messages takes on the rail.
@@ -71,88 +92,98 @@ const railStep = 9
 // minimap: the one you are reading lit, each as long as its message.
 // Hovering opens their first lines beside it, the one pointed at selected
 // in both; a click goes there.
-func (a *App) chatRail(c *ui.Context, v *chatView) {
-	n := len(v.users)
-	if n < 2 {
-		return
-	}
-	at := v.currentUser()
-	rail := ui.Row(c.Key("chat-rail")).Absolute().Right(4).TopPercent(50).TranslatePercent(0, -50).Gap(6).AlignItems(ui.Center)
-	// The list opens after a beat, so that a pointer passing by to the
-	// scroll bar does not open it.
-	since := ui.Local(rail, "hover", func() time.Time { return time.Time{} })
-	// point is the message last pointed at, on a mark or in the list. The
-	// list centers on the last mark pointed at, so it holds still while the
-	// pointer moves over it. Both are -1 once the pointer leaves.
-	point := ui.Local(rail, "point", func() int { return -1 })
-	center := ui.Local(rail, "center", func() int { return -1 })
-	open := false
-	if rail.Hovered() {
-		if since.IsZero() {
-			*since = c.Now()
-		}
-		if c.Now().Sub(*since) < 140*time.Millisecond {
-			c.Invalidate()
-		} else {
-			open = true
-		}
-	} else {
-		*since = time.Time{}
-		*point, *center = -1, -1
-	}
-	pointAt := func(k int, mark bool) {
-		if *point == k && (!mark || *center == k) {
-			return
-		}
-		*point = k
-		if mark {
-			*center = k
-		}
-		// The list was laid out before the marks: show it again.
-		c.Invalidate()
-	}
-	// As many marks as a little over half the pane holds, around the one
-	// being read.
-	room := 24
-	if pane := v.list.Bounds(c); pane.H > 0 {
-		room = max(8, int(pane.H*.6/railStep))
-	}
-	first := 0
-	if n > room {
-		first = min(max(at-room/2, 0), n-room)
-	}
-	last := min(n, first+room)
-	rail.Children(func() {
-		if open {
-			a.railCard(c, v, at, *point, *center, func(k int) { pointAt(k, false) })
-		}
-		ui.Column(c.Key("rail-marks")).Padding(6, 4).AlignItems(ui.End).Children(func() {
-			for k := first; k < last; k++ {
-				mark := ui.ButtonBase(c.Key(k)).Label(chatAnchorLabel(v, k)).Height(railStep).Width(22).Justify(ui.End).AlignItems(ui.Center)
-				if mark.Hovered() {
-					pointAt(k, true)
-				}
-				mark.Children(func() {
-					// Longer messages, longer marks: the rail reads as a map.
-					w := 6 + min(float32(len(v.userRef(k).Preview))/24, 8)
-					col := faint.Alpha(.6)
-					switch {
-					case k == at:
-						w, col = 18, accent
-					case k == *point:
-						w, col = w+4, fg.Alpha(.7)
-					}
-					bar := ui.Box(c.Key("bar")).Height(2).Radius(1).Background(col).Transition(fade)
-					bar.Width(bar.AnimateTo("w", w, ui.Snappy))
-				}).OnClick(func() { v.jumpUser(k) })
+func (a *App) chatRail(v *chatView) {
+	c, m := ui.Current(), currentModel()
+	ui.Show(modelValue(func() bool { return len(v.users) >= 2 }), func() {
+		open, point, center := ui.NewSignal(false), ui.NewSignal(-1), ui.NewSignal(-1)
+		rail := ui.Row().Key("chat-rail").Style(style.Position(style.Absolute), style.Right(4), style.Top(style.Percent(50)), style.Gap(6), style.Align(style.Center), style.TranslatePercent(0, -50))
+		var cancel func()
+		stop := func() {
+			if cancel != nil {
+				cancel()
+				cancel = nil
 			}
+		}
+		ui.OnCleanup(stop)
+		rail.OnHover(func(in bool) {
+			stop()
+			if in {
+				cancel = c.After(140*time.Millisecond, func() { open.Set(true) })
+			} else {
+				open.Set(false)
+				point.Set(-1)
+				center.Set(-1)
+			}
+		})
+		at := modelValue(v.currentUser)
+		pointAt := func(k int, mark bool) {
+			point.Set(k)
+			if mark {
+				center.Set(k)
+			}
+		}
+		rail.Children(func() {
+			ui.Show(open, func() {
+				ui.Dynamic(func() {
+					m.version.Get()
+					a.railCard(v, at.Get(), point.Get(), center.Get(), func(k int) { pointAt(k, false) })
+				})
+			})
+			ui.Column().Key("rail-marks").Style(style.Padding(6, 4), style.Align(style.End)).Children(func() {
+				ui.For(func() []int {
+					m.version.Get()
+					n, current, room := len(v.users), at.Get(), 24
+					if v.list.view != nil {
+						if h := v.list.view.Size().Get().Height; h > 0 {
+							room = max(8, int(h*.6/railStep))
+						}
+					}
+					first := 0
+					if n > room {
+						first = min(max(current-room/2, 0), n-room)
+					}
+					items := make([]int, min(n, first+room)-first)
+					for i := range items {
+						items[i] = first + i
+					}
+					return items
+				}, func(k int) int { return k }, func(k int) {
+					mark := ui.ButtonBase().Key(k).Label(chatAnchorLabel(v, k)).Style(style.Height(railStep), style.Width(22), style.Justify(style.End), style.Align(style.Center))
+					mark.OnHover(func(in bool) {
+						if in {
+							pointAt(k, true)
+						}
+					})
+					mark.Children(func() {
+						ui.Box().Key("bar").Style(style.Height(2), style.Radius(1), style.Width(func() float32 {
+							m.version.Get()
+							w := 6 + min(float32(len(v.userRef(k).Preview))/24, 8)
+							if k == at.Get() {
+								return 18
+							}
+							if k == point.Get() {
+								return w + 4
+							}
+							return w
+						}), style.Background(func() style.Color {
+							if k == at.Get() {
+								return accent
+							}
+							if k == point.Get() {
+								return fg.Alpha(.7)
+							}
+							return faint.Alpha(.6)
+						}), ui.Animate(&ui.Transition{Animation: ui.Snappy, Width: true, Colors: true}))
+					}).OnClick(modelAction(func() { v.jumpUser(k) }))
+				})
+			})
 		})
 	})
 }
 
 // railCard lists your messages around center, else the one being read
 // (at), beside the rail: the one pointed at selected, else at.
-func (a *App) railCard(c *ui.Context, v *chatView, at, point, center int, pointAt func(int)) {
+func (a *App) railCard(v *chatView, at, point, center int, pointAt func(int)) {
 	const shown = 11
 	n := len(v.users)
 	if center < 0 {
@@ -163,36 +194,62 @@ func (a *App) railCard(c *ui.Context, v *chatView, at, point, center int, pointA
 		selected = at
 	}
 	from := min(max(center-shown/2, 0), max(n-shown, 0))
-	card := popoverLook(ui.Column(c.Key("rail-card")).Width(300)).
-		Transition(ui.ElementTransition{Duration: 140 * time.Millisecond, Enter: &ui.Motion{X: 8}, Exit: &ui.Motion{X: 8}})
+	card := popoverLook(ui.Column().Key("rail-card").Style(style.Width(300))).Style(style.Of(style.Enter(style.Opacity(0), style.X(8)), style.Exit(style.Opacity(0), style.X(8)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true})))
 	card.Children(func() {
+
 		for k := from; k < min(n, from+shown); k++ {
-			row := ui.ButtonBase(c.Key(k)).Label(chatAnchorLabel(v, k)).Height(30).FillWidth().Padding(0, 8).Gap(10).Radius(radiusControl).Background(fillHover.Alpha(0))
-			if row.Hovered() {
-				pointAt(k)
-			}
+			row := ui.ButtonBase().Key(k).Label(chatAnchorLabel(v, k)).Style(style.Height(30), style.Width(style.Fill), style.Padding(0, 8), style.Gap(10), style.Radius(radiusControl), themeStyle(func() style.Attr {
+				return style.Background(fillHover.Alpha(0))
+			}))
+			row.OnHover(func(in bool) {
+				if in {
+					pointAt(k)
+				}
+			})
 			if k == selected {
-				row.Background(fillSelected)
+				row.Style(themeStyle(func() style.Attr {
+					return style.Background(fillSelected)
+				}))
 			}
-			row.Transition(fade).Children(func() {
+			row.Style(fade).Children(func() {
 				col := faint
 				if k == at {
 					col = accentInk
 				}
-				ui.Textf(c, "%d", k+1).FontSize(textMicro).TextColor(col).Width(20).Shrink(0)
-				ui.Text(c, v.userRef(k).Preview).FontSize(textBody).SingleLine().Grow(1).MinWidth(0)
-			}).OnClick(func() { v.jumpUser(k) })
+				ui.Textf("%d", k+1).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textMicro)
+				}), style.TextColor(col), style.Width(20), style.NoShrink(true))
+				ui.Text(modelValue(func() string {
+					return v.userRef(k).Preview
+				})).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textBody)
+				}), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+			}).OnClick(modelAction(func() { v.jumpUser(k) }))
 		}
-		ui.Box(c).Height(1).FillWidth().Margin(3, 4).Background(edge)
-		s := ui.ButtonBase(c.Key("rail-search")).Label(T("User messages")).Height(28).Padding(0, 8).Gap(8).Radius(radiusControl).TextColor(faint).Background(fillHover.Alpha(0))
-		if s.Hovered() {
-			s.Background(fillHover).TextColor(fg)
-		}
-		s.Transition(fade).Children(func() {
-			icon(c, "search").Size(12, 12)
-			ui.Text(c, T("Search conversation")).FontSize(textSmall).Grow(1)
-			ui.Text(c, shortcut("F")).FontSize(textMicro)
-		}).OnClick(v.showAnchors)
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Margin(3, 4), themeStyle(func() style.Attr {
+			return style.Background(edge)
+		}))
+		s := ui.ButtonBase().Key("rail-search").Label(T("User messages")).Style(style.Height(28), style.Padding(0, 8), style.Gap(8), style.Radius(radiusControl), themeStyle(func() style.Attr {
+			return style.TextColor(faint)
+		}), themeStyle(func() style.Attr {
+			return style.Background(fillHover.Alpha(0))
+		}))
+		s.Style(themeStyle(func() style.
+			Attr {
+			return style.Hover(
+
+				style.Background(fillHover), style.TextColor(fg))
+		}))
+
+		s.Style(fade).Children(func() {
+			icon("search").Style(style.Width(12), style.Height(12))
+			ui.Text(T("Search conversation")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textSmall)
+			}), style.Grow(1))
+			ui.Text(shortcut("F")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textMicro)
+			}))
+		}).OnClick(modelAction(v.showAnchors))
 	})
 }
 
@@ -350,18 +407,18 @@ func (a *App) chatThumbFor(v *chatView, p chatPic) *chatThumb {
 
 // chatPictures shows a message's images as a row of thumbnails, each at its
 // proportions, as large as fits in a row; a click looks at it closely.
-func (a *App) chatPicturesRow(c *ui.Context, v *chatView, pics []chatPic) {
+func (a *App) chatPicturesRow(v *chatView, pics []chatPic) {
 	if len(pics) == 0 {
 		return
 	}
-	ui.Row(c.Key("pictures")).Wrap().Gap(8).FillWidth().Children(func() {
+	ui.Row().Key("pictures").Style(style.Wrap(true), style.Gap(8), style.Width(style.Fill)).Children(func() {
 		for _, p := range pics {
-			a.chatPicture(c, v, p)
+			a.chatPicture(v, p)
 		}
 	})
 }
 
-func (a *App) chatPicture(c *ui.Context, v *chatView, p chatPic) {
+func (a *App) chatPicture(v *chatView, p chatPic) {
 	const maxW, maxH, minSide = 420, 220, 48
 	w, h := p.w, p.h
 	if w <= 0 || h <= 0 {
@@ -370,36 +427,69 @@ func (a *App) chatPicture(c *ui.Context, v *chatView, p chatPic) {
 	s := min(1, min(maxW/w, maxH/h))
 	w, h = max(w*s, minSide), max(h*s, minSide)
 	t := a.chatThumbFor(v, p)
-	cell := ui.ButtonBase(c.Key(p.key)).Label(p.title()).Tooltip(p.title()).Size(w, h).Radius(radiusSurface).Clip().
-		Background(fillHover).Border(1, edge)
-	handle := ui.Local(cell, "lb-handle", func() ui.Handle { return ui.Handle{} })
-	cell.Bind(handle)
-	hovered := cell.Hovered()
-	if hovered {
-		cell.Border(1, controlBorderHover)
-	}
-	cell.Transition(fade).Children(func() {
-		switch {
-		case t.src != nil:
-			img := ui.Image(c.Key("thumb"), t.src).Absolute().Fill().Fit(ui.Cover).
-				Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Enter: &ui.Motion{}})
-			zoom := img.AnimateTo("hover", map[bool]float32{true: 1.03, false: 1}[hovered], ui.Snappy)
-			img.Scale(zoom, zoom)
-		case t.failed:
-			ui.Column(c).Fill().Center().Gap(6).Children(func() {
-				icon(c, "image").Size(18, 18).TextColor(faint)
-				ui.Text(c, p.title()).FontSize(textSmall).TextColor(faint).SingleLine().MaxWidth(w - 16)
-			})
-		}
-	}).OnClick(func() {
+	cell := ui.ButtonBase().Key(p.key).Label(modelValue(func() string {
+		return p.title()
+	})).Tooltip(modelValue(func() string {
+		return p.title()
+	})).Style(style.Width(w), style.Height(h), style.Radius(radiusSurface), style.Overflow(style.Clip), themeStyle(func() style.Attr {
+		return style.Background(fillHover)
+	}), style.BorderWidth(1), themeStyle(func() style.Attr {
+		return style.BorderColor(edge)
+	}))
+	hovered := ui.NewSignal(false)
+	cell.OnHover(hovered.Set).Style(themeStyle(func() style.Attr {
+		return style.Hover(style.BorderColor(controlBorderHover))
+	}))
+	cell.Style(fade).Children(func() {
+		ui.DynamicOn(modelValue(func() struct {
+			src    ui.ImageSource
+			failed bool
+		} {
+			return struct {
+				src    ui.ImageSource
+				failed bool
+			}{t.src, t.failed}
+		}).Get, func(_ struct {
+			src    ui.ImageSource
+			failed bool
+		}) {
+			switch {
+			case t.src != nil:
+				img := ui.Image(func() ui.ImageSource {
+					return t.src
+				}).Fit(ui.Cover).Key("thumb").Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill)).Style(style.Of(style.Enter(style.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond}, Position: true, Size: true, Colors: true, Shadow: true, Opacity: true, Pose: true})))
+
+				zoom := ui.AnimateTo(func() float32 {
+					if hovered.Get() {
+						return 1.03
+					}
+					return 1
+				}, ui.Snappy)
+				img.Style(style.Scale(zoom.Get))
+			case t.failed:
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
+					icon("image").Style(style.Width(18), style.Height(18), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}))
+					ui.Text(modelValue(func() string {
+						return p.title()
+					})).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					}), style.SingleLine(true), style.MaxWidth(w-16))
+				})
+			}
+		})
+	}).OnClick(modelAction(func() {
 		if t.src == nil {
 			return
 		}
-		a.openLightboxFrom(p.key, p.title(), t.src, p.w, p.h, cell.Bounds(), *handle, func() (*picture, error) {
+		a.openLightboxFrom(p.key, p.title(), t.src, p.w, p.h, cell.Bounds(), cell, func() (*picture, error) {
 			if p.data != nil {
 				return decodePicture(p.data, p.svg)
 			}
 			return readPictureFile(p.path)
 		})
-	})
+	}))
 }

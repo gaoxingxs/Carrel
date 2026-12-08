@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,31 +18,31 @@ import (
 // radius rad, inside the icon's square r.
 type look struct {
 	ground                  func(p *ui.Painter, r, box ui.Rect, rad float32)
-	inkTop, inkLow          ui.Color
-	foldTop, foldLow        ui.Color
-	shadow                  ui.Color
+	inkTop, inkLow          style.Color
+	foldTop, foldLow        style.Color
+	shadow                  style.Color
 	shadowAlpha, shadowBlur float32
 	shadowDrop              float32
 	// edge outlines the tile of a small icon, a pixel wide, so that it
 	// shows on a window of its own color.
-	edge ui.Color
+	edge style.Color
 }
 
 // layered are the icons drawn as ground, shadow and mark composited, by name.
 var layered = map[string]look{
 	"fold": {
 		ground: lightGround,
-		inkTop: ui.Hex("#2f27ad"), inkLow: ui.Hex("#1c1670"),
-		foldTop: ui.Hex("#a3a9ff"), foldLow: ui.Hex("#6d73f2"),
-		shadow: ui.Hex("#1a1660"), shadowAlpha: .10, shadowBlur: 44, shadowDrop: 14,
-		edge: ui.Hex("#5b5e80").Alpha(.20),
+		inkTop: style.Hex("#2f27ad"), inkLow: style.Hex("#1c1670"),
+		foldTop: style.Hex("#a3a9ff"), foldLow: style.Hex("#6d73f2"),
+		shadow: style.Hex("#1a1660"), shadowAlpha: .10, shadowBlur: 44, shadowDrop: 14,
+		edge: style.Hex("#5b5e80").Alpha(.20),
 	},
 	"fold-dark": {
 		ground: darkGround,
-		inkTop: ui.Hex("#8f96ff"), inkLow: ui.Hex("#5a5ff0"),
-		foldTop: ui.Hex("#e4e6ff"), foldLow: ui.Hex("#b6bbff"),
-		shadow: ui.Hex("#000000"), shadowAlpha: .55, shadowBlur: 30, shadowDrop: 26,
-		edge: ui.Hex("#ffffff").Alpha(.14),
+		inkTop: style.Hex("#8f96ff"), inkLow: style.Hex("#5a5ff0"),
+		foldTop: style.Hex("#e4e6ff"), foldLow: style.Hex("#b6bbff"),
+		shadow: style.Hex("#000000"), shadowAlpha: .55, shadowBlur: 30, shadowDrop: 26,
+		edge: style.Hex("#ffffff").Alpha(.14),
 	},
 }
 
@@ -51,23 +52,23 @@ func lightGround(p *ui.Painter, r, box ui.Rect, rad float32) {
 	s := r.W / grid
 	p.ClipPath(tilePath(box, rad, 0), func() {
 		p.FillGradient(box, ui.LinearGradient{Angle: 180, Oklab: true, Stops: []ui.GradientStop{
-			stop(ui.Hex("#f5f5fa"), 0),
-			stop(ui.Hex("#eeeff7"), .50),
-			stop(ui.Hex("#e6e7f1"), .82),
-			stop(ui.Hex("#d8dae8"), 1),
+			stop(style.Hex("#f5f5fa"), 0),
+			stop(style.Hex("#eeeff7"), .50),
+			stop(style.Hex("#e6e7f1"), .82),
+			stop(style.Hex("#d8dae8"), 1),
 		}}, 0)
 		// Light from above, and the dark gathering at the foot.
 		p.FillRadialGradient(box, ui.RadialGradient{
 			Center: ui.Point{X: .5, Y: 0}, Radius: 760 * s,
-			Stops: []ui.GradientStop{stop(ui.Hex("#ffffff").Alpha(.75), 0), stop(ui.Hex("#ffffff").Alpha(0), 1)},
+			Stops: []ui.GradientStop{stop(style.Hex("#ffffff").Alpha(.75), 0), stop(style.Hex("#ffffff").Alpha(0), 1)},
 		}, 0)
 		p.FillRadialGradient(box, ui.RadialGradient{
 			Center: ui.Point{X: .5, Y: 1.12}, Radius: 640 * s,
-			Stops: []ui.GradientStop{stop(ui.Hex("#2a2768").Alpha(.06), 0), stop(ui.Hex("#2a2768").Alpha(0), 1)},
+			Stops: []ui.GradientStop{stop(style.Hex("#2a2768").Alpha(.06), 0), stop(style.Hex("#2a2768").Alpha(0), 1)},
 		}, 0)
 	})
-	p.StrokePath(tilePath(box, rad, 1.5*s), 3*s, ui.Hex("#ffffff").Alpha(.7))
-	p.StrokePath(tilePath(box, rad, .5*s), 1*s, ui.Hex("#5b5e80").Alpha(.18))
+	p.StrokePath(tilePath(box, rad, 1.5*s), 3*s, style.Hex("#ffffff").Alpha(.7))
+	p.StrokePath(tilePath(box, rad, .5*s), 1*s, style.Hex("#5b5e80").Alpha(.18))
 }
 
 // darkGround is the same tile at night: deep indigo, darkest at its foot.
@@ -75,16 +76,16 @@ func darkGround(p *ui.Painter, r, box ui.Rect, rad float32) {
 	s := r.W / grid
 	p.ClipPath(tilePath(box, rad, 0), func() {
 		p.FillGradient(box, ui.LinearGradient{Angle: 180, Oklab: true, Stops: []ui.GradientStop{
-			stop(ui.Hex("#2b2d45"), 0),
-			stop(ui.Hex("#1b1c2e"), .55),
-			stop(ui.Hex("#08080f"), 1),
+			stop(style.Hex("#2b2d45"), 0),
+			stop(style.Hex("#1b1c2e"), .55),
+			stop(style.Hex("#08080f"), 1),
 		}}, 0)
 		p.FillRadialGradient(box, ui.RadialGradient{
 			Center: ui.Point{X: .5, Y: 0}, Radius: 760 * s,
-			Stops: []ui.GradientStop{stop(ui.Hex("#a9b0ff").Alpha(.16), 0), stop(ui.Hex("#a9b0ff").Alpha(0), 1)},
+			Stops: []ui.GradientStop{stop(style.Hex("#a9b0ff").Alpha(.16), 0), stop(style.Hex("#a9b0ff").Alpha(0), 1)},
 		}, 0)
 	})
-	p.StrokePath(tilePath(box, rad, 1.5*s), 3*s, ui.Hex("#ffffff").Alpha(.12))
+	p.StrokePath(tilePath(box, rad, 1.5*s), 3*s, style.Hex("#ffffff").Alpha(.12))
 }
 
 // The mark is drawn at markScale about the icon's middle, raised a little so
@@ -215,15 +216,15 @@ func (l look) mark(d mpen) {
 // silhouette is the mark in black, for its shadow.
 func silhouette(d mpen) {
 	p := d.p
-	p.FillPath(d.body(), ui.Hex("#000000"))
-	p.Fill(d.cursor(), ui.Hex("#000000"), d.len(8))
+	p.FillPath(d.body(), style.Hex("#000000"))
+	p.Fill(d.cursor(), style.Hex("#000000"), d.len(8))
 }
 
 // render paints the ground, lays the mark's blurred shadow on it, then the
 // mark: the renderer has no blur of paths, so the shadow is made here.
 func (l look) render(size int) *image.RGBA {
 	draw := func(fn func(*ui.Painter, ui.Rect)) *image.RGBA {
-		return ui.Render(func(c *ui.Context) { ui.Box(c).Fill().Draw(fn) }, size, size, 1)
+		return ui.Render(func() { ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(fn) }, size, size, 1)
 	}
 	ground := draw(func(p *ui.Painter, r ui.Rect) { box, rad := tile(r); l.ground(p, r, box, rad) })
 	marked := draw(func(p *ui.Painter, r ui.Rect) { box, rad := tile(r); l.ground(p, r, box, rad); l.mark(markPen(p, r)) })

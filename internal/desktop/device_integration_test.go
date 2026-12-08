@@ -41,12 +41,13 @@ func deviceCoreServer(t *testing.T, a *App, name, address string) *remote.Server
 }
 
 func TestDeviceCoreLifecycleEndToEnd(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" || os.Getenv("MYGO_GHOSTTY_VT") == "" {
 		t.Skip("requires native terminal and controlled core")
 	}
 	target, s := deviceCoreTarget(t, "Target")
 	a := testApp(t)
-	tt := ui.NewTester(func(c *ui.Context) { target.drain(); a.view(c) }, 1100, 780)
+	tt := newTester(t, func() { mountTestApp(target); a.view() }, 1100, 780)
 	id := pairDeviceUI(t, a, tt, s)
 	v := a.deviceView()
 	waitUI(t, tt, func() bool { return a.deviceCanOperate(v) })
@@ -97,6 +98,7 @@ func TestDeviceCoreLifecycleEndToEnd(t *testing.T) {
 // Opt-in real App/core hosts for browser acceptance. Separate data directories
 // and isolated Shell processes; no user's Agent executable is launched.
 func TestDeviceCorePhoneBrowserFixture(t *testing.T) {
+	ui.TakeTurn(t)
 	dir := os.Getenv("CARREL_CORE_PHONE_FIXTURE")
 	if dir == "" {
 		t.Skip("interactive browser fixture")
@@ -109,12 +111,12 @@ func TestDeviceCorePhoneBrowserFixture(t *testing.T) {
 	}
 	a, sa := deviceCoreTarget(t, "Core Alpha")
 	b, sb := deviceCoreTarget(t, "Core Beta")
-	tt := ui.NewTester(func(c *ui.Context) {
-		b.drain()
+	tt := newTester(t, func() {
+		mountTestApp(b)
 		if a.closing.Load() {
-			b.view(c)
+			b.view()
 		} else {
-			a.view(c)
+			a.view()
 		}
 	}, 1100, 780)
 	data, _ := json.Marshal([]string{sa.Link("http://" + sa.Addr()), sb.Link("http://" + sb.Addr())})
@@ -127,7 +129,7 @@ func TestDeviceCorePhoneBrowserFixture(t *testing.T) {
 	closed, reopened, revoked := false, false, false
 	nextReport := time.Time{}
 	for time.Now().Before(deadline) {
-		tt.Frame()
+		publishFrame(tt)
 		if _, err := os.Stat(filepath.Join(dir, "stop-all")); err == nil {
 			return
 		}

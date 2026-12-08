@@ -9,6 +9,7 @@ import (
 
 	"carrel/internal/gitrepo"
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -182,11 +183,15 @@ func (a *App) startNewConversation(projectID, agent, prompt string) error {
 
 // newChatButton is the primary "New conversation" entry at the top-left of
 // the sidebar, placed above Search.
-func (a *App) newChatButton(c *ui.Context) {
-	navButton(c, "new-chat-button", T("New conversation"), a.newChatShown()).Children(func() {
-		icon(c, "new-chat").Size(15, 15)
-		ui.Text(c, T("New conversation")).FontSize(textLabel).FontWeight(500)
-	}).OnClick(a.openNewChat).Tooltip(shortcut("L"))
+func (a *App) newChatButton() {
+	modelSection(func() any { return a.newChatShown() }, func() {
+		navButton("new-chat-button", T("New conversation"), a.newChatShown()).Children(func() {
+			icon("new-chat").Style(style.Width(15), style.Height(15))
+			ui.Text(T("New conversation")).Style(themeStyle(func() style.Attr {
+				return style.FontSize(textLabel)
+			}), style.FontWeight(500))
+		}).OnClick(modelAction(a.openNewChat)).Tooltip(shortcut("L"))
+	})
 }
 
 // generalSessions returns all conversations under Carrel's data directory,
@@ -205,200 +210,308 @@ func (a *App) generalSessions() []workspace.Session {
 
 // generalChatsSection renders projectless chats in the sidebar below Projects,
 // sharing the Projects heading typography and project add-button behavior.
-func (a *App) generalChatsSection(c *ui.Context) {
-	items := a.generalSessions()
-	ui.Column(c.Key("general-chats")).Shrink(0).Padding(4, 0, 4, 0).Gap(1).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
-		row := ui.Row(c.Key("general-chats-heading")).Height(heightRow).Shrink(0).Padding(0, 6, 0, 14).Gap(2)
-		row.Children(func() {
-			title := ui.ButtonBase(c.Key("general-title")).Label(T("Chats")).Height(heightRow).Grow(1).MinWidth(0).Justify(ui.Start).Gap(0).TextColor(muted)
-			if len(items) > 0 && title.Hovered() {
-				title.TextColor(fg)
-			}
-			title.Children(func() {
-				ui.Text(c, T("Chats")).FontSize(textBody).FontWeight(600).SingleLine()
-				if n := len(items); n > 0 {
-					ui.Box(c).Height(16).Padding(0, 5).Radius(8).Background(fg.Alpha(.06)).Center().Margin(0, 0, 0, 4).Children(func() {
-						ui.Textf(c, "%d", n).FontSize(textMicro).TextColor(faint).ContentTransition(ui.ContentTransition{Numeric: true})
-					})
+func (a *App) generalChatsSection() {
+	modelSection(func() any {
+		return []any{a.generalSessions(), a.generalCollapsed, a.showAll[workspace.GeneralProjectID], a.state.ActiveSession, a.newChatShown(), a.tasks.Open, a.usage.Open, a.preview}
+	}, func() {
+		items := a.generalSessions()
+		ui.Column().Key("general-chats").Style(style.NoShrink(true), style.Padding(4, 0, 4, 0), style.Gap(1), themeStyle(func() style.Attr {
+			return style.BorderColor(border)
+		}), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+			row := ui.Row().Key("general-chats-heading").Style(style.Height(heightRow), style.NoShrink(true), style.Padding(0, 6, 0, 14), style.Gap(2))
+			row.Children(func() {
+				title := ui.ButtonBase().Key("general-title").Label(T("Chats")).Style(style.Height(heightRow), style.Grow(1), style.MinWidth(0), style.Justify(style.Start), style.Gap(0), themeStyle(func() style.Attr {
+					return style.TextColor(muted)
+				}))
+				if len(items) > 0 {
+					title.Style(themeStyle(func() style.Attr {
+						return style.Hover(style.TextColor(fg))
+					}))
 				}
-				ui.Box(c).Grow(1)
-				if a.generalCollapsed && len(items) > 0 {
-					a.projectActivity(c, workspace.GeneralProjectID)
-				}
-			})
-			if len(items) > 0 {
-				title.OnClick(func() { a.generalCollapsed = !a.generalCollapsed })
-			}
-
-			tone := faint
-			if row.Hovered() {
-				tone = muted
-			}
-			if len(items) > 0 {
-				turn := float32(90)
-				foldLabel := T("Collapse chats")
-				if a.generalCollapsed {
-					turn = 0
-					foldLabel = T("Expand chats")
-				}
-				toneButton(c, "general-fold", foldLabel, tone, func() {
-					ic := icon(c, "chevron").Size(12, 12)
-					ic.Rotate(ic.AnimateTo("turn", turn, ui.Snappy))
-				}).Size(24, 24).OnClick(func() { a.generalCollapsed = !a.generalCollapsed })
-			}
-			a.addButton(c, "new-general-chat", T("Chats"), 24, func() bool {
-				a.selectGeneralProject()
-				return workspace.IsGeneralProject(a.state.ActiveProject)
-			})
-		})
-		if len(items) == 0 || a.generalCollapsed {
-			return
-		}
-		limit := len(items)
-		if !a.showAll[workspace.GeneralProjectID] && limit > sessionsShown {
-			limit = sessionsShown
-		}
-		listContent := func() {
-			ui.Column(c.Key("general-chats-items")).FillWidth().Padding(0, 4, 0, 4).Gap(1).Children(func() {
-				for i := 0; i < limit; i++ {
-					a.sessionButton(c, items[i])
-				}
-				if len(items) > sessionsShown {
-					if !a.showAll[workspace.GeneralProjectID] {
-						rem := len(items) - limit
-						label := Tf("Show more · %d", rem)
-						e := ui.ButtonBase(c.Key("general-more")).Label(label).Height(heightSmall).Padding(0, 8).Radius(radiusControl).TextColor(faint)
-						if e.Hovered() {
-							e.Background(fillHover).TextColor(muted)
-						}
-						e.Children(func() { ui.Text(c, label).FontSize(textSmall) }).OnClick(func() { a.showAll[workspace.GeneralProjectID] = true })
-					} else {
-						label := T("Show less")
-						e := ui.ButtonBase(c.Key("general-less")).Label(label).Height(heightSmall).Padding(0, 8).Radius(radiusControl).TextColor(faint)
-						if e.Hovered() {
-							e.Background(fillHover).TextColor(muted)
-						}
-						e.Children(func() { ui.Text(c, label).FontSize(textSmall) }).OnClick(func() { a.showAll[workspace.GeneralProjectID] = false })
+				title.Children(func() {
+					ui.Text(T("Chats")).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textBody)
+					}), style.FontWeight(600), style.SingleLine(true))
+					if n := len(items); n > 0 {
+						ui.Box().Style(style.Height(16), style.Padding(0, 5), style.Radius(8), themeStyle(func() style.Attr {
+							return style.Background(fg.Alpha(.06))
+						}), style.Align(style.Center), style.Justify(style.Center), style.Margin(0, 0, 0, 4)).Children(func() {
+							ui.Textf("%d", n).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textMicro)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							})).ContentTransition(ui.ContentTransition{Numeric: true})
+						})
 					}
+					ui.Box().Style(style.Grow(1))
+					if a.generalCollapsed && len(items) > 0 {
+						a.projectActivity(workspace.GeneralProjectID)
+					}
+				})
+				if len(items) > 0 {
+					title.OnClick(modelAction(func() { a.generalCollapsed = !a.generalCollapsed }))
 				}
+
+				tone := faint
+				row.Group()
+				if len(items) > 0 {
+
+					foldLabel := T("Collapse chats")
+					if a.generalCollapsed {
+
+						foldLabel = T("Expand chats")
+					}
+					toneButton("general-fold", foldLabel, tone, func() {
+						ic := icon("chevron").Style(style.Width(12), style.Height(12))
+						foldChevron(ic, func() bool { return !a.generalCollapsed })
+					}).Style(style.Width(24), style.Height(24), themeStyle(func() style.Attr {
+						return style.GroupHover(style.TextColor(muted))
+					})).OnClick(modelAction(func() { a.generalCollapsed = !a.generalCollapsed }))
+				}
+				a.addButton("new-general-chat", T("Chats"), 24, func() bool {
+					a.selectGeneralProject()
+					return workspace.IsGeneralProject(a.state.ActiveProject)
+				})
 			})
-		}
-		if limit > sessionsShown {
-			ui.Scroll(c.Key("general-chats-scroll")).MaxHeight(180).FillWidth().Children(listContent)
-		} else {
-			listContent()
-		}
+			if len(items) == 0 || a.generalCollapsed {
+				return
+			}
+			limit := len(items)
+			if !a.showAll[workspace.GeneralProjectID] && limit > sessionsShown {
+				limit = sessionsShown
+			}
+			listContent := func() {
+				ui.Column().Key("general-chats-items").Style(style.Width(style.Fill), style.Padding(0, 4, 0, 4), style.Gap(1)).Children(func() {
+					for i := 0; i < limit; i++ {
+						a.sessionButton(items[i])
+					}
+					if len(items) > sessionsShown {
+						modelShow(func() bool {
+							return !a.showAll[workspace.GeneralProjectID]
+						}, func() {
+							rem := len(items) - limit
+							label := Tf("Show more · %d", rem)
+							e := ui.ButtonBase().Key("general-more").Label(label).Style(style.Height(heightSmall), style.Padding(0, 8), style.Radius(radiusControl), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}))
+							e.Style(themeStyle(func() style.Attr {
+								return style.Hover(style.
+									Background(fillHover), style.TextColor(muted))
+							}))
+
+							e.Children(func() {
+								ui.Text(label).Style(themeStyle(func() style.Attr {
+									return style.FontSize(textSmall)
+								}))
+							}).OnClick(modelAction(func() { a.showAll[workspace.GeneralProjectID] = true }))
+						}, func() {
+							label := T("Show less")
+							e := ui.ButtonBase().Key("general-less").Label(label).Style(style.Height(heightSmall), style.Padding(0, 8), style.Radius(radiusControl), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}))
+							e.Style(themeStyle(func() style.Attr {
+								return style.Hover(style.
+									Background(fillHover), style.TextColor(muted))
+							}))
+
+							e.Children(func() {
+								ui.Text(label).Style(themeStyle(func() style.Attr {
+									return style.FontSize(textSmall)
+								}))
+							}).OnClick(modelAction(func() { a.showAll[workspace.GeneralProjectID] = false }))
+						})
+					}
+				})
+			}
+			if limit > sessionsShown {
+				ui.ScrollView().Key("general-chats-scroll").Style(style.MaxHeight(180), style.Width(style.Fill)).Children(listContent)
+			} else {
+				listContent()
+			}
+		})
 	})
 }
 
 // newChatView renders the dedicated New Conversation page with optional
 // project selection, agent selection, and initial prompt composer.
-func (a *App) newChatView(c *ui.Context) {
+func (a *App) newChatView() {
 	if a.newChat.Agent == "" {
 		a.newChat.Agent = a.defaultNewChatAgent()
 	}
-	scroll := ui.Scroll(c.Key("new-chat-scroll")).Grow(1).FillWidth().MinHeight(0)
+	scroll := ui.ScrollView().Key("new-chat-scroll").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 	scroll.Children(func() {
-		col := ui.Column(c.Key("new-chat-page")).FillWidth().MinHeight(420).Center().Padding(40, 24).Gap(18)
-		appear(c, col, ui.Pose{Y: 8, Fade: 1})
+		col := ui.Column().Key("new-chat-page").Style(style.Width(style.Fill), style.MinHeight(420), style.Align(style.Center), style.Justify(style.Center), style.Padding(40, 24), style.Gap(18))
+		appear(col, style.Transform{Y: 8})
 		col.Children(func() {
-			ui.Column(c.Key("new-chat-container")).FillWidth().MaxWidth(680).Gap(16).Children(func() {
+			ui.Column().Key("new-chat-container").Style(style.Width(style.Fill), style.MaxWidth(680), style.Gap(16)).Children(func() {
 				// Header
-				ui.Column(c.Key("new-chat-header")).FillWidth().Center().Gap(8).Margin(0, 0, 4, 0).Children(func() {
-					ui.Image(c, carrelMarkImage()).Size(40, 40).Shrink(0)
-					ui.Text(c, T("Start a new conversation")).FontSize(textDisplay).FontWeight(700)
+				ui.Column().Key("new-chat-header").Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Margin(0, 0, 4, 0)).Children(func() {
+					ui.Image(func() ui.ImageSource {
+						currentModel().appearance.Get()
+						return carrelMarkImage()
+					}).Style(style.Width(40), style.Height(40), style.NoShrink(true))
+					ui.Text(T("Start a new conversation")).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textDisplay)
+					}), style.FontWeight(700))
 				})
 
 				// Composer card
-				composer := ui.Column(c.Key("new-chat-composer")).FillWidth().Radius(radiusDialog).Background(bgSide).Border(1, edge).Padding(14, 16, 12, 16).Gap(12)
+				composer := ui.Column().Key("new-chat-composer").Style(style.Width(style.Fill), style.Radius(radiusDialog), themeStyle(func() style.Attr {
+					return style.Background(bgSide)
+				}), style.BorderWidth(1), themeStyle(func() style.Attr {
+					return style.BorderColor(edge)
+				}), style.Padding(14, 16, 12, 16), style.Gap(12))
 				if !dark {
-					composer.Shadow(0, 2, 12, -2, ui.RGBA(15, 23, 42, .06))
+					composer.Style(style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 12, Spread: -2, Color: style.RGBA(15, 23, 42, .06)}))
 				} else {
-					composer.Shadow(0, 4, 16, -4, ui.RGBA(0, 0, 0, .28))
+					composer.Style(style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: -4, Color: style.RGBA(0, 0, 0, .28)}))
 				}
 				composer.Children(func() {
-					input := ui.TextArea(c.Key("new-chat-prompt"), &a.newChat.Prompt).
+					input := ui.TextArea(bindField(&a.newChat.Prompt)).
+						Placeholder(T("Ask anything, or leave empty to start an interactive session…")).Key("new-chat-prompt").
 						Label(T("Message")).
-						Placeholder(T("Ask anything, or leave empty to start an interactive session…")).
-						MinHeight(84).MaxHeight(200).FontSize(textLabel).FillWidth()
+						Style(style.MinHeight(84), style.MaxHeight(200), themeStyle(func() style.Attr {
+							return style.FontSize(textLabel)
+						}), style.Width(style.Fill))
 					if a.newChat.focusPrompt {
 						input.Focus()
 						a.newChat.focusPrompt = false
 					}
 
 					// Controls row: project picker + agent picker + start button
-					ui.Row(c.Key("new-chat-controls")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						a.newChatProjectPicker(c)
-						a.newChatAgentPicker(c)
-						ui.Spacer(c)
+					ui.Row().Key("new-chat-controls").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						a.newChatProjectPicker()
+						a.newChatAgentPicker()
+						ui.Spacer()
 						startLabel := T("Start session")
 						if strings.TrimSpace(a.newChat.Prompt) != "" {
 							startLabel = T("Send")
 						}
 						found, known := a.agentsFound[a.newChat.Agent]
 						unavailable := a.newChat.Agent != "Shell" && known && !found
-						primaryButton(c, "new-chat-start", startLabel).Disabled(unavailable).PaddingX(14).OnClick(a.submitNewChat)
+						primaryButton("new-chat-start", startLabel).Disabled(unavailable).Style(style.Padding(0, 14, 0, 14)).OnClick(modelAction(a.submitNewChat))
+					})
+				})
+				modelShow(func() bool {
+					return a.newChat.Error != ""
+				}, func() {
+					ui.Row().Key("new-chat-error").Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(8), style.Radius(radiusControl), themeStyle(func() style.Attr {
+						return style.Background(danger.step(3))
+					}), style.BorderWidth(1), themeStyle(func() style.Attr {
+						return style.BorderColor(danger.step(6))
+					}), style.Align(style.Center)).Children(func() {
+						icon("alert").Style(style.Width(15), style.Height(15), themeStyle(func() style.Attr {
+							return style.TextColor(danger.step(11))
+						}))
+						ui.Text(modelValue(func() string {
+							return a.newChat.Error
+						})).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textBody)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(danger.step(11))
+						}), style.Grow(1), style.MinWidth(0))
 					})
 				})
 
-				if a.newChat.Error != "" {
-					ui.Row(c.Key("new-chat-error")).FillWidth().Padding(10, 12).Gap(8).Radius(radiusControl).
-						Background(danger.step(3)).Border(1, danger.step(6)).AlignItems(ui.Center).Children(func() {
-						icon(c, "alert").Size(15, 15).TextColor(danger.step(11))
-						ui.Text(c, a.newChat.Error).FontSize(textBody).TextColor(danger.step(11)).Grow(1).MinWidth(0)
-					})
-				}
-
 				// Quick agent selector chips
-				ui.Row(c.Key("new-chat-agents")).FillWidth().Gap(6).Wrap().Justify(ui.Center).Children(func() {
+				ui.Row().Key("new-chat-agents").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 					for _, name := range defaultAgents {
 						found, known := a.agentsFound[name]
 						usable := !known || found
 						active := a.newChat.Agent == name
-						e := ui.ButtonBase(c.Key("pick-agent-"+name)).Label(name).Height(30).Padding(0, 10).Gap(6).Radius(15).
-							Background(bgSide).Border(1, edge).TextColor(muted).Disabled(!usable)
+						e := ui.ButtonBase().Key("pick-agent-"+name).Label(name).Style(style.Height(30), style.Padding(0, 10), style.Gap(6), style.Radius(15), themeStyle(func() style.Attr {
+							return style.Background(bgSide)
+						}), style.BorderWidth(1), themeStyle(func() style.Attr {
+							return style.BorderColor(edge)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(muted)
+						})).Disabled(!usable)
 						switch {
 						case !usable:
-							e.Opacity(.45)
+							e.Style(ui.LiveOpacity(.45))
 						case active:
-							e.Background(fillActive).Border(1, accent.Alpha(.5)).TextColor(accentInk)
-						case e.Hovered():
-							e.Background(fillHover).TextColor(fg)
+							e.Style(themeStyle(func() style.Attr {
+								return style.Background(fillActive)
+							})).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
+								return style.BorderColor(accent.Alpha(.5))
+							})).Style(themeStyle(func() style.Attr {
+								return style.TextColor(accentInk)
+							}))
+						default:
+
+							e.Style(themeStyle(func() style.Attr {
+								return style.Hover(style.Background(fillHover), style.TextColor(fg))
+							}))
 						}
-						e.Transition(fade).Children(func() {
-							agentIcon(c, name, 16)
-							ui.Text(c, name).FontSize(textSmall).SingleLine()
-						}).OnClick(func() {
+						e.Style(fade).Children(func() {
+							agentIcon(name, 16)
+							ui.Text(name).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textSmall)
+							}), style.SingleLine(true))
+						}).OnClick(modelAction(func() {
 							a.newChat.Agent = name
 							a.newChat.Error = ""
-						})
+						}))
 					}
 					// Terminal option
 					shellActive := a.newChat.Agent == "Shell"
-					se := ui.ButtonBase(c.Key("pick-agent-Shell")).Label(T("Terminal")).Height(30).Padding(0, 10).Gap(6).Radius(15).
-						Background(bgSide).Border(1, edge).TextColor(muted)
+					se := ui.ButtonBase().Key("pick-agent-Shell").Label(T("Terminal")).Style(style.Height(30), style.Padding(0, 10), style.Gap(6), style.Radius(15), themeStyle(func() style.Attr {
+						return style.Background(bgSide)
+					}), style.BorderWidth(1), themeStyle(func() style.Attr {
+						return style.BorderColor(edge)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(muted)
+					}))
 					if shellActive {
-						se.Background(fillActive).Border(1, accent.Alpha(.5)).TextColor(accentInk)
-					} else if se.Hovered() {
-						se.Background(fillHover).TextColor(fg)
+						se.Style(themeStyle(func() style.Attr {
+							return style.Background(fillActive)
+						})).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
+							return style.BorderColor(accent.Alpha(.5))
+						})).Style(themeStyle(func() style.Attr {
+							return style.TextColor(accentInk)
+						}))
+					} else {
+						se.Style(themeStyle(func() style.Attr {
+							return style.Hover(style.
+								Background(fillHover), style.TextColor(fg))
+						}))
 					}
-					se.Transition(fade).Children(func() {
-						icon(c, "terminal").Size(14, 14)
-						ui.Text(c, T("Terminal")).FontSize(textSmall).SingleLine()
-					}).OnClick(func() {
+
+					se.Style(fade).Children(func() {
+						icon("terminal").Style(style.Width(14), style.Height(14))
+						ui.Text(T("Terminal")).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), style.SingleLine(true))
+					}).OnClick(modelAction(func() {
 						a.newChat.Agent = "Shell"
 						a.newChat.Error = ""
-					})
+					}))
 				})
 
 				// Scope hint
-				ui.Row(c.Key("new-chat-scope")).FillWidth().Justify(ui.Center).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Row().Key("new-chat-scope").Style(style.Width(style.Fill), style.Justify(style.Center), style.Gap(6), style.Align(style.Center)).Children(func() {
 					if a.newChat.ProjectID == "" || workspace.IsGeneralProject(a.newChat.ProjectID) {
-						icon(c, "chat").Size(13, 13).TextColor(faint)
-						ui.Text(c, T("Runs in Carrel data directory")).FontSize(textSmall).TextColor(faint)
+						icon("chat").Style(style.Width(13), style.Height(13), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}))
+						ui.Text(T("Runs in Carrel data directory")).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}))
 					} else if p := a.state.Project(a.newChat.ProjectID); p != nil {
-						icon(c, "folder").Size(13, 13).TextColor(faint)
-						ui.Text(c, p.Root).FontSize(textSmall).TextColor(faint).SingleLine().MaxWidth(520).Tooltip(p.Root)
+						icon("folder").Style(style.Width(13), style.Height(13), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}))
+						ui.Text(modelValue(func() string {
+							return p.Root
+						})).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}), style.SingleLine(true), style.MaxWidth(520)).Tooltip(modelValue(func() string {
+							return p.Root
+						}))
 					}
 				})
 			})
@@ -406,7 +519,7 @@ func (a *App) newChatView(c *ui.Context) {
 	})
 }
 
-func (a *App) newChatProjectPicker(c *ui.Context) {
+func (a *App) newChatProjectPicker() {
 	ids := make([]string, 0, len(a.state.Projects)+2)
 	ids = append(ids, "")
 	for _, p := range a.state.Projects {
@@ -436,24 +549,43 @@ func (a *App) newChatProjectPicker(c *ui.Context) {
 	if workspace.IsGeneralProject(pick) {
 		pick = ""
 	}
-	sel := ui.SelectBase(c.Key("new-chat-project"), &pick)
-	trigger := sel.Trigger.Label(T("Project")).Height(heightRow).Padding(0, 10).Gap(6).Radius(radiusControl).
-		Background(controlFace).Border(1, controlBorder).TextColor(fg)
+	sel := ui.SelectBase(bindField(&pick))
+	sel.Trigger.Key("new-chat-project")
+	trigger := sel.Trigger.Label(T("Project")).Style(style.Height(heightRow)).Style(style.Padding(0, 10)).Style(style.Gap(6)).Style(style.Radius(radiusControl)).Style(themeStyle(func() style.Attr {
+		return style.Background(controlFace)
+	})).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
+		return style.BorderColor(controlBorder)
+	})).Style(themeStyle(func() style.Attr {
+		return style.TextColor(fg)
+	}))
 	if sel.Open() {
-		trigger.Border(1, accent)
-	} else if trigger.Hovered() {
-		trigger.Background(fillHover)
+		trigger.Style(style.BorderWidth(1), themeStyle(func() style.Attr {
+			return style.BorderColor(accent)
+		}))
+	} else {
+		trigger.Style(themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover))
+		}))
 	}
-	trigger.Transition(fade).Children(func() {
+
+	trigger.Style(fade).Children(func() {
 		if pick == "" {
-			icon(c, "chat").Size(14, 14).TextColor(muted)
+			icon("chat").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		} else {
-			icon(c, "folder").Size(14, 14).TextColor(muted)
+			icon("folder").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		}
-		ui.Text(c, labelOf(pick)).FontSize(textBody).SingleLine().MaxWidth(180)
-		icon(c, "down").Size(12, 12).TextColor(muted)
+		ui.Text(labelOf(pick)).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		}), style.SingleLine(true), style.MaxWidth(180))
+		icon("down").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 	})
-	selectOptions(c, sel, pick, ids, labelOf)
+	selectOptions(sel, pick, ids, labelOf)
 	if pick != a.newChat.ProjectID {
 		if pick == addProjectChoice {
 			a.editProject("")
@@ -464,7 +596,7 @@ func (a *App) newChatProjectPicker(c *ui.Context) {
 	}
 }
 
-func (a *App) newChatAgentPicker(c *ui.Context) {
+func (a *App) newChatAgentPicker() {
 	options := make([]string, 0, len(defaultAgents)+1)
 	options = append(options, defaultAgents...)
 	options = append(options, "Shell")
@@ -481,24 +613,41 @@ func (a *App) newChatAgentPicker(c *ui.Context) {
 	if pick == "" {
 		pick = a.defaultNewChatAgent()
 	}
-	sel := ui.SelectBase(c.Key("new-chat-agent"), &pick)
-	trigger := sel.Trigger.Label(T("Agent")).Height(heightRow).Padding(0, 10).Gap(6).Radius(radiusControl).
-		Background(controlFace).Border(1, controlBorder).TextColor(fg)
+	sel := ui.SelectBase(bindField(&pick))
+	sel.Trigger.Key("new-chat-agent")
+	trigger := sel.Trigger.Label(T("Agent")).Style(style.Height(heightRow)).Style(style.Padding(0, 10)).Style(style.Gap(6)).Style(style.Radius(radiusControl)).Style(themeStyle(func() style.Attr {
+		return style.Background(controlFace)
+	})).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
+		return style.BorderColor(controlBorder)
+	})).Style(themeStyle(func() style.Attr {
+		return style.TextColor(fg)
+	}))
 	if sel.Open() {
-		trigger.Border(1, accent)
-	} else if trigger.Hovered() {
-		trigger.Background(fillHover)
+		trigger.Style(style.BorderWidth(1), themeStyle(func() style.Attr {
+			return style.BorderColor(accent)
+		}))
+	} else {
+		trigger.Style(themeStyle(func() style.Attr {
+			return style.Hover(style.Background(fillHover))
+		}))
 	}
-	trigger.Transition(fade).Children(func() {
+
+	trigger.Style(fade).Children(func() {
 		if pick == "Shell" {
-			icon(c, "terminal").Size(14, 14).TextColor(muted)
+			icon("terminal").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+				return style.TextColor(muted)
+			}))
 		} else {
-			agentIcon(c, pick, 16)
+			agentIcon(pick, 16)
 		}
-		ui.Text(c, labelOf(pick)).FontSize(textBody).SingleLine().MaxWidth(160)
-		icon(c, "down").Size(12, 12).TextColor(muted)
+		ui.Text(labelOf(pick)).Style(themeStyle(func() style.Attr {
+			return style.FontSize(textBody)
+		}), style.SingleLine(true), style.MaxWidth(160))
+		icon("down").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
+			return style.TextColor(muted)
+		}))
 	})
-	selectOptions(c, sel, pick, options, labelOf)
+	selectOptions(sel, pick, options, labelOf)
 	if pick != a.newChat.Agent {
 		a.newChat.Agent = pick
 		a.newChat.Error = ""

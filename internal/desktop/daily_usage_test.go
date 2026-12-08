@@ -86,13 +86,14 @@ func waitDaily(t *testing.T, a *App, tt *ui.Tester) {
 	t.Fatal("daily worker timed out")
 }
 func TestDailyPopoverPlacementFiltersAndDismissal(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	setupDaily(a)
 	a.state.Projects = []workspace.Project{{ID: "p", Root: t.TempDir(), Name: "Project"}}
 	a.state.ActiveProject = "p"
 	a.openers = []opener{fileManager()}
-	tt := ui.NewTester(a.view, 1440, 1000)
+	tt := newTester(t, a.view, 1440, 1000)
 	button, ok := tt.Find("Daily agent usage")
 	if !ok {
 		t.Fatal("missing title-bar button")
@@ -111,7 +112,7 @@ func TestDailyPopoverPlacementFiltersAndDismissal(t *testing.T) {
 		t.Fatal("missing data")
 	}
 	// Panel whitespace must not dismiss the popup.
-	tt.ClickAt(panel.X+4, panel.Y+4)
+	tt.ClickAt(ui.Point{X: panel.X + 4, Y: panel.Y + 4})
 	if !a.daily.Open {
 		t.Fatal("inside click dismissed")
 	}
@@ -133,56 +134,58 @@ func TestDailyPopoverPlacementFiltersAndDismissal(t *testing.T) {
 	setupDaily(a)
 	click(t, tt, "Daily agent usage")
 	waitDaily(t, a, tt)
-	tt.ClickAt(30, 180)
+	tt.ClickAt(ui.Point{X: 30, Y: 180})
 	if a.daily.Open {
 		t.Fatal("outside click did not dismiss")
 	}
 }
 func TestDailyPopoverScreensAndDetails(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	setupDaily(a)
 	a.showDaily()
-	tt := ui.NewTester(a.view, 1440, 1000)
+	tt := newTester(t, a.view, 1440, 1000)
 	waitDaily(t, a, tt)
 	for _, theme := range []string{"light", "dark"} {
 		a.state.Theme = theme
-		tt.Frame()
+		publishFrame(tt)
 		tt.Advance(time.Second)
 		saveTaskShot(t, tt, "daily-"+theme+".png")
 	}
 	i18n.Set("zh")
 	a.state.Theme = "light"
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(time.Second)
 	saveTaskShot(t, tt, "daily-zh.png")
 	i18n.Set("")
 	// Every detail type must work even when sessions outnumber models.
 	a.daily.View = 1
 	a.daily.Tab = 1
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(250 * time.Millisecond)
 	saveTaskShot(t, tt, "daily-sessions.png")
 	a.daily.Tab = 2
-	tt.Frame()
+	publishFrame(tt)
 	e := a.daily.report.Calls[0]
 	a.daily.Expanded = e.Key
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(250 * time.Millisecond)
 	saveTaskShot(t, tt, "daily-calls.png")
 	if !tt.HasText("First token 1.00s · generation 5.00s") {
 		t.Fatal("call timing detail missing")
 	}
 	a.daily.View = 2
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(250 * time.Millisecond)
 	saveTaskShot(t, tt, "daily-speed.png")
 	a.daily.View = 3
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(250 * time.Millisecond)
 	saveTaskShot(t, tt, "daily-quota.png")
 	a.daily.View = 0
-	tt.SetSize(800, 600)
+	publishFrame(tt)
+	tt.Resize(800, 600)
 	tt.Advance(time.Second)
 	p, ok := tt.Find("Daily agent usage panel")
 	if !ok || p.X < 0 || p.Y < 35 || p.X+p.W > 800 || p.Y+p.H > 600 {
@@ -190,7 +193,7 @@ func TestDailyPopoverScreensAndDetails(t *testing.T) {
 	}
 	saveTaskShot(t, tt, "daily-compact.png")
 	// Compact windows must scroll to ledger rows and across full call timing.
-	tt.Scroll(p.X+p.W/2, p.Y+p.H-60, 0, 420)
+	tt.Scroll(ui.Point{X: p.X + p.W/2, Y: p.Y + p.H - 60}, 0, 420)
 	tt.Advance(250 * time.Millisecond)
 	day := a.daily.Day.Format("2006-01-02")
 	click(t, tt, Tf("Open day %s", day))
@@ -199,7 +202,7 @@ func TestDailyPopoverScreensAndDetails(t *testing.T) {
 	if !ok {
 		t.Fatal("missing duration column")
 	}
-	tt.Scroll(p.X+200, p.Y+320, 900, 0)
+	tt.Scroll(ui.Point{X: p.X + 200, Y: p.Y + 320}, 900, 0)
 	tt.Advance(250 * time.Millisecond)
 	after, ok := tt.Find("Duration")
 	if !ok || after.X >= before.X || after.X+after.W > p.X+p.W {
@@ -208,12 +211,13 @@ func TestDailyPopoverScreensAndDetails(t *testing.T) {
 }
 
 func TestDailyQuotaUnavailableStates(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	setupDaily(a)
 	a.showDaily()
 	a.daily.View = 3
-	tt := ui.NewTester(a.view, 1000, 720)
+	tt := newTester(t, a.view, 1000, 720)
 	waitDaily(t, a, tt)
 	for status, label := range map[quota.Status]string{
 		quota.Unsupported: "Passive quota is unavailable for this platform or CLI build",
@@ -223,18 +227,19 @@ func TestDailyQuotaUnavailableStates(t *testing.T) {
 	} {
 		a.daily.quota = quota.Result{Status: status}
 		a.daily.quotaDisplay = nil
-		tt.Frame()
+		publishFrame(tt)
 		if !tt.HasText(label) || a.daily.report.Total.Requests != 36 {
 			t.Fatalf("%s blocked local accounting", status)
 		}
 	}
 	a.daily.quotaDisplay = a.daily.history.SnapshotsFor(nil, a.daily.Day)
-	tt.Frame()
+	publishFrame(tt)
 	if len(a.daily.quotaDisplay) == 0 || !tt.HasText("Stale cache · Saved snapshot · "+Tf("Cached %s · read %s", a.daily.quotaDisplay[0].CachedAt.Local().Format("01-02 15:04"), a.daily.quotaDisplay[0].ObservedAt.Local().Format("15:04"))) {
 		t.Fatal("saved snapshot unavailable after process exit")
 	}
 }
 func TestDailyCancelAndQueuedFilter(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	setupDaily(a)
@@ -245,14 +250,14 @@ func TestDailyCancelAndQueuedFilter(t *testing.T) {
 	a.showDaily()
 	a.daily.Source = 1
 	a.refreshDaily(false)
-	tt := ui.NewTester(a.view, 1440, 1000)
+	tt := newTester(t, a.view, 1440, 1000)
 	close(gate)
 	waitDaily(t, a, tt)
 	if a.daily.report.Total.Requests != 18 {
 		t.Fatal("queued filter lost scan")
 	}
 	a.hideDaily()
-	tt.Frame()
+	publishFrame(tt)
 	if a.daily.Open || a.daily.Loaded || len(a.daily.data.Events) > 0 {
 		t.Fatal("hidden state retained")
 	}
@@ -262,7 +267,7 @@ func TestDailyCancelAndQueuedFilter(t *testing.T) {
 	a.showDaily()
 	a.hideDaily()
 	for end := time.Now().Add(time.Second); a.daily.Busy && time.Now().Before(end); {
-		tt.Frame()
+		publishFrame(tt)
 		time.Sleep(time.Millisecond)
 	}
 	if a.daily.Busy {
@@ -282,7 +287,7 @@ func BenchmarkDailyPopoverFrame(b *testing.B) {
 	a.daily.dashboard = usage.BuildDashboard(f.events, nil, usage.DashboardOptions{Now: a.daily.Day, Days: 7})
 	a.daily.quota = a.daily.observer.(quotaFixture).result
 	a.daily.quotaDisplay = a.daily.quota.Snapshots
-	tt := ui.NewTester(a.view, 1440, 1000)
+	tt := newTester(b, a.view, 1440, 1000)
 	tt.Frame()
 	tt.Advance(time.Second)
 	b.ReportAllocs()
@@ -293,11 +298,12 @@ func BenchmarkDailyPopoverFrame(b *testing.B) {
 }
 
 func TestDailyDashboardDrilldownsAndPeriods(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	setupDaily(a)
 	a.showDaily()
-	tt := ui.NewTester(a.view, 1440, 1000)
+	tt := newTester(t, a.view, 1440, 1000)
 	waitDaily(t, a, tt)
 	click(t, tt, "30 days")
 	waitDaily(t, a, tt)
@@ -316,7 +322,7 @@ func TestDailyDashboardDrilldownsAndPeriods(t *testing.T) {
 		t.Fatal("day drilldown")
 	}
 	click(t, tt, "Models")
-	tt.Frame()
+	publishFrame(tt)
 	model := a.daily.dashboard.DetailsModels[0].Key
 	click(t, tt, Tf("Inspect %s", model))
 	waitDaily(t, a, tt)
@@ -324,7 +330,7 @@ func TestDailyDashboardDrilldownsAndPeriods(t *testing.T) {
 		t.Fatal("model drilldown")
 	}
 	click(t, tt, "Sessions")
-	tt.Frame()
+	publishFrame(tt)
 	session := a.daily.dashboard.DetailsSessions[0].Key
 	click(t, tt, Tf("Inspect %s", session))
 	waitDaily(t, a, tt)
@@ -339,6 +345,7 @@ func TestDailyDashboardDrilldownsAndPeriods(t *testing.T) {
 }
 
 func TestDailyDashboardMotion(t *testing.T) {
+	ui.TakeTurn(t)
 	taskEnglish(t)
 	a := testApp(t)
 	setupDaily(a)
@@ -346,25 +353,25 @@ func TestDailyDashboardMotion(t *testing.T) {
 	a.daily.Loaded = true
 	a.daily.lastScan = time.Now()
 	a.daily.dashboard = usage.BuildDashboard(a.daily.provider.(dailyFixture).events, nil, usage.DashboardOptions{Now: a.daily.Day, Days: 7})
-	tt := ui.NewTester(a.view, 1440, 1000)
+	tt := newTester(t, a.view, 1440, 1000)
 	tt.Advance(time.Second)
 	a.daily.Open = true
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(50 * time.Millisecond)
-	tt.Frame()
+	publishFrame(tt)
 	half, ok := tt.Find("Daily agent usage panel")
 	if !ok {
 		t.Fatal("panel missing")
 	}
 	enter := slices.Clone(tt.Image().Pix)
 	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
+	publishFrame(tt)
 	full, _ := tt.Find("Daily agent usage panel")
 	if half.Y >= full.Y || bytes.Equal(enter, tt.Image().Pix) {
 		t.Fatalf("no enter travel: %v %v", half, full)
 	}
 	a.hideDaily()
-	tt.Frame()
+	publishFrame(tt)
 	tt.Advance(50 * time.Millisecond)
 	exit := slices.Clone(tt.Image().Pix)
 	tt.Advance(250 * time.Millisecond)
@@ -374,7 +381,7 @@ func TestDailyDashboardMotion(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	a.daily.Loaded = true
 	a.daily.Open = true
-	tt.Frame()
+	publishFrame(tt)
 	still, _ := tt.Find("Daily agent usage panel")
 	tt.Advance(250 * time.Millisecond)
 	rest, _ := tt.Find("Daily agent usage panel")

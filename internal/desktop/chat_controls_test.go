@@ -18,10 +18,12 @@ import (
 )
 
 func TestChatNativePTYModelPicker(t *testing.T) {
+	ui.TakeTurn(t)
 	testChatPTYKeyboard(t, false)
 }
 
 func TestChatHerdrCoreKeyboard(t *testing.T) {
+	ui.TakeTurn(t)
 	if os.Getenv("CARREL_TEST_HC") != "1" {
 		t.Skip("set CARREL_TEST_HC=1")
 	}
@@ -45,7 +47,7 @@ func testChatPTYKeyboard(t *testing.T, useCore bool) {
 	a.state.LocalTerminals = !useCore
 	a.state.Projects = []workspace.Project{{ID: "picker", Name: "Picker test", Root: shellDir(t)}}
 	a.state.ActiveProject = "picker"
-	tt := ui.NewTester(a.view, 1200, 900)
+	tt := newTester(t, a.view, 1200, 900)
 	if useCore {
 		labels := a.coreLabels()
 		labels["carrel.spike"], labels[labelID] = "1", workspace.ID()
@@ -94,7 +96,7 @@ func testChatPTYKeyboard(t *testing.T, useCore bool) {
 	tt.Key(0, ui.KeyEnter)
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), capacityError) })
 	v.terminal = false
-	tt.Frame()
+	publishFrame(tt)
 	waitUI(t, tt, func() bool { return tt.HasText(capacityError) })
 	// A working turn handles bare Escape without terminating the CLI.
 	typeField(t, tt, T("Message"), "/work")
@@ -148,6 +150,7 @@ func testChatPTYKeyboard(t *testing.T, useCore bool) {
 }
 
 func TestChatPickerLayouts(t *testing.T) {
+	ui.TakeTurn(t)
 	for _, screen := range []string{
 		claudeModelPicker,
 		"Select Model and Effort\n  7. provider/a\n› 8. provider/b (current)\n  9. provider/c\n↓\nenter select · esc back",
@@ -173,6 +176,7 @@ func TestChatPickerLayouts(t *testing.T) {
 }
 
 func TestChatPickerScrolledSelectionUsesSessionBinding(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
 	footer := "Enter to set as default · s to use this session only · Esc to cancel"
 	first := "Select model\r\n  7. model-a\r\n❯ 8. model-b\r\n  9. model-c\r\n" + footer
@@ -185,7 +189,7 @@ func TestChatPickerScrolledSelectionUsesSessionBinding(t *testing.T) {
 			conn.out <- []byte("\x1b[2J\x1b[H> \r\n? for shortcuts")
 		}
 	}
-	tt := ui.NewTester(a.view, 1100, 900)
+	tt := newTester(t, a.view, 1100, 900)
 	v := waitChat(t, a, id, tt, 1)
 	conn.out <- []byte("\x1b[2J\x1b[H" + first)
 	waitUI(t, tt, func() bool { return v.question != nil && v.question.Editor == "picker" })
@@ -197,18 +201,19 @@ func TestChatPickerScrolledSelectionUsesSessionBinding(t *testing.T) {
 }
 
 func TestChatSlashEnterExecutesAndTabCompletes(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	typeField(t, tt, T("Message"), "/mod")
 	waitUI(t, tt, func() bool { return len(v.complete.items) > 0 })
 	tt.Key(0, ui.KeyTab)
-	tt.Frame()
+	publishFrame(tt)
 	if v.draft != "/model " || typedInput(conn) != "" {
 		t.Fatalf("Tab sent command: %q %q", v.draft, typedInput(conn))
 	}
 	v.draft = ""
-	tt.Frame()
+	publishFrame(tt)
 	typeField(t, tt, T("Message"), "/model")
 	waitUI(t, tt, func() bool { return len(v.complete.items) > 0 })
 	tt.Key(0, ui.KeyEnter)
@@ -222,6 +227,7 @@ func TestChatSlashEnterExecutesAndTabCompletes(t *testing.T) {
 }
 
 func TestChatModelAndEffortStayInChat(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, conn := chatFixture(t, 1)
 	stage, selected := 0, 0
 	var accepted []int
@@ -258,7 +264,7 @@ func TestChatModelAndEffortStayInChat(t *testing.T) {
 			redraw()
 		}
 	}
-	tt := ui.NewTester(a.view, 1100, 900)
+	tt := newTester(t, a.view, 1100, 900)
 	v := waitChat(t, a, id, tt, 1)
 	v.draft, v.attachments = "keep my draft", []string{"keep.png"}
 	click(t, tt, T("Choose model"))
@@ -282,6 +288,7 @@ func TestChatModelAndEffortStayInChat(t *testing.T) {
 }
 
 func TestChatBranchChooserUsesConversationRepository(t *testing.T) {
+	ui.TakeTurn(t)
 	a, id, _ := chatFixture(t, 1)
 	root := a.state.Projects[0].Root
 	root, _ = filepath.EvalSymlinks(root)
@@ -293,7 +300,7 @@ func TestChatBranchChooserUsesConversationRepository(t *testing.T) {
 	}
 	a.mainBranches = map[string]string{"p": "main"}
 	a.root = t.TempDir() // the inspector may show an unrelated repository
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := newTester(t, a.view, 1100, 760)
 	v := waitChat(t, a, id, tt, 1)
 	click(t, tt, T("Choose branch"))
 	waitUI(t, tt, func() bool { return !v.branches.loading })

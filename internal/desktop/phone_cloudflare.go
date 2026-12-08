@@ -8,6 +8,7 @@ import (
 
 	"carrel/internal/tunnel"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,57 +37,64 @@ func (a *App) applyCloudflareSettings() {
 	a.save()
 }
 
-func (a *App) cloudflareSettings(c *ui.Context) {
+func (a *App) cloudflareSettings() {
+	c := ui.Current()
 	f, p := &a.settings, &a.phone
-	a.settingRow(c, T("Cloudflare mode"), func() {
-		segmented(c.Key("cloudflare-mode"), &f.cloudflareMode, T("Temporary URL"), T("Account tunnel"), "Token").Label(T("Cloudflare mode")).OnChange(func() {
+	a.settingRow(T("Cloudflare mode"), func() {
+		segmented(&f.cloudflareMode, T("Temporary URL"), T("Account tunnel"), "Token").Label(T("Cloudflare mode")).OnChange(modelAction(func() {
 			a.applyCloudflareSettings()
 			if f.cloudflareMode == 0 {
 				a.startPhoneTunnel(false, false)
 			}
-		})
+		}))
 	})
-	if f.cloudflareMode == 0 {
-		return
-	}
-	busy := p.cloudflareBusy || p.tunnelLogin || p.tunnelStarting
-	if f.cloudflareMode == 1 {
-		a.settingBlock(c, T("Cloudflare account"), heightControl, func() {
-			ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(8).Children(func() {
-					button(c, "cloudflare-login", T("Sign in to Cloudflare")).Disabled(busy).OnClick(func() { a.startPhoneTunnel(true, false) })
-					button(c, "cloudflare-dashboard", T("Dashboard")).OnClick(openCloudflareDashboard)
+	modelDynamic(func() int { return f.cloudflareMode }, func(int) {
+		if f.cloudflareMode == 0 {
+			return
+		}
+		busy := modelValue(func() bool { return p.cloudflareBusy || p.tunnelLogin || p.tunnelStarting })
+		if f.cloudflareMode == 1 {
+			a.settingBlock(T("Cloudflare account"), heightControl, func() {
+				ui.Column().Style(s.Gap(8), s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						button("cloudflare-login", T("Sign in to Cloudflare")).Disabled(busy).OnClick(modelAction(func() { a.startPhoneTunnel(true, false) }))
+						button("cloudflare-dashboard", T("Dashboard")).OnClick(modelAction(openCloudflareDashboard))
+					})
 				})
 			})
+			a.settingRow(T("Tunnel name or ID"), func() {
+				ui.TextInput(bindField(&f.cloudflareTunnel)).Placeholder("carrel").Key("cloudflare-name").Label(T("Tunnel name or ID")).Style(s.Grow(1), s.MinWidth(0)).OnChange(modelAction(a.applyCloudflareSettings))
+			})
+		} else {
+			a.settingRow("Tunnel Token", func() {
+				ui.TextInput(bindField(&f.cloudflareToken)).Password(true).Placeholder(T("Paste a new token, or use the saved one")).Key("cloudflare-token").Label("Tunnel Token").Style(s.Grow(1), s.MinWidth(0)).OnChange(modelAction(a.stopPhoneTunnel))
+			})
+		}
+		a.settingRow(T("Public URL"), func() {
+			ui.TextInput(bindField(&f.cloudflareURL)).Placeholder("https://carrel.example.com").Key("cloudflare-url").Label(T("Public URL")).Style(s.Grow(1), s.MinWidth(0)).OnChange(modelAction(a.applyCloudflareSettings))
 		})
-		a.settingRow(c, T("Tunnel name or ID"), func() {
-			ui.TextInput(c.Key("cloudflare-name"), &f.cloudflareTunnel).Label(T("Tunnel name or ID")).Placeholder("carrel").Grow(1).MinWidth(0).OnChange(a.applyCloudflareSettings)
-		})
-	} else {
-		a.settingRow(c, "Tunnel Token", func() {
-			ui.TextInput(c.Key("cloudflare-token"), &f.cloudflareToken).Label("Tunnel Token").Password().Placeholder(T("Paste a new token, or use the saved one")).Grow(1).MinWidth(0).OnChange(a.stopPhoneTunnel)
-		})
-	}
-	a.settingRow(c, T("Public URL"), func() {
-		ui.TextInput(c.Key("cloudflare-url"), &f.cloudflareURL).Label(T("Public URL")).Placeholder("https://carrel.example.com").Grow(1).MinWidth(0).OnChange(a.applyCloudflareSettings)
-	})
-	if f.cloudflareMode == 1 {
-		a.settingRow(c, T("Hostname routing"), func() {
-			button(c, "cloudflare-create", T("Create and bind")).Disabled(busy).OnClick(func() { a.configurePhoneCloudflare(true) })
-			button(c, "cloudflare-bind", T("Bind hostname")).Disabled(busy).OnClick(func() { a.configurePhoneCloudflare(false) })
-		})
-	} else {
-		a.settingBlock(c, T("Origin service"), heightControl, func() {
-			ui.Column(c).Gap(8).Grow(1).MinWidth(0).Children(func() {
-				origin := fmt.Sprintf("http://127.0.0.1:%d", a.phonePort())
-				ui.Text(c, Tf("In Cloudflare, route this hostname to %s", origin)).FontSize(textSmall).TextColor(muted).Wrap().FillWidth()
-				ui.Row(c).Gap(8).Children(func() {
-					button(c, "cloudflare-copy-origin", T("Copy service URL")).OnClick(func() { c.WriteClipboard(origin) })
-					button(c, "cloudflare-dashboard", T("Dashboard")).OnClick(openCloudflareDashboard)
+		if f.cloudflareMode == 1 {
+			a.settingRow(T("Hostname routing"), func() {
+				button("cloudflare-create", T("Create and bind")).Disabled(busy).OnClick(modelAction(func() { a.configurePhoneCloudflare(true) }))
+				button("cloudflare-bind", T("Bind hostname")).Disabled(busy).OnClick(modelAction(func() { a.configurePhoneCloudflare(false) }))
+			})
+		} else {
+			a.settingBlock(T("Origin service"), heightControl, func() {
+				ui.Column().Style(s.Gap(8), s.Grow(1), s.MinWidth(0)).Children(func() {
+					origin := fmt.Sprintf("http://127.0.0.1:%d", a.phonePort())
+					ui.Text(Tf("In Cloudflare, route this hostname to %s", origin)).Style(themeStyle(func() s.Attr {
+						return s.FontSize(textSmall)
+					}), themeStyle(func() s.Attr {
+						return s.TextColor(muted)
+					}), s.Width(s.Fill))
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						button("cloudflare-copy-origin", T("Copy service URL")).OnClick(modelAction(func() { c.WriteClipboard(origin) }))
+						button("cloudflare-dashboard", T("Dashboard")).OnClick(modelAction(openCloudflareDashboard))
+					})
 				})
 			})
-		})
-	}
+		}
+	})
 }
 
 func openCloudflareDashboard() {
