@@ -1,9 +1,12 @@
 package desktop
 
 import (
+	"math"
+	"reflect"
+	"slices"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"math"
 )
 
 // listView keeps navigation commands with the model while the native list is
@@ -95,7 +98,9 @@ func indexedList(state *listView, count func() int, row func(int)) *ui.ListEleme
 		state = &listView{}
 	}
 	m := currentModel()
-	items := func() []listItem {
+	// Publishing unrelated model state must not invalidate the native list's
+	// measured heights, especially while a mouse-wheel animation is in flight.
+	items := ui.NewMemoFunc(func() []listItem {
 		m.version.Get()
 		out := make([]listItem, count())
 		for i := range out {
@@ -109,7 +114,11 @@ func indexedList(state *listView, count func() int, row func(int)) *ui.ListEleme
 			}
 		}
 		return out
-	}
+	}, func(a, b []listItem) bool {
+		return slices.EqualFunc(a, b, func(a, b listItem) bool {
+			return a.index == b.index && a.key == b.key && reflect.DeepEqual(a.data, b.data)
+		})
+	})
 	list := ui.List(items, func(item listItem) any { return item.key }, func(item listItem, position ui.ListRow) {
 		row(item.index)
 	})

@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,7 +10,84 @@ import (
 	"time"
 
 	"carrel/internal/gitrepo"
+	"carrel/internal/workspace"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
+
+func TestGraphWheelDistanceAndDirection(t *testing.T) {
+	ui.TakeTurn(t)
+	a := testApp(t)
+	a.state.Projects = []workspace.Project{{ID: "graph", Name: "Graph", Root: t.TempDir()}}
+	a.state.ActiveProject = "graph"
+	a.root = a.state.Projects[0].Root
+	a.panel, a.showRight = panelGraph, true
+	for i := range 500 {
+		cm := gitrepo.Commit{Hash: fmt.Sprintf("%040d", i), Short: fmt.Sprintf("%07d", i), Subject: fmt.Sprintf("Commit %d", i), Author: "Author", Time: time.Now()}
+		if i%7 == 0 {
+			cm.Refs = "main"
+		}
+		a.graph = append(a.graph, gitrepo.GraphRow{Commit: cm, Width: 12})
+	}
+	tt := newTester(t, a.view, 1440, 900)
+	tt.Advance(time.Second)
+	wheel := func(point ui.Point, step float32, precise bool) {
+		t.Helper()
+		first, last := a.graphUI.list.Visible()
+		if last-first > 30 {
+			t.Fatal("graph lost virtualization", first, last)
+		}
+		index := (first + last) / 2
+		label := Tf("Commit %s", a.graph[index].Commit.Subject)
+		before, ok := tt.Find(label)
+		if !ok {
+			t.Fatal("missing visible commit", index)
+		}
+		tt.Wheel(point, 0, step, precise, 0)
+		// Terminal output and other background updates publish the model while
+		// the 150 ms wheel animation is still moving. These must leave the
+		// unchanged graph and its measured row heights alone.
+		for range 12 {
+			publishFrame(tt)
+		}
+		after, ok := tt.Find(label)
+		if !ok || math.Abs(float64(after.Y-before.Y+step)) > .5 {
+			t.Fatalf("wheel %v moved row %d from %v to %v (found=%v)", step, index, before.Y, after.Y, ok)
+		}
+	}
+	for _, precise := range []bool{false, true} {
+		for _, start := range []int{0, 200, 450} {
+			a.graphUI.list.ScrollTo(start, style.Start)
+			tt.Frame()
+			bounds := a.graphUI.list.Bounds()
+			point := bounds.Center()
+			if precise {
+				point.X = bounds.X + bounds.W - 3
+			}
+			tt.MoveTo(point)
+			for turn := range 20 {
+				step := float32(99) // Windows' default three lines per notch.
+				if turn >= 10 {
+					step = -step
+				}
+				wheel(point, step, precise)
+			}
+		}
+	}
+	// Reversing at the very bottom must leave it, then reach it again.
+	a.graphUI.list.ScrollToEnd()
+	tt.Frame()
+	point := a.graphUI.list.Bounds().Center()
+	tt.MoveTo(point)
+	wheel(point, -99, false)
+	if a.graphUI.list.AtEnd() {
+		t.Fatal("wheel up remained at the bottom")
+	}
+	wheel(point, 99, false)
+	if !a.graphUI.list.AtEnd() {
+		t.Fatal("wheel down did not return to the bottom")
+	}
+}
 
 func TestHistoryQuickActions(t *testing.T) {
 	a, p, tt := worktreeFixture(t)
