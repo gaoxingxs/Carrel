@@ -51,6 +51,7 @@ func TestWorktreeUIAndLifecycle(t *testing.T) {
 	i18n.Set("")
 	t.Cleanup(func() { i18n.Set("zh") })
 	a, p, tt := worktreeFixture(t)
+	waitUI(t, tt, func() bool { return !a.loading && a.mainBranches[p.ID] != "" })
 	if err := tt.RightClick("Project Worktree demo"); err != nil {
 		t.Fatal(err)
 	}

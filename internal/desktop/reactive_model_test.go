@@ -191,7 +191,7 @@ func TestModelPublicationKeepsInputMounted(t *testing.T) {
 	if err := tt.Click("Draft"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Key(ui.Ctrl, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("edited")
 	tt.Frame()
 	if text != "edited" || mounts != 1 {

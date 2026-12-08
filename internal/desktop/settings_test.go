@@ -115,6 +115,7 @@ func TestChosenShellRunsInNewTerminals(t *testing.T) {
 	a.state.Shell = cmd.Argv
 	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
+	publishFrame(tt)
 	term := a.live[a.state.ActiveSession].Term
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), ">") || strings.Contains(term.Text(), "$") })
 	command, want := "echo SHELL_IS_%COMSPEC%", "shell_is_"+strings.ToLower(os.Getenv("COMSPEC"))
@@ -219,6 +220,7 @@ func TestPasteImageIntoTerminal(t *testing.T) {
 	a.state.ActiveProject = p.ID
 	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
+	publishFrame(tt)
 	l := a.live[a.state.ActiveSession]
 	waitUI(t, tt, func() bool { return strings.Contains(l.Term.Text(), "PS ") || strings.Contains(l.Term.Text(), "$") })
 	if !a.pasteFiles(l, transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, []byte("\x89PNG"))))) {
@@ -269,6 +271,7 @@ func TestAddedAppsAndTheirIcons(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setOpenerIcon(tool.ID, png)
+	publishFrame(tt)
 	waitUI(t, tt, func() bool { return a.pictures[png] != nil })
 
 	// Edited from its menu, and removed.

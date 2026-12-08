@@ -98,6 +98,7 @@ func TestDetectedAgentGetsABaseline(t *testing.T) {
 	a.state.ActiveProject = p.ID
 	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
+	publishFrame(tt)
 	id := a.state.ActiveSession
 	term := a.live[id].Term
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") || strings.Contains(term.Text(), "$") })

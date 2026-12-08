@@ -121,6 +121,7 @@ func TestLocalTerminalDetectsAgent(t *testing.T) {
 	}
 	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
+	publishFrame(tt)
 	id := a.state.ActiveSession
 	term := a.live[id].Term
 	t.Cleanup(func() {
@@ -205,6 +206,7 @@ func TestCoreTerminalsOutliveTheWindow(t *testing.T) {
 	a.state.ActiveProject = p.ID
 	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
+	publishFrame(tt)
 	id := a.state.ActiveSession
 	term := a.live[id].Term
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") || strings.Contains(term.Text(), "$") })
@@ -322,6 +324,7 @@ func TestLocalTerminalCtrlCInterrupts(t *testing.T) {
 	a.state.ActiveProject = p.ID
 	tt := newTester(t, a.view, 1200, 700)
 	a.createTerminal()
+	publishFrame(tt)
 	term := a.live[a.state.ActiveSession].Term
 	waitUI(t, tt, func() bool { return strings.Contains(term.Text(), "PS ") })
 	tt.Type("ping -t 127.0.0.1")
