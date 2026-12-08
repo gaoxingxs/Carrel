@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,53 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestSidebarChatsFollowProjects(t *testing.T) {
+	ui.TakeTurn(t)
+	a := testApp(t)
+	p := workspace.Project{ID: "first", Name: "First", Root: t.TempDir()}
+	a.state.Projects = []workspace.Project{p}
+	a.state.ActiveProject = p.ID
+	tt := newTester(t, a.view, 1000, 700)
+	tt.Advance(time.Second)
+	project, hasProject := tt.Find(Tf("Project %s", p.Name))
+	chats, hasChats := tt.Find(T("Chats"))
+	if !hasProject || !hasChats || chats.Y < project.Y+project.H || chats.Y > project.Y+project.H+20 {
+		t.Fatalf("Chats must follow the last project: project=%+v chats=%+v", project, chats)
+	}
+	tt.Resize(1000, 900)
+	tt.Advance(time.Second)
+	resized, ok := tt.Find(T("Chats"))
+	if !ok || resized.Y != chats.Y {
+		t.Fatalf("window height moved Chats: before=%+v after=%+v", chats, resized)
+	}
+	// A long project list must carry the chat heading in the same scroll
+	// surface, while keeping it reachable at the end.
+	for i := range 40 {
+		a.state.Projects = append(a.state.Projects, workspace.Project{
+			ID: fmt.Sprintf("project-%d", i), Name: fmt.Sprintf("Project %d", i), Root: t.TempDir(),
+		})
+	}
+	publishFrame(tt)
+	tt.Advance(time.Second)
+	visible := func() bool {
+		r, ok := tt.Find(T("Chats"))
+		return ok && a.sideList.Bounds().Contains(r.Center())
+	}
+	if visible() {
+		t.Fatal("Chats stayed pinned while the project list grew")
+	}
+	a.sideList.ScrollToEnd()
+	tt.Advance(time.Second)
+	if !visible() {
+		t.Fatal("Chats cannot be reached at the end of the project list")
+	}
+	a.sideList.ScrollTo(0, 0)
+	tt.Advance(time.Second)
+	if visible() {
+		t.Fatal("Chats did not scroll away with the project list")
+	}
+}
 
 func TestProjectGroupsCRUDCollapseAndSidebarLayout(t *testing.T) {
 	ui.TakeTurn(t)

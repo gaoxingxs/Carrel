@@ -249,15 +249,16 @@ func (a *App) branch() string {
 }
 
 type sidebarItem struct {
-	row    sidebarRow
-	key    string
-	spaced bool
-	state  any
+	row         sidebarRow
+	key         string
+	spaced      bool
+	state       any
+	chatsHeight float32
 }
 
 func (a *App) sidebarItems() []sidebarItem {
 	rows := a.sidebarRows()
-	items := make([]sidebarItem, len(rows))
+	items := make([]sidebarItem, len(rows), len(rows)+1)
 	parent := ""
 	for i, r := range rows {
 		r = cloneSidebarRow(r)
@@ -287,7 +288,8 @@ func (a *App) sidebarItems() []sidebarItem {
 		}
 		items[i] = sidebarItem{row: r, key: id, spaced: i > 0, state: a.sidebarRowState(r)}
 	}
-	return items
+	// Chats share the project's scroll surface and follow its final row.
+	return append(items, sidebarItem{key: "general-chats", chatsHeight: a.generalChatsHeight()})
 }
 
 func cloneSidebarRow(r sidebarRow) sidebarRow {
@@ -357,6 +359,8 @@ func (a *App) sidebar() {
 
 				foldingList("projects:"+a.search, &a.sideList, a.sidebarItems, func(it sidebarItem) any { return it.key }, func(it sidebarItem) float32 {
 					switch {
+					case it.chatsHeight > 0:
+						return it.chatsHeight
 					case it.row.Group != nil, it.row.Ungrouped:
 						if it.spaced {
 							return groupHeaderHeight + 6
@@ -378,7 +382,9 @@ func (a *App) sidebar() {
 					}
 				}, func(it sidebarItem) {
 					r := it.row
-					if r.Group != nil {
+					if it.chatsHeight > 0 {
+						a.generalChatsSection()
+					} else if r.Group != nil {
 						a.groupHeader(*r.Group, r.Count, it.spaced)
 					} else if r.Ungrouped {
 						a.ungroupedHeader(r.Count, it.spaced)
@@ -409,7 +415,6 @@ func (a *App) sidebar() {
 							}), style.Padding(14, 8))
 						})
 				})
-				a.generalChatsSection()
 			})
 			a.sidebarFoot()
 		})

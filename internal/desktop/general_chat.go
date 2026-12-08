@@ -208,17 +208,37 @@ func (a *App) generalSessions() []workspace.Session {
 	return out
 }
 
-// generalChatsSection renders projectless chats in the sidebar below Projects,
+// generalChatsHeight includes the heading, gaps and the bounded chat list,
+// so the section can be a row of the sidebar's virtualized scroll surface.
+func (a *App) generalChatsHeight() float32 {
+	height := float32(heightRow + 12)
+	count := len(a.generalSessions())
+	if a.generalCollapsed || count == 0 {
+		return height
+	}
+	limit := count
+	if !a.showAll[workspace.GeneralProjectID] {
+		limit = min(limit, sessionsShown)
+	}
+	body := float32(limit*heightRow + limit - 1)
+	if count > sessionsShown {
+		body += heightSmall + 1
+	}
+	if limit > sessionsShown {
+		body = min(body, 180)
+	}
+	return height + 1 + body
+}
+
+// generalChatsSection renders projectless chats after the project rows,
 // sharing the Projects heading typography and project add-button behavior.
 func (a *App) generalChatsSection() {
 	modelSection(func() any {
 		return []any{a.generalSessions(), a.generalCollapsed, a.showAll[workspace.GeneralProjectID], a.state.ActiveSession, a.newChatShown(), a.tasks.Open, a.usage.Open, a.preview}
 	}, func() {
 		items := a.generalSessions()
-		ui.Column().Key("general-chats").Style(style.NoShrink(true), style.Padding(4, 0, 4, 0), style.Gap(1), themeStyle(func() style.Attr {
-			return style.BorderColor(border)
-		}), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-			row := ui.Row().Key("general-chats-heading").Style(style.Height(heightRow), style.NoShrink(true), style.Padding(0, 6, 0, 14), style.Gap(2))
+		ui.Column().Key("general-chats").Style(style.NoShrink(true), style.Padding(8, 0, 4, 0), style.Gap(1)).Children(func() {
+			row := ui.Row().Key("general-chats-heading").Style(style.Height(heightRow), style.NoShrink(true), style.Padding(0, 2, 0, 10), style.Gap(2))
 			row.Children(func() {
 				title := ui.ButtonBase().Key("general-title").Label(T("Chats")).Style(style.Height(heightRow), style.Grow(1), style.MinWidth(0), style.Justify(style.Start), style.Gap(0), themeStyle(func() style.Attr {
 					return style.TextColor(muted)
@@ -281,7 +301,7 @@ func (a *App) generalChatsSection() {
 				limit = sessionsShown
 			}
 			listContent := func() {
-				ui.Column().Key("general-chats-items").Style(style.Width(style.Fill), style.Padding(0, 4, 0, 4), style.Gap(1)).Children(func() {
+				ui.Column().Key("general-chats-items").Style(style.Width(style.Fill), style.Gap(1)).Children(func() {
 					for i := 0; i < limit; i++ {
 						a.sessionButton(items[i])
 					}
