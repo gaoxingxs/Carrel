@@ -339,7 +339,20 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 		}
 		ring(body)
 	}
+	var titleMu sync.Mutex
+	lastTitle := ""
+	seenTitle := false
 	opts.OnTitle = func(title string) {
+		titleMu.Lock()
+		repeated := seenTitle && title == lastTitle
+		lastTitle, seenTitle = title, true
+		titleMu.Unlock()
+		// TUI redraws can repeat OSC 0/2 on every keystroke. Unchanged
+		// titles must not rebuild the workspace's model and session lists.
+		// Spinner repeats still drive CodeBuddy's delayed status detection.
+		if repeated && !spinnerTitle(title) {
+			return
+		}
 		a.post(func() {
 			if a.live[id] == live && live.gen == gen {
 				live.title = title

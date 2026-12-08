@@ -58,6 +58,12 @@ func TestLocalStopMenuWaitsAndKeepsNavigation(t *testing.T) {
 			// Navigation after the click belongs to the user, not the callback.
 			a.state.ActiveSession = "another-selection"
 			waitUI(t, tt, func() bool { return !a.lifecycle[s.ID] })
+			tt.Advance(time.Second)
+			for _, node := range tt.AccessAll() {
+				if strings.HasPrefix(node.Name, Tf("Terminal tab %s", "")) {
+					t.Fatalf("closed terminal retained its tab: %s", node.Name)
+				}
+			}
 			if a.message != "" || a.state.ActiveSession != "another-selection" {
 				t.Fatalf("stop/navigation: %s / %s", a.message, a.state.ActiveSession)
 			}
@@ -75,6 +81,20 @@ func TestLocalStopMenuWaitsAndKeepsNavigation(t *testing.T) {
 			waitUI(t, tt, func() bool { return !a.lifecycle[tid] })
 			if a.state.ActiveSession != s.ID || a.live[s.ID] == nil || !a.live[s.ID].History {
 				t.Fatal("Stop process did not show history")
+			}
+			// Close the selected running tab through the actual button too.
+			a.restartSession(s.ID)
+			tid = a.state.ActiveSession
+			next = a.live[tid]
+			if next == nil {
+				t.Fatal("restart did not create a terminal")
+			}
+			waitUI(t, tt, func() bool { return core && next.Address != "" || !core && next.localProcess.PID > 0 })
+			click(t, tt, Tf("Close terminal %s", a.terminalTitle(tid, Tf("Terminal %d", 1))))
+			waitUI(t, tt, func() bool { return !a.lifecycle[tid] && !slices.Contains(a.projectTabs(), tid) })
+			tt.Advance(time.Second)
+			if _, ok := tt.Find(Tf("Terminal tab %s", Tf("Terminal %d", 0))); ok {
+				t.Fatal("closed selected terminal left a Terminal 0 tab")
 			}
 		})
 	}

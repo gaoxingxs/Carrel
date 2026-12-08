@@ -400,7 +400,7 @@ func (a *App) sidebar() {
 				}).Style(style.Grow(1), style.Padding(0, 4, 6, 4), style.Gap(1)).Children(func() {
 					modelShow(
 						func() bool {
-							return len(a.sidebarRows()) == 0 && a.search != ""
+							return a.search != "" && len(a.sidebarRows()) == 0
 						}, func() {
 							ui.Text(T("No matching projects or sessions")).Style(themeStyle(func() style.Attr {
 								return style.FontSize(textBody)
@@ -959,32 +959,34 @@ func (a *App) projectHeader(p workspace.Project, count int, spaced bool, front *
 		// One slot at the end: the sessions folded away, or under the
 		// pointer the button that adds one.
 
-		ui.Dynamic(func() {
-			if addKey := "new-in-project-" + p.ID; (hovered.Get() || a.addMenuShown(addKey)) && mark.Get() == 0 {
-				a.addButton(addKey, p.Name, 24, func() bool {
-					if p.ID != a.state.ActiveProject {
-						a.selectProject(p.ID)
-					}
-					return a.state.ActiveProject == p.ID
+		addKey := "new-in-project-" + p.ID
+		menuOpen := modelValue(func() bool { return a.addMenuShown(addKey) })
+		ui.Show(func() bool { return (hovered.Get() || menuOpen.Get()) && mark.Get() == 0 }, func() {
+			a.addButton(addKey, p.Name, 24, func() bool {
+				if p.ID != a.state.ActiveProject {
+					a.selectProject(p.ID)
+				}
+				return a.state.ActiveProject == p.ID
+			})
+		}, func() {
+			ui.Box().Key("new-in-project-space").Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				modelShow(func() bool {
+					return !a.open[p.ID] && count > 0
+				}, func() {
+					ui.Textf("%d", count).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textMicro)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(faint)
+					})).ContentTransition(ui.ContentTransition{Numeric: true})
 				})
-			} else {
-				ui.Box().Key("new-in-project-space").Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					modelShow(func() bool {
-						return !a.open[p.ID] && count > 0
-					}, func() {
-						ui.Textf("%d", count).Style(themeStyle(func() style.Attr {
-							return style.FontSize(textMicro)
-						}), themeStyle(func() style.Attr {
-							return style.TextColor(faint)
-						})).ContentTransition(ui.ContentTransition{Numeric: true})
-					})
-				})
-			}
-			if mark.Get() != 0 {
+			})
+		})
+		ui.DynamicOn(mark.Get, func(at int) {
+			if at != 0 {
 				line := ui.Box().Key("drop-mark").Style(style.Position(style.Absolute), style.Left(4), style.Right(4), style.Height(2), style.Radius(1), themeStyle(func() style.Attr {
 					return style.Background(accent)
 				})).IgnoreInput(true)
-				if mark.Get() == 1 {
+				if at == 1 {
 
 					line.Style(style.Top(-2))
 				} else {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo/plugins/terminal"
 )
 
 // BenchmarkWorkspaceFrame builds and paints a frame of a busy workspace:
@@ -15,6 +16,39 @@ import (
 // in eight terminals, two of them waiting and one finished.
 func BenchmarkWorkspaceFrame(b *testing.B) {
 	benchmarkWorkspaceFrame(b, 0)
+}
+
+// CLI redraws often resend their title with the input line. Exercise the
+// production callbacks with a large history, without launching an agent.
+func BenchmarkTerminalTypingFrame(b *testing.B) {
+	if os.Getenv("MYGO_GHOSTTY_VT") == "" {
+		b.Skip("requires native terminal library")
+	}
+	a := testApp(b)
+	p := workspace.Project{ID: "typing", Name: "Typing", Root: b.TempDir()}
+	a.state.Projects, a.state.ActiveProject = []workspace.Project{p}, p.ID
+	for i := range 1000 {
+		a.state.Sessions = append(a.state.Sessions, workspace.Session{ID: fmt.Sprint(i), ProjectID: p.ID, Agent: "Codex", Name: fmt.Sprintf("Session %d", i)})
+	}
+	live := &liveSession{Running: true}
+	term, err := a.newTerminal("input", live, terminal.Options{Conn: &historyConn{done: make(chan struct{})}, NoBlink: true})
+	if err != nil {
+		b.Fatal(err)
+	}
+	live.Term, a.live["input"] = term, live
+	a.terminals = []workspace.Session{{ID: "input", ProjectID: p.ID, Agent: "Shell", Name: "Typing"}}
+	a.state.ActiveSession = "input"
+	tt := newTester(b, a.view, 1440, 900)
+	tt.Advance(time.Second)
+	term.Feed([]byte("\x1b]0;Codex\x07"))
+	tt.Frame()
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		i++
+		term.Feed([]byte(fmt.Sprintf("\x1b[?2026h\x1b]0;Codex\x07\r\x1b[2K> typing an agent prompt %d\x1b[?2026l", i)))
+		tt.Frame()
+	}
 }
 
 func BenchmarkWorkspaceFrame100Worktrees(b *testing.B) {

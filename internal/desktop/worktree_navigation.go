@@ -266,19 +266,18 @@ func (a *App) checkoutHeader(g *checkoutGroup, count int) {
 					a.openProjectWorktrees(g.Key.project)
 				}))
 			})
-			ui.Dynamic(func() {
-				currentModel().version.Get()
-				switch {
-				case hovered.Get() || a.addMenuShown(addKey):
-					if !unusable {
-						a.addButton(addKey, name, 22, inCheckout)
-					}
-					if removable {
-						iconButton("remove-checkout", "trash", Tf("Remove worktree %s", name)).Style(style.Width(22), style.Height(22)).Disabled(modelValue(func() bool {
-							return a.worktreeLaunchBlocked()
-						})).OnClick(modelAction(remove))
-					}
-				case a.checkoutCollapsed[g.Key] && count > 0:
+			menuOpen := modelValue(func() bool { return a.addMenuShown(addKey) })
+			ui.Show(func() bool { return hovered.Get() || menuOpen.Get() }, func() {
+				if !unusable {
+					a.addButton(addKey, name, 22, inCheckout)
+				}
+				if removable {
+					iconButton("remove-checkout", "trash", Tf("Remove worktree %s", name)).Style(style.Width(22), style.Height(22)).Disabled(modelValue(func() bool {
+						return a.worktreeLaunchBlocked()
+					})).OnClick(modelAction(remove))
+				}
+			}, func() {
+				modelShow(func() bool { return a.checkoutCollapsed[g.Key] && count > 0 }, func() {
 					ui.Box().Key("count").Style(style.Width(22), style.Height(22), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Textf("%d", count).Style(themeStyle(func() style.Attr {
 							return style.FontSize(textMicro)
@@ -286,7 +285,7 @@ func (a *App) checkoutHeader(g *checkoutGroup, count int) {
 							return style.TextColor(faint)
 						})).ContentTransition(ui.ContentTransition{Numeric: true})
 					})
-				}
+				})
 			})
 		})
 	})

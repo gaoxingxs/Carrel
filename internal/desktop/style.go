@@ -50,7 +50,10 @@ func menuLook(o ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
 		ui.Animate(&ui.Transition{Colors: true, Pose: true, Opacity: true,
 			Animation:    ui.Animation{Duration: 220 * time.Millisecond, Ease: easeFluid},
 			ExitDuration: 140 * time.Millisecond, ExitEase: easeFluid}))
-	o.Item = style.Of(style.Radius(radiusControl), style.MinHeight(heightRow), fade,
+	// Menu highlight and pointer hover update in the same input turn. A
+	// color transition would interpolate through the native accent text
+	// before our hover color wins, briefly dimming every label crossed.
+	o.Item = style.Of(style.Radius(radiusControl), style.MinHeight(heightRow),
 		style.Hover(style.Background(fillHover), style.TextColor(fg)))
 	return o
 }

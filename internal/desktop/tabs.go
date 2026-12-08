@@ -13,6 +13,10 @@ import (
 func (a *App) tabs() {
 	modelItems(a.projectTabs, func(id string) string { return id }, func(id string) {
 		modelSection(func() any {
+			index := slices.Index(a.projectTabs(), id)
+			if index < 0 {
+				return nil
+			}
 			t := a.terminalInfo(id)
 			if t == nil {
 				return nil
@@ -22,13 +26,18 @@ func (a *App) tabs() {
 			if l != nil {
 				status = []any{l.Detected, l.Status, l.Running, l.History}
 			}
-			return []any{*t, status, a.state.ActiveSession, a.preview, a.splitID, a.overview, a.newChat.Open, a.tasks.Open, a.usage.Open, a.terminalTitle(id, t.Name)}
+			return []any{*t, index, status, a.state.ActiveSession, a.preview, a.splitID, a.overview, a.newChat.Open, a.tasks.Open, a.usage.Open, a.terminalTitle(id, t.Name)}
 		}, func() {
-			t := a.terminalInfo(id)
-			if t == nil {
+			index := slices.Index(a.projectTabs(), id) + 1
+			record := a.terminalInfo(id)
+			// A saved history record is not an open tab. A leaving row may
+			// still receive a publication while its exit animation finishes.
+			if index == 0 || record == nil {
 				return
 			}
-			index := slices.Index(a.projectTabs(), id) + 1
+			// Removing a preceding tab shifts/clears the slice's backing array.
+			// Callbacks must retain this tab's identity through that mutation.
+			t := *record
 			beside, _ := a.besideTerminal()
 			if a.overview || a.newChat.Open || a.tasks.Open || a.usage.Open {
 				beside = ""
