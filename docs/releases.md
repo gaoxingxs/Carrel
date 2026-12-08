@@ -5,16 +5,16 @@
 | 系统 | 架构 | 下载包 | 原生构建 runner |
 | --- | --- | --- | --- |
 | Windows | amd64 | 安装 EXE、便携 ZIP | windows-latest |
-| Linux | amd64 | tar.gz、DEB、RPM | ubuntu-22.04 |
-| Linux | arm64 | tar.gz、DEB、RPM | ubuntu-22.04-arm |
+| Linux | amd64 | tar.gz、DEB、RPM | ubuntu-24.04 |
+| Linux | arm64 | tar.gz、DEB、RPM | ubuntu-24.04-arm |
 | macOS | Intel amd64 | DMG | macos-15-intel |
 | macOS | Apple Silicon arm64 | DMG | macos-15 |
 
-Linux 包依赖 GTK 3，`mygo.json` 的 `linux.webview: false` 排除 WebKitGTK；tar.gz 完整解压后运行 `carrel`，并保留同目录终端库。macOS 最低版本为 13.0，从 DMG 将 `Carrel.app` 拖入 Applications。当前使用 MyGo 默认的 ad-hoc 签名，未配置 Developer ID 或 Apple 公证，下载后可能需要在系统“隐私与安全性”中确认打开；工作流的签名检查不等于 Apple 公证。
+Linux 包依赖 GTK 4.14 或更新版本，`mygo.json` 的 `linux.webview: false` 排除 WebKitGTK；tar.gz 完整解压后运行 `carrel`，并保留同目录终端库。macOS 最低版本为 13.0，从 DMG 将 `Carrel.app` 拖入 Applications。当前使用 MyGo 默认的 ad-hoc 签名，未配置 Developer ID 或 Apple 公证，下载后可能需要在系统“隐私与安全性”中确认打开；工作流的签名检查不等于 Apple 公证。
 
 ## 触发
 
-先更新 `mygo.json` 的版本与 `CHANGELOG.md`，运行 `go run ./tools/icon -syso` 更新 Windows 版本资源，并提交这些文件。工作流要求标签去掉 `v` 后与 `mygo.json` 完全一致；现有图标资源测试和打包时的 EXE 版本检查会拦截遗漏的 `.syso` 更新。
+先更新并提交 `mygo.json` 的版本与 `CHANGELOG.md`。Windows 构建前运行 `go run ./tools/icon -syso` 生成版本资源；`.syso` 自 0.8.0 起由构建生成，不提交到仓库。工作流要求标签去掉 `v` 后与 `mygo.json` 完全一致；图标资源测试和打包时的 EXE 版本检查会校验生成的资源。
 
 推送 `vMAJOR.MINOR.PATCH` 标签会自动构建并发布，例如 `v0.3.0`。预发布使用 `v0.3.0-alpha.1`、`v0.3.0-beta.1` 或 `v0.3.0-rc.1`，对应 GitHub 的 prerelease。标签必须指向包含工作流及打包脚本的提交。
 
@@ -22,7 +22,7 @@ Linux 包依赖 GTK 3，`mygo.json` 的 `linux.webview: false` 排除 WebKitGTK�
 
 ## 构建与发布
 
-准备作业校验标签与配置版本，并解析为固定提交 SHA。五个构建作业都检出该 SHA，分别执行 gofmt / vet、一次 MyGo 正式构建、完整 Go 测试、手机通知脚本测试和 UI 基准。测试使用各平台随包的 `ghostty-vt` 动态库；Linux 在 Xvfb 中测试，macOS 在相同架构的 runner 中测试。MyGo 负责准备终端库、Windows NSIS 和 macOS DMG；保持 `mygo_nowebview`、`CGO_ENABLED=0` 及 MyGo 的正式构建标签。
+准备作业校验标签与配置版本，并解析为固定提交 SHA。五个构建作业都检出该 SHA，分别执行 gofmt / vet、一次 MyGo 正式构建、按包顺序执行的完整 Go 测试、手机通知脚本测试和 UI 基准。测试使用各平台随包的 `ghostty-vt` 动态库；Linux 在 Xvfb 中测试，macOS 在相同架构的 runner 中测试。MyGo 负责准备终端库、Windows NSIS 和 macOS DMG；保持 `mygo_nowebview`、`CGO_ENABLED=0` 及 MyGo 的正式构建标签。
 
 Windows 的 `scripts/package-release.ps1` 根据 MyGo 的 `.mygo-files` 清单打包运行资源与许可证。ZIP 不包含安装器或构建清单，每个压缩条目的 SHA-256 都与源文件核对；安装器通过 `7z t` 检查。
 
@@ -38,7 +38,7 @@ Linux 校验 DEB / RPM 版本、架构、清单和依赖，确保没有 WebKitGT
 - `carrel-<版本>-<架构>.dmg`
 - `SHA256SUMS.txt`
 
-发布作业只有在五个构建全部成功后才运行。每个平台的 artifact 和校验文件先保存在独立目录，由 `scripts/release-assets.py collect` 核对完整的十个包及各自 SHA-256，然后生成统一校验文件。缺少任一平台、附件损坏或多出意外文件都会停止发布；不会因同名 `SHA256SUMS.txt` 被覆盖而漏校验。
+发布作业只有在五个构建全部成功后才运行。每个平台的 artifact 和校验文件先保存在独立目录，由 `scripts/release-assets.py collect` 核对完整的十五个包及各自 SHA-256，然后生成统一校验文件。缺少任一平台、附件损坏或多出意外文件都会停止发布；不会因同名 `SHA256SUMS.txt` 被覆盖而漏校验。
 
 发布前后还会核对远程标签对应的提交，先建立草稿、上传全部附件，再发布。失败后可重跑以补齐草稿；已发布 Release 会拒绝覆盖。
 
@@ -72,9 +72,9 @@ python -B scripts/release-notes.py --repo gaoxingxs/Carrel --tag v0.3.0 --commit
 
 工作流只在推送版本标签或手动运行时启动，各目标主程序和安装包只构建一次，最多同时运行三个构建作业。双语说明在准备作业中只生成一次，增加一次完整 Git 历史获取、分页查询已发布版本和本地 Git 日志读取；不调用模型或翻译服务，不新增 API 密钥。验收要求范围正确、中英文条目一一对应，缺失译文在昂贵的矩阵构建之前失败。
 
-五个原生目标会增加 CI 总计算时间，Go 缓存按系统和架构复用依赖与编译结果；已压缩附件上传时使用 `compression-level: 0`，Actions 产物保留 7 天。每个构建作业上限 45 分钟，发布作业上限 10 分钟。本变更不增加 Carrel 的扫描或常驻进程；Linux 运行依赖是 GTK 3 和随包终端库，不引入 WebKitGTK。
+五个原生目标会增加 CI 总计算时间，Go 缓存按系统和架构复用依赖与编译结果；已压缩附件上传时使用 `compression-level: 0`，Actions 产物保留 7 天。每个构建作业上限 45 分钟，发布作业上限 10 分钟。本变更不增加 Carrel 的扫描或常驻进程；Linux 运行依赖是 GTK 4.14 和随包终端库，不引入 WebKitGTK。
 
-每个目标记录发布包大小，并运行现有的 1000 会话 UI 重绘和稳定状态变更列表基准，各采样三次，报告耗时及分配量。结果放在 Actions Summary 和各目标独立的 diagnostics artifact。验收要求这些检查完成、十个发布包完整且可校验；云端 runner 的耗时只作记录，不用不同系统、架构或机器的绝对耗时判定回退。功能涉及性能时，应在同机做前后对比，并将结果写入对应版本的验收文档。
+每个目标记录发布包大小，并运行现有的 1000 会话保留式 UI 帧和稳定状态变更列表基准，各采样三次，报告耗时及分配量。结果放在 Actions Summary 和各目标独立的 diagnostics artifact。验收要求这些检查完成、十五个发布包完整且可校验；云端 runner 的耗时只作记录，不用不同系统、架构或机器的绝对耗时判定回退。功能涉及性能时，应在同机做前后对比，并将结果写入对应版本的验收文档。
 
 工作流不替代各平台实机窗口、PTY、退出及安装流程验收；Windows 发布前继续按 `scripts/verify.ps1` 和 `scripts/verify-installer.ps1` 检查。真实 iPhone 推送仍按 `docs/phone-notifications.md` 的未完成项目验收。
 
@@ -84,7 +84,7 @@ python -B scripts/release-notes.py --repo gaoxingxs/Carrel --tag v0.3.0 --commit
 
 发布步骤参考 [GitHub CLI release create](https://cli.github.com/manual/gh_release_create)、[release edit](https://cli.github.com/manual/gh_release_edit)；附件传输使用官方 [upload-artifact](https://github.com/actions/upload-artifact) 与 [download-artifact](https://github.com/actions/download-artifact)。
 
-runner 的系统和架构按 [GitHub 托管 runner 列表](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) 选择。打包能力与 Linux 原生依赖配置依据 [MyGo v0.10.0 分发文档](https://github.com/egoist/mygo/blob/v0.10.0/docs/distribution.md)，未升级 MyGo。
+runner 的系统和架构按 [GitHub 托管 runner 列表](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) 选择。当前打包能力与 Linux 原生依赖配置依据 [MyGo v1.0.0-beta.6 打包代码](https://github.com/egoist/mygo/blob/v1.0.0-beta.6/cmd/mygo/deb.go)；GTK 4.14 最低版本也由原生后端在启动时检查。升级评估及 Windows 性能样本见 [MyGo 1.0 迁移记录](mygo-v1-migration.md)。
 
 ## Windows 首版验证（2026-12-01）
 

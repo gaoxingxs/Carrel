@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-22.04]
+        os: [windows-latest, macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     env:
       GOFLAGS: -tags=mygo_nowebview
@@ -24,7 +24,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-3-0 libgl1 libegl1 fonts-noto-cjk xvfb xauth rpm
+          sudo apt-get install -y --no-install-recommends libgtk-4-1 libvulkan1 mesa-vulkan-drivers fonts-noto-cjk xvfb xauth rpm
       - name: Format
         shell: bash
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
@@ -49,7 +49,7 @@ jobs:
           fi
           test_runner=()
           if [[ "$RUNNER_OS" == Linux ]]; then test_runner=(xvfb-run -a); fi
-          "${test_runner[@]}" go test ./... -count=1 -timeout=20m
+          "${test_runner[@]}" go test -p 1 ./... -count=1 -timeout=20m
       - uses: actions/upload-artifact@v7
         if: matrix.os == 'windows-latest'
         with:

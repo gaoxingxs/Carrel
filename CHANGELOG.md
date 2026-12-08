@@ -1,5 +1,21 @@
 # 更新记录
 
+## 0.10.0 · 2026-12-08
+
+### 中文
+
+- 升级至 MyGo 1.0.0-beta.6，将桌面界面迁移为响应式保留模式，适配聊天、编辑器、文件和 Git 面板、任务板、用量统计与设置。
+- 保留主题切换和状态更新时的输入焦点、草稿、选区与列表滚动位置；修正终端快捷键优先级，以及窗口最小化和首次发现会话时的状态更新。
+- 将侧边栏「聊天」移至项目列表下方，统一标题、折叠按钮与加号启动行为。
+- Linux 最低图形库要求改为 GTK 4.14；CI 和发布构建使用 Ubuntu 24.04，并校验 DEB/RPM 的依赖声明。桌面端继续使用原生 UI。
+
+### English
+
+- Upgraded to MyGo 1.0.0-beta.6 and migrated the desktop to retained reactive UI across chat, editors, file and Git panels, tasks, usage, and settings.
+- Preserved input focus, drafts, selections, and list scroll positions during theme and state updates; fixed terminal shortcut priority and state updates while minimized or discovering a session for the first time.
+- Moved sidebar Chats below Projects with consistent headings, fold controls, and add-button behavior.
+- Raised the Linux graphics library requirement to GTK 4.14; CI and release builds now use Ubuntu 24.04 and verify DEB/RPM dependency metadata. The desktop continues to use native UI.
+
 ## 0.9.1 · 2026-12-06
 
 ### 中文
