@@ -1,5 +1,21 @@
 # 更新记录
 
+## 0.10.1 · 2026-12-09
+
+### 中文
+
+- 修复后台状态刷新时 Git 图谱滚轮距离不一致、无法向上滚动的问题。
+- 将侧边栏「聊天」并入项目列表的滚动流，紧接项目内容显示，不再固定在侧边栏底部，并移除多余分隔线。
+- 设备切换改为与侧边栏一致的无边框样式，用图标区分本机和远程设备，悬停显示完整名称。
+- 修复终端关闭后残留标签、项目菜单抖动和文字闪烁；过滤未变化的非加载中终端标题，减少重复界面刷新。
+
+### English
+
+- Fixed inconsistent Git graph wheel distances and blocked upward scrolling during background state updates.
+- Moved the sidebar Chats section into the project list's scroll flow directly after projects instead of pinning it to the footer, and removed the extra divider.
+- Matched the device switcher to the borderless sidebar style, distinguished local and remote devices with icons, and showed the full name on hover.
+- Fixed retained tabs after terminal closure, project menu movement and text flicker, and filtered unchanged non-spinner terminal titles to avoid repeated workspace refreshes.
+
 ## 0.10.0 · 2026-12-08
 
 ### 中文
