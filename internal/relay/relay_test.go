@@ -190,3 +190,179 @@ func TestRelayRejectsInvalidToken(t *testing.T) {
 		t.Fatalf("err = %v, want ErrUnauthorized", err)
 	}
 }
+
+func TestRelayNormalizeURLRequiresHTTPSForRemote(t *testing.T) {
+	if _, err := NormalizeURL("http://relay.example.com"); err == nil {
+		t.Fatal("expected http:// remote relay URL to be rejected")
+	}
+	for _, okURL := range []string{
+		"https://relay.example.com",
+		"https://relay.example.com/sub/",
+		"http://127.0.0.1:8080",
+		"http://localhost:8080",
+		"http://[::1]:8080",
+	} {
+		if _, err := NormalizeURL(okURL); err != nil {
+			t.Fatalf("NormalizeURL(%q) unexpected error: %v", okURL, err)
+		}
+	}
+}
+
+func TestLocalTargetURLBlocksSSRF(t *testing.T) {
+	for _, bad := range []string{
+		"",
+		"@evil.com/secret",
+		":80@evil.com/",
+		"evil.com/path",
+		"/bad\r\nHeader: injected",
+	} {
+		if got, err := localTargetURL("http", 7391, bad); err == nil {
+			t.Fatalf("localTargetURL(%q) = %q, want error", bad, got)
+		}
+	}
+	for _, good := range []string{"/", "/ws", "/hello?a=1&b=2"} {
+		got, err := localTargetURL("http", 7391, good)
+		if err != nil || !strings.HasPrefix(got, "http://127.0.0.1:7391/") {
+			t.Fatalf("localTargetURL(%q) = %q, %v", good, got, err)
+		}
+	}
+}
+
+func TestRelayLargeHTTPPayloadNoBase64Overflow(t *testing.T) {
+	port, _ := startLocalBackend(t)
+	const secret = "large-payload-secret-token"
+	relayHandler, err := NewServer(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relaySrv := httptest.NewServer(relayHandler)
+	defer relaySrv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	readyCh := make(chan string, 1)
+	go func() {
+		_ = Connect(ctx, relaySrv.URL, secret, port, func(base string) { readyCh <- base })
+	}()
+	select {
+	case <-readyCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for relay ready")
+	}
+
+	// 3.8 MiB body: would expand to ~5.1 MiB under JSON Base64 and disconnect
+	// the control WebSocket if not binary-framed.
+	big := bytes.Repeat([]byte("A"), 3800*1024)
+	resp, err := http.Post(relaySrv.URL+"/hello", "application/octet-stream", bytes.NewReader(big))
+	if err != nil {
+		t.Fatalf("large POST failed: %v", err)
+	}
+	got, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatalf("read large response: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || len(got) != len("POST:")+len(big) {
+		t.Fatalf("large POST status=%d len=%d, want 200 len=%d", resp.StatusCode, len(got), len("POST:")+len(big))
+	}
+	if !relayHandler.Connected() {
+		t.Fatal("control WebSocket disconnected after large HTTP payload")
+	}
+}
+
+func TestRelayWebSocketPreservesStrictOrder(t *testing.T) {
+	port, _ := startLocalBackend(t)
+	const secret = "ordered-ws-secret-token"
+	relayHandler, err := NewServer(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relaySrv := httptest.NewServer(relayHandler)
+	defer relaySrv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	readyCh := make(chan string, 1)
+	go func() {
+		_ = Connect(ctx, relaySrv.URL, secret, port, func(base string) { readyCh <- base })
+	}()
+	select {
+	case <-readyCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for relay ready")
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(relaySrv.URL, "http") + "/ws"
+	wsCtx, wsCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer wsCancel()
+	phoneConn, _, err := websocket.Dial(wsCtx, wsURL, nil)
+	if err != nil {
+		t.Fatalf("phone ws dial: %v", err)
+	}
+	defer phoneConn.Close(websocket.StatusNormalClosure, "")
+
+	// Drain initial greeting frame.
+	if _, _, err := phoneConn.Read(wsCtx); err != nil {
+		t.Fatalf("read greeting: %v", err)
+	}
+
+	const total = 100
+	writeErr := make(chan error, 1)
+	go func() {
+		for i := range total {
+			msg := []byte("seq-" + strconv.Itoa(i))
+			if err := phoneConn.Write(wsCtx, websocket.MessageBinary, msg); err != nil {
+				writeErr <- err
+				return
+			}
+		}
+		writeErr <- nil
+	}()
+
+	for i := range total {
+		mt, data, err := phoneConn.Read(wsCtx)
+		if err != nil {
+			t.Fatalf("read frame %d: %v", i, err)
+		}
+		want := "seq-" + strconv.Itoa(i)
+		if mt != websocket.MessageBinary || string(data) != want {
+			t.Fatalf("frame %d out of order: got (%v, %q), want %q", i, mt, string(data), want)
+		}
+	}
+	if err := <-writeErr; err != nil {
+		t.Fatalf("write burst: %v", err)
+	}
+}
+
+func TestRelayAuthRateLimit(t *testing.T) {
+	relayHandler, err := NewServer("rate-limit-secret-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relaySrv := httptest.NewServer(relayHandler)
+	defer relaySrv.Close()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	for i := range authFailLimit {
+		req, _ := http.NewRequest(http.MethodGet, relaySrv.URL+PathConnect, nil)
+		req.Header.Set("Authorization", "Bearer wrong-token")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d status = %d, want 401", i, resp.StatusCode)
+		}
+	}
+	req, _ := http.NewRequest(http.MethodGet, relaySrv.URL+PathConnect, nil)
+	req.Header.Set("Authorization", "Bearer rate-limit-secret-token")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("blocked attempt status = %d, want 429", resp.StatusCode)
+	}
+}

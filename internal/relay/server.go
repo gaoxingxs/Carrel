@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -15,15 +16,35 @@ import (
 	"github.com/coder/websocket"
 )
 
+const (
+	defaultMaxHTTPInFlight = 64
+	defaultMaxWSStreams    = 32
+
+	authFailLimit  = 10
+	authFailWindow = time.Minute
+	maxAuthEntries = 4096
+)
+
 // Server accepts one authenticated outbound control WebSocket from Carrel
 // desktop and forwards public HTTP and WebSocket requests to it.
 type Server struct {
 	token string
 
+	maxHTTPInFlight int
+	maxWSStreams    int
+
 	mu     sync.RWMutex
 	active *hostSession
 
+	authMu    sync.Mutex
+	authFails map[string]authRecord
+
 	nextID atomic.Uint32
+}
+
+type authRecord struct {
+	count int
+	since time.Time
 }
 
 type hostSession struct {
@@ -57,7 +78,12 @@ func NewServer(token string) (*Server, error) {
 	if len(token) < 8 {
 		return nil, errors.New("relay token must be at least 8 characters")
 	}
-	return &Server{token: token}, nil
+	return &Server{
+		token:           token,
+		maxHTTPInFlight: defaultMaxHTTPInFlight,
+		maxWSStreams:    defaultMaxWSStreams,
+		authFails:       make(map[string]authRecord),
+	}, nil
 }
 
 // Connected reports whether a Carrel desktop host is currently connected.
@@ -101,6 +127,56 @@ func isWebSocketUpgrade(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 }
 
+func remoteIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (s *Server) authBlocked(ip string, now time.Time) bool {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	rec, ok := s.authFails[ip]
+	if !ok {
+		return false
+	}
+	if now.Sub(rec.since) > authFailWindow {
+		delete(s.authFails, ip)
+		return false
+	}
+	return rec.count >= authFailLimit
+}
+
+func (s *Server) recordAuthFailure(ip string, now time.Time) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	if len(s.authFails) >= maxAuthEntries {
+		for k, v := range s.authFails {
+			if now.Sub(v.since) > authFailWindow {
+				delete(s.authFails, k)
+			}
+		}
+		if len(s.authFails) >= maxAuthEntries {
+			s.authFails = make(map[string]authRecord)
+		}
+	}
+	rec := s.authFails[ip]
+	if rec.since.IsZero() || now.Sub(rec.since) > authFailWindow {
+		rec = authRecord{count: 1, since: now}
+	} else {
+		rec.count++
+	}
+	s.authFails[ip] = rec
+}
+
+func (s *Server) clearAuthFailure(ip string) {
+	s.authMu.Lock()
+	delete(s.authFails, ip)
+	s.authMu.Unlock()
+}
+
 func (s *Server) authorized(r *http.Request) bool {
 	auth := r.Header.Get("Authorization")
 	const prefix = "Bearer "
@@ -112,17 +188,26 @@ func (s *Server) authorized(r *http.Request) bool {
 }
 
 func (s *Server) handleHostConnect(w http.ResponseWriter, r *http.Request) {
+	ip := remoteIP(r)
+	now := time.Now()
+	if s.authBlocked(ip, now) {
+		http.Error(w, "too many authentication attempts", http.StatusTooManyRequests)
+		return
+	}
 	if !s.authorized(r) {
+		s.recordAuthFailure(ip, now)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	s.clearAuthFailure(ip)
+
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
 	})
 	if err != nil {
 		return
 	}
-	conn.SetReadLimit(MaxPayloadSize + 64<<10)
+	conn.SetReadLimit(maxControlFrameSize)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	h := &hostSession{
@@ -165,7 +250,7 @@ func (h *hostSession) cleanup() {
 	h.mu.Lock()
 	for id, ch := range h.httpWaits {
 		select {
-		case ch <- httpRespMsg{Status: http.StatusBadGateway, Error: ErrHostOffline.Error()}:
+		case ch <- httpRespMsg{Meta: httpRespMeta{Status: http.StatusBadGateway, Error: ErrHostOffline.Error()}}:
 		default:
 		}
 		delete(h.httpWaits, id)
@@ -177,13 +262,16 @@ func (h *hostSession) cleanup() {
 	h.mu.Unlock()
 }
 
-func (h *hostSession) writeFrame(kind byte, id uint32, payload []byte) error {
-	data := encodeFrame(kind, id, payload)
+func (h *hostSession) writeRawFrame(data []byte) error {
 	h.writeMu.Lock()
 	defer h.writeMu.Unlock()
 	ctx, cancel := context.WithTimeout(h.ctx, 15*time.Second)
 	defer cancel()
 	return h.conn.Write(ctx, websocket.MessageBinary, data)
+}
+
+func (h *hostSession) writeFrame(kind byte, id uint32, payload []byte) error {
+	return h.writeRawFrame(encodeFrame(kind, id, payload))
 }
 
 func (h *hostSession) pingLoop() {
@@ -199,6 +287,7 @@ func (h *hostSession) pingLoop() {
 			cancel()
 			if err != nil {
 				h.cancel()
+				_ = h.conn.Close(websocket.StatusGoingAway, "ping timeout")
 				return
 			}
 		}
@@ -217,9 +306,11 @@ func (h *hostSession) readLoop() {
 		}
 		switch kind {
 		case frameHTTPResp:
-			var resp httpRespMsg
-			if json.Unmarshal(payload, &resp) != nil {
-				resp = httpRespMsg{Status: http.StatusBadGateway, Error: "malformed relay response"}
+			var meta httpRespMeta
+			body, derr := decodeHTTPPayload(payload, &meta)
+			resp := httpRespMsg{Meta: meta, Body: body}
+			if derr != nil {
+				resp = httpRespMsg{Meta: httpRespMeta{Status: http.StatusBadGateway, Error: "malformed relay response"}}
 			}
 			h.mu.Lock()
 			ch := h.httpWaits[id]
@@ -255,8 +346,16 @@ func (h *hostSession) readLoop() {
 				case st.out <- wsFrame{msgType: mt, data: cp}:
 				case <-st.closeCh:
 				default:
-					// Slow client: drop and close stream to prevent unbounded memory growth.
-					st.closeStream("slow client")
+					// Briefly absorb healthy micro-bursts before closing a genuinely stalled client.
+					timer := time.NewTimer(500 * time.Millisecond)
+					select {
+					case st.out <- wsFrame{msgType: mt, data: cp}:
+						timer.Stop()
+					case <-st.closeCh:
+						timer.Stop()
+					case <-timer.C:
+						st.closeStream("slow client")
+					}
 				}
 			}
 		case frameWSClose:
@@ -288,7 +387,11 @@ func (st *serverWSStream) closeStream(reason string) {
 }
 
 func (s *Server) handleClientHTTP(w http.ResponseWriter, r *http.Request, h *hostSession) {
+	// Cap body read duration to defend against slow-body (Slowloris) requests.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(15 * time.Second))
 	body, err := io.ReadAll(io.LimitReader(r.Body, MaxPayloadSize+1))
+	_ = rc.SetReadDeadline(time.Time{})
 	if err != nil {
 		http.Error(w, "failed to read request body", http.StatusBadRequest)
 		return
@@ -297,9 +400,15 @@ func (s *Server) handleClientHTTP(w http.ResponseWriter, r *http.Request, h *hos
 		http.Error(w, ErrPayloadTooBig.Error(), http.StatusRequestEntityTooLarge)
 		return
 	}
+
 	id := s.nextID.Add(1)
 	ch := make(chan httpRespMsg, 1)
 	h.mu.Lock()
+	if s.maxHTTPInFlight > 0 && len(h.httpWaits) >= s.maxHTTPInFlight {
+		h.mu.Unlock()
+		http.Error(w, "too many concurrent relay requests", http.StatusServiceUnavailable)
+		return
+	}
 	h.httpWaits[id] = ch
 	h.mu.Unlock()
 	defer func() {
@@ -308,18 +417,21 @@ func (s *Server) handleClientHTTP(w http.ResponseWriter, r *http.Request, h *hos
 		h.mu.Unlock()
 	}()
 
-	reqPayload, err := json.Marshal(httpReqMsg{
+	reqFrame, err := encodeHTTPFrame(frameHTTPReq, id, httpReqMeta{
 		Method:  r.Method,
 		Path:    r.URL.RequestURI(),
 		Host:    r.Host,
 		Headers: copyHeaders(r.Header),
-		Body:    body,
-	})
+	}, body)
 	if err != nil {
-		http.Error(w, "failed to encode request", http.StatusInternalServerError)
+		status := http.StatusInternalServerError
+		if errors.Is(err, ErrPayloadTooBig) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		http.Error(w, "failed to encode request", status)
 		return
 	}
-	if err := h.writeFrame(frameHTTPReq, id, reqPayload); err != nil {
+	if err := h.writeRawFrame(reqFrame); err != nil {
 		http.Error(w, ErrHostOffline.Error(), http.StatusBadGateway)
 		return
 	}
@@ -328,16 +440,16 @@ func (s *Server) handleClientHTTP(w http.ResponseWriter, r *http.Request, h *hos
 	defer cancel()
 	select {
 	case resp := <-ch:
-		if resp.Error != "" && resp.Status == 0 {
-			http.Error(w, resp.Error, http.StatusBadGateway)
+		if resp.Meta.Error != "" && resp.Meta.Status == 0 {
+			http.Error(w, resp.Meta.Error, http.StatusBadGateway)
 			return
 		}
-		for k, vals := range copyHeaders(resp.Headers) {
+		for k, vals := range copyHeaders(resp.Meta.Headers) {
 			for _, v := range vals {
 				w.Header().Add(k, v)
 			}
 		}
-		status := resp.Status
+		status := resp.Meta.Status
 		if status == 0 {
 			status = http.StatusOK
 		}
@@ -352,10 +464,15 @@ func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request, h *hostS
 	id := s.nextID.Add(1)
 	st := &serverWSStream{
 		ready:   make(chan error, 1),
-		out:     make(chan wsFrame, 64),
+		out:     make(chan wsFrame, 256),
 		closeCh: make(chan struct{}),
 	}
 	h.mu.Lock()
+	if s.maxWSStreams > 0 && len(h.wsStreams) >= s.maxWSStreams {
+		h.mu.Unlock()
+		http.Error(w, "too many concurrent relay websocket streams", http.StatusServiceUnavailable)
+		return
+	}
 	h.wsStreams[id] = st
 	h.mu.Unlock()
 
@@ -375,9 +492,9 @@ func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request, h *hostS
 		Origin:  r.Header.Get("Origin"),
 		Headers: copyHeaders(r.Header),
 	})
-	if err != nil {
+	if err != nil || len(openPayload) > maxMetaSize {
 		cleanupStream(false)
-		http.Error(w, "failed to encode ws open", http.StatusInternalServerError)
+		http.Error(w, "failed to encode ws open", http.StatusBadRequest)
 		return
 	}
 	if err := h.writeFrame(frameWSOpen, id, openPayload); err != nil {

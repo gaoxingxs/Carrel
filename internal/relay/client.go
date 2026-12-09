@@ -9,15 +9,18 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 )
 
 // NormalizeURL validates and normalizes a custom relay base URL.
+// Remote relays must use https:// so bearer tokens and the served phone web
+// assets (including noise.js) are protected in transit; http:// is only
+// permitted for loopback addresses during local development/testing.
 func NormalizeURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -31,8 +34,14 @@ func NormalizeURL(raw string) (string, error) {
 		return "", fmt.Errorf("%w: remove credentials, query, and fragment", ErrInvalidRelay)
 	}
 	scheme := strings.ToLower(u.Scheme)
-	if scheme != "https" && scheme != "http" {
-		return "", fmt.Errorf("%w: use https:// or http://", ErrInvalidRelay)
+	switch scheme {
+	case "https":
+	case "http":
+		if !isLoopbackHost(u.Host) {
+			return "", fmt.Errorf("%w: use https:// for remote relays", ErrInvalidRelay)
+		}
+	default:
+		return "", fmt.Errorf("%w: use https://", ErrInvalidRelay)
 	}
 	u.Scheme = scheme
 	u.Path = strings.TrimRight(u.Path, "/")
@@ -109,6 +118,21 @@ func Connect(ctx context.Context, relayURL, token string, localPort int, ready f
 	}
 }
 
+type clientWSStream struct {
+	conn    *websocket.Conn
+	out     chan wsFrame
+	closeCh chan struct{}
+	closed  atomic.Bool
+}
+
+func (st *clientWSStream) closeStream() {
+	if st.closed.Swap(true) {
+		return
+	}
+	close(st.closeCh)
+	_ = st.conn.Close(websocket.StatusNormalClosure, "")
+}
+
 type clientSession struct {
 	conn       *websocket.Conn
 	ctx        context.Context
@@ -118,7 +142,7 @@ type clientSession struct {
 
 	writeMu sync.Mutex
 	mu      sync.Mutex
-	wsConns map[uint32]*websocket.Conn
+	wsConns map[uint32]*clientWSStream
 }
 
 func runOnce(ctx context.Context, endpoint, base, token string, localPort int, onReady func()) error {
@@ -135,7 +159,7 @@ func runOnce(ctx context.Context, endpoint, base, token string, localPort int, o
 		}
 		return fmt.Errorf("connect relay %s: %w", base, err)
 	}
-	conn.SetReadLimit(MaxPayloadSize + 64<<10)
+	conn.SetReadLimit(maxControlFrameSize)
 
 	sctx, scancel := context.WithCancel(ctx)
 	cs := &clientSession{
@@ -149,11 +173,12 @@ func runOnce(ctx context.Context, endpoint, base, token string, localPort int, o
 				return http.ErrUseLastResponse
 			},
 		},
-		wsConns: make(map[uint32]*websocket.Conn),
+		wsConns: make(map[uint32]*clientWSStream),
 	}
 	defer func() {
 		scancel()
 		cs.closeAllWS()
+		cs.httpClient.CloseIdleConnections()
 		_ = conn.Close(websocket.StatusNormalClosure, "")
 	}()
 
@@ -166,6 +191,7 @@ func runOnce(ctx context.Context, endpoint, base, token string, localPort int, o
 		defer pcancel()
 		if err := conn.Ping(pctx); err != nil {
 			scancel()
+			_ = conn.Close(websocket.StatusGoingAway, "ping failed")
 			return
 		}
 		if sctx.Err() == nil {
@@ -182,19 +208,22 @@ func runOnce(ctx context.Context, endpoint, base, token string, localPort int, o
 func (cs *clientSession) closeAllWS() {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	for id, c := range cs.wsConns {
-		_ = c.Close(websocket.StatusNormalClosure, "")
+	for id, st := range cs.wsConns {
+		st.closeStream()
 		delete(cs.wsConns, id)
 	}
 }
 
-func (cs *clientSession) writeFrame(kind byte, id uint32, payload []byte) error {
-	data := encodeFrame(kind, id, payload)
+func (cs *clientSession) writeRawFrame(data []byte) error {
 	cs.writeMu.Lock()
 	defer cs.writeMu.Unlock()
 	ctx, cancel := context.WithTimeout(cs.ctx, 15*time.Second)
 	defer cancel()
 	return cs.conn.Write(ctx, websocket.MessageBinary, data)
+}
+
+func (cs *clientSession) writeFrame(kind byte, id uint32, payload []byte) error {
+	return cs.writeRawFrame(encodeFrame(kind, id, payload))
 }
 
 func (cs *clientSession) pingLoop() {
@@ -210,6 +239,7 @@ func (cs *clientSession) pingLoop() {
 			cancel()
 			if err != nil {
 				cs.cancel()
+				_ = cs.conn.Close(websocket.StatusGoingAway, "ping timeout")
 				return
 			}
 		}
@@ -228,36 +258,45 @@ func (cs *clientSession) readLoop() error {
 		}
 		switch kind {
 		case frameHTTPReq:
-			var req httpReqMsg
-			if err := json.Unmarshal(payload, &req); err != nil {
-				cs.sendHTTPResp(id, httpRespMsg{Status: http.StatusBadRequest, Error: "malformed request"})
+			var meta httpReqMeta
+			body, err := decodeHTTPPayload(payload, &meta)
+			if err != nil {
+				cs.sendHTTPResp(id, httpRespMeta{Status: http.StatusBadRequest, Error: "malformed request"}, nil)
 				continue
 			}
-			go cs.handleHTTP(id, req)
+			go cs.handleHTTP(id, meta, body)
 		case frameWSOpen:
 			var open wsOpenMsg
-			if err := json.Unmarshal(payload, &open); err != nil {
+			if len(payload) > maxMetaSize || json.Unmarshal(payload, &open) != nil {
 				_ = cs.writeFrame(frameWSClose, id, []byte("malformed ws open"))
 				continue
 			}
 			go cs.handleWSOpen(id, open)
 		case frameWSBinary, frameWSText:
 			cs.mu.Lock()
-			c := cs.wsConns[id]
+			st := cs.wsConns[id]
 			cs.mu.Unlock()
-			if c != nil {
+			if st != nil {
 				mt := websocket.MessageBinary
 				if kind == frameWSText {
 					mt = websocket.MessageText
 				}
 				cp := append([]byte(nil), payload...)
-				go func() {
-					ctx, cancel := context.WithTimeout(cs.ctx, 15*time.Second)
-					defer cancel()
-					if err := c.Write(ctx, mt, cp); err != nil {
-						cs.closeWS(id, err.Error())
+				select {
+				case st.out <- wsFrame{msgType: mt, data: cp}:
+				case <-st.closeCh:
+				default:
+					// Briefly absorb healthy micro-bursts before closing a genuinely stalled local consumer.
+					timer := time.NewTimer(500 * time.Millisecond)
+					select {
+					case st.out <- wsFrame{msgType: mt, data: cp}:
+						timer.Stop()
+					case <-st.closeCh:
+						timer.Stop()
+					case <-timer.C:
+						cs.closeWS(id, "slow local stream")
 					}
-				}()
+				}
 			}
 		case frameWSClose:
 			cs.closeWS(id, "")
@@ -265,19 +304,31 @@ func (cs *clientSession) readLoop() error {
 	}
 }
 
-func (cs *clientSession) sendHTTPResp(id uint32, resp httpRespMsg) {
-	payload, err := json.Marshal(resp)
+func (cs *clientSession) sendHTTPResp(id uint32, meta httpRespMeta, body []byte) {
+	frame, err := encodeHTTPFrame(frameHTTPResp, id, meta, body)
 	if err != nil {
+		fallback, ferr := encodeHTTPFrame(frameHTTPResp, id, httpRespMeta{
+			Status: http.StatusBadGateway,
+			Error:  err.Error(),
+		}, nil)
+		if ferr != nil {
+			return
+		}
+		_ = cs.writeRawFrame(fallback)
 		return
 	}
-	_ = cs.writeFrame(frameHTTPResp, id, payload)
+	_ = cs.writeRawFrame(frame)
 }
 
-func (cs *clientSession) handleHTTP(id uint32, msg httpReqMsg) {
-	target := "http://127.0.0.1:" + strconv.Itoa(cs.localPort) + msg.Path
-	req, err := http.NewRequestWithContext(cs.ctx, msg.Method, target, bytes.NewReader(msg.Body))
+func (cs *clientSession) handleHTTP(id uint32, msg httpReqMeta, body []byte) {
+	target, err := localTargetURL("http", cs.localPort, msg.Path)
 	if err != nil {
-		cs.sendHTTPResp(id, httpRespMsg{Status: http.StatusBadRequest, Error: err.Error()})
+		cs.sendHTTPResp(id, httpRespMeta{Status: http.StatusBadRequest, Error: err.Error()}, nil)
+		return
+	}
+	req, err := http.NewRequestWithContext(cs.ctx, msg.Method, target, bytes.NewReader(body))
+	if err != nil {
+		cs.sendHTTPResp(id, httpRespMeta{Status: http.StatusBadRequest, Error: err.Error()}, nil)
 		return
 	}
 	for k, vals := range copyHeaders(msg.Headers) {
@@ -290,33 +341,32 @@ func (cs *clientSession) handleHTTP(id uint32, msg httpReqMsg) {
 	}
 	resp, err := cs.httpClient.Do(req)
 	if err != nil {
-		cs.sendHTTPResp(id, httpRespMsg{Status: http.StatusBadGateway, Error: err.Error()})
+		cs.sendHTTPResp(id, httpRespMeta{Status: http.StatusBadGateway, Error: err.Error()}, nil)
 		return
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxPayloadSize+1))
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, MaxPayloadSize+1))
 	if err != nil {
-		cs.sendHTTPResp(id, httpRespMsg{Status: http.StatusBadGateway, Error: err.Error()})
+		cs.sendHTTPResp(id, httpRespMeta{Status: http.StatusBadGateway, Error: err.Error()}, nil)
 		return
 	}
-	if len(body) > MaxPayloadSize {
-		cs.sendHTTPResp(id, httpRespMsg{Status: http.StatusBadGateway, Error: ErrPayloadTooBig.Error()})
+	if len(respBody) > MaxPayloadSize {
+		cs.sendHTTPResp(id, httpRespMeta{Status: http.StatusBadGateway, Error: ErrPayloadTooBig.Error()}, nil)
 		return
 	}
-	cs.sendHTTPResp(id, httpRespMsg{
+	cs.sendHTTPResp(id, httpRespMeta{
 		Status:  resp.StatusCode,
 		Headers: copyHeaders(resp.Header),
-		Body:    body,
-	})
+	}, respBody)
 }
 
 func (cs *clientSession) closeWS(id uint32, notifyReason string) {
 	cs.mu.Lock()
-	c := cs.wsConns[id]
+	st := cs.wsConns[id]
 	delete(cs.wsConns, id)
 	cs.mu.Unlock()
-	if c != nil {
-		_ = c.Close(websocket.StatusNormalClosure, "")
+	if st != nil {
+		st.closeStream()
 	}
 	if notifyReason != "" {
 		_ = cs.writeFrame(frameWSClose, id, []byte(notifyReason))
@@ -324,7 +374,11 @@ func (cs *clientSession) closeWS(id uint32, notifyReason string) {
 }
 
 func (cs *clientSession) handleWSOpen(id uint32, msg wsOpenMsg) {
-	target := "ws://127.0.0.1:" + strconv.Itoa(cs.localPort) + msg.Path
+	target, err := localTargetURL("ws", cs.localPort, msg.Path)
+	if err != nil {
+		_ = cs.writeFrame(frameWSClose, id, []byte(err.Error()))
+		return
+	}
 	hdr := copyHeaders(msg.Headers)
 	// Remove websocket handshake headers so coder/websocket sets them cleanly.
 	for _, k := range []string{"Sec-Websocket-Key", "Sec-Websocket-Version", "Sec-Websocket-Extensions", "Sec-Websocket-Protocol"} {
@@ -346,8 +400,13 @@ func (cs *clientSession) handleWSOpen(id uint32, msg wsOpenMsg) {
 	}
 	localConn.SetReadLimit(MaxPayloadSize)
 
+	st := &clientWSStream{
+		conn:    localConn,
+		out:     make(chan wsFrame, 256),
+		closeCh: make(chan struct{}),
+	}
 	cs.mu.Lock()
-	cs.wsConns[id] = localConn
+	cs.wsConns[id] = st
 	cs.mu.Unlock()
 
 	if err := cs.writeFrame(frameWSReady, id, nil); err != nil {
@@ -358,6 +417,27 @@ func (cs *clientSession) handleWSOpen(id uint32, msg wsOpenMsg) {
 	defer func() {
 		cs.closeWS(id, "")
 		_ = cs.writeFrame(frameWSClose, id, nil)
+	}()
+
+	// Dedicated ordered writer: relay -> local backend. Strict FIFO order is
+	// required so Noise IK transport nonces never arrive out of sequence.
+	go func() {
+		for {
+			select {
+			case <-cs.ctx.Done():
+				return
+			case <-st.closeCh:
+				return
+			case f := <-st.out:
+				wctx, wcancel := context.WithTimeout(cs.ctx, 15*time.Second)
+				err := localConn.Write(wctx, f.msgType, f.data)
+				wcancel()
+				if err != nil {
+					cs.closeWS(id, err.Error())
+					return
+				}
+			}
+		}
 	}()
 
 	for {
