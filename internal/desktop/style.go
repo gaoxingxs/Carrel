@@ -11,7 +11,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var menuIcons sync.Map
+var (
+	menuIcons     sync.Map
+	menuIconNames sync.Map
+)
 
 // menuIcon is an icon for the window's menus, drawn in the muted text
 // color: on the menus' soft highlight it keeps its color.
@@ -30,32 +33,8 @@ func menuIcon(name string) *mygo.MenuIcon {
 		return nil
 	}
 	icon, _ := menuIcons.LoadOrStore(key, pic)
+	menuIconNames.Store(icon, name)
 	return icon.(*mygo.MenuIcon)
-}
-
-// contextMenu is e's menu on a right click, drawn in the window with the
-// look of its other menus and lists (menuLook).
-func contextMenu(e ui.Element, build func(m *ui.Menu)) ui.Element {
-	return e.PopoverMenu(func(m *ui.Menu) {
-		o := menuLook(ui.PopoverMenuButtonOptions{})
-		m.Style(o.Panel)
-		m.ItemStyle(o.Item)
-		build(m)
-	})
-}
-
-func menuLook(o ui.PopoverMenuButtonOptions) ui.PopoverMenuButtonOptions {
-	o.Panel = style.Of(popoverStyle(), style.Enter(style.Y(-6), style.Scale(.94), style.Opacity(0)),
-		style.Exit(style.Y(-4), style.Scale(.96), style.Opacity(0)),
-		ui.Animate(&ui.Transition{Colors: true, Pose: true, Opacity: true,
-			Animation:    ui.Animation{Duration: 220 * time.Millisecond, Ease: easeFluid},
-			ExitDuration: 140 * time.Millisecond, ExitEase: easeFluid}))
-	// Menu highlight and pointer hover update in the same input turn. A
-	// color transition would interpolate through the native accent text
-	// before our hover color wins, briefly dimming every label crossed.
-	o.Item = style.Of(style.Radius(radiusControl), style.MinHeight(heightRow),
-		style.Hover(style.Background(fillHover), style.TextColor(fg)))
-	return o
 }
 
 // Surfaces, as Lody lays them: the sidebar lies flat on the window's
@@ -325,7 +304,11 @@ func iconButtonWith[V ui.StringValue](key string, label V, pic func()) ui.Elemen
 // toneButton is an icon button in tone at rest, in the text's color under
 // the pointer.
 func toneButton[V ui.StringValue](key string, label V, tone style.Color, pic func()) ui.Element {
-	return ui.ButtonBase().Key(key).Label(label).Tooltip(label).Style(
+	return styleToneButton(ui.ButtonBase(), key, label, tone, pic)
+}
+
+func styleToneButton[V ui.StringValue](el ui.Element, key string, label V, tone style.Color, pic func()) ui.Element {
+	return el.Key(key).Label(label).Tooltip(label).Style(
 		style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center),
 		style.Radius(radiusControl), style.TextColor(tone), themeStyle(func() style.Attr {
 			return style.Background(fillHover.Alpha(0))

@@ -128,9 +128,9 @@ func testMenuHighlight(t *testing.T, theme string) {
 	tt := newTester(t, func() {
 		ui.Current().SetTheme(a.theme)
 		opened = ui.NewSignal(true)
-		ui.Button("menu").Style(style.Width(80)).PopoverMenuButton(func(m *ui.Menu) {
+		popoverMenu(opened, func(m *appMenu) {
 			a.addMenuItems(m, func(string) {})
-		}, menuLook(ui.PopoverMenuButtonOptions{Open: opened}))
+		}).Label("menu").Style(style.Width(80))
 	}, 500, 600)
 	tt.Advance(time.Second)
 	item, ok := tt.AccessByRole(ui.RoleMenuItem, "Codex")
@@ -212,5 +212,110 @@ func TestTerminalRedrawDoesNotPublishUnchangedTitle(t *testing.T) {
 	tt.Frame()
 	if live.Status.State != "working" {
 		t.Fatal("spinner status confirmation was suppressed")
+	}
+}
+
+func TestContextMenuHoverKeepsNeutralHighlightShortcutAndDangerColor(t *testing.T) {
+	ui.TakeTurn(t)
+	for _, theme := range []string{"dark", "light"} {
+		t.Run(theme, func(t *testing.T) {
+			a := testApp(t)
+			a.state.Theme = theme
+			a.followTheme()
+			tt := newTester(t, func() {
+				ui.Current().SetTheme(a.theme)
+				target := ui.Box().Label("target").Style(style.Width(120), style.Height(40))
+				contextMenu(target, func(m *appMenu) {
+					m.Item("Rename…").Icon(menuIcon("edit")).Shortcut(0, ui.KeyF2).OnClick(func() {})
+					m.Separator()
+					m.Item("Delete").Icon(menuIcon("trash")).Shortcut(0, ui.KeyDelete).Danger().OnClick(func() {})
+				})
+			}, 500, 400)
+			tt.Advance(time.Second)
+			target, ok := tt.Find("target")
+			if !ok {
+				t.Fatal("target missing")
+			}
+			tt.RightClickAt(target.Center())
+			tt.Advance(time.Second)
+
+			renameItem, ok := tt.AccessByRole(ui.RoleMenuItem, "Rename…")
+			if !ok {
+				t.Fatal("Rename item missing")
+			}
+			deleteItem, ok := tt.AccessByRole(ui.RoleMenuItem, "Delete")
+			if !ok {
+				t.Fatal("Delete item missing")
+			}
+
+			colorDist := func(x, y style.Color) int {
+				return max(absInt(int(x.R)-int(y.R)), absInt(int(x.G)-int(y.G)), absInt(int(x.B)-int(y.B)))
+			}
+			findNearest := func(bounds ui.Rect, want style.Color) (px, py, best int) {
+				img := tt.Image()
+				best = 1000
+				for y := int(bounds.Y) + 2; y < int(bounds.Y+bounds.H)-2; y++ {
+					for x := int(bounds.X) + 2; x < int(bounds.X+bounds.W)-2; x++ {
+						c := img.RGBAAt(x, y)
+						if d := colorDist(style.RGB(c.R, c.G, c.B), want); d < best {
+							px, py, best = x, y, d
+						}
+					}
+				}
+				return px, py, best
+			}
+
+			// Locate a red glyph pixel on Delete and a muted shortcut pixel on Rename before hover.
+			delLeft := ui.Rect{X: deleteItem.Bounds.X + 24, Y: deleteItem.Bounds.Y, W: 70, H: deleteItem.Bounds.H}
+			delX, delY, delBest := findNearest(delLeft, red)
+			if delBest > 25 {
+				t.Fatalf("no red glyph on Delete before hover: dist %d", delBest)
+			}
+			renRight := ui.Rect{X: renameItem.Bounds.X + renameItem.Bounds.W - 44, Y: renameItem.Bounds.Y, W: 40, H: renameItem.Bounds.H}
+			scX, scY, scBest := findNearest(renRight, muted)
+			if scBest > 25 {
+				t.Fatalf("no muted shortcut glyph on Rename before hover: dist %d", scBest)
+			}
+
+			checkNoAccent := func(stage string) {
+				img := tt.Image()
+				for _, r := range []ui.Rect{renameItem.Bounds, deleteItem.Bounds} {
+					for y := int(r.Y) + 2; y < int(r.Y+r.H)-2; y++ {
+						for x := int(r.X) + 2; x < int(r.X+r.W)-2; x++ {
+							c := img.RGBAAt(x, y)
+							if colorDist(style.RGB(c.R, c.G, c.B), accent) < 20 {
+								t.Fatalf("%s: menu flashed accent color %v at (%d,%d)", stage, c, x, y)
+							}
+						}
+					}
+				}
+			}
+
+			// Hover Rename, move onto separator gap, hover Delete, then leave menu.
+			tt.MoveTo(renameItem.Bounds.Center())
+			tt.Frame()
+			checkNoAccent("hover-rename")
+			sc := tt.Image().RGBAAt(scX, scY)
+			if d := colorDist(style.RGB(sc.R, sc.G, sc.B), muted); d > scBest+25 {
+				t.Fatalf("shortcut color changed on hover: got %v, want near muted %v (dist %d)", sc, muted, d)
+			}
+
+			sepPt := ui.Point{X: renameItem.Bounds.Center().X, Y: (renameItem.Bounds.Y + renameItem.Bounds.H + deleteItem.Bounds.Y) / 2}
+			tt.MoveTo(sepPt)
+			tt.Frame()
+			checkNoAccent("over-separator")
+
+			tt.MoveTo(deleteItem.Bounds.Center())
+			tt.Frame()
+			checkNoAccent("hover-delete")
+			dc := tt.Image().RGBAAt(delX, delY)
+			if d := colorDist(style.RGB(dc.R, dc.G, dc.B), red); d > delBest+25 {
+				t.Fatalf("danger item lost red color on hover: got %v, want near red %v (dist %d)", dc, red, d)
+			}
+
+			tt.MoveTo(ui.Point{X: 450, Y: 350})
+			tt.Frame()
+			checkNoAccent("leave-menu")
+		})
 	}
 }

@@ -303,8 +303,7 @@ func (a *App) openButton(list []opener) {
 	first := list[0]
 	ui.Row().Key("open-in").Style(s.Height(28), s.Radius(radiusControl)).Children(func() {
 		iconButtonWith("open-first", openLabel(first), func() { a.openerIcon(first, 16) }).Style(s.Width(26)).OnClick(modelAction(func() { a.openIn(first) }))
-		more := iconButton("open-more", "down", T("Open with")).Style(s.Width(16))
-		more.PopoverMenuButton(func(m *ui.Menu) {
+		iconMenuButton("open-more", "down", T("Open with"), func(m *appMenu) {
 			for _, o := range list {
 				m.Item(o.label()).Icon(openerMenuIcon(o)).OnClick(modelAction(func() {
 					a.openIn(o)
@@ -314,7 +313,7 @@ func (a *App) openButton(list []opener) {
 			m.Item(T("Choose apps…")).Icon(menuIcon("settings")).OnClick(modelAction(func() {
 				a.openSettingsAt(settingsEditor)
 			}))
-		}, menuLook(ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: s.End}}))
+		}, ui.Placement{Side: ui.SideBottom, Align: s.End}).Style(s.Width(16))
 	})
 }
 
@@ -378,8 +377,7 @@ func (a *App) openerRows() {
 							iconButton("down", "down", Tf("Move %s down", name)).Style(s.Width(24), s.Height(24)).OnClick(modelAction(func() { swap(o.ID, rows[i+1].ID) }))
 						}
 					}
-					more := iconButton("more", "more", Tf("More for %s", name)).Style(s.Width(24), s.Height(24))
-					more.PopoverMenuButton(func(m *ui.Menu) {
+					iconMenuButton("more", "more", Tf("More for %s", name), func(m *appMenu) {
 						m.Item(T("Choose icon…")).Icon(menuIcon("image")).OnClick(modelAction(func() {
 							a.pickOpenerIcon(o.ID)
 						}))
@@ -397,7 +395,7 @@ func (a *App) openerRows() {
 								a.removeTool(o.ID)
 							}))
 						}
-					}, menuLook(ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: s.End}}))
+					}, ui.Placement{Side: ui.SideBottom, Align: s.End}).Style(s.Width(24), s.Height(24))
 					enabled := shown
 					ui.Switch(bindField(&enabled), "").Key("on").Label(Tf("Show %s", name)).OnChange(modelAction(func() {
 						list := slices.DeleteFunc(a.chosenIDs(), func(id string) bool { return id == o.ID })

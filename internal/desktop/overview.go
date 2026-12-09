@@ -332,7 +332,7 @@ func (a *App) agentCardView(card agentCard) {
 		a.cardOrigin = e.Bounds()
 		a.reveal(card.ID)
 	}))
-	contextMenu(e, func(m *ui.Menu) {
+	contextMenu(e, func(m *appMenu) {
 		m.Item(T("Open")).Icon(menuIcon("arrow")).OnClick(modelAction(func() {
 			a.reveal(card.ID)
 		}))

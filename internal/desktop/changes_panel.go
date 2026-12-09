@@ -82,7 +82,7 @@ func (a *App) changesToolbar() {
 		})).OnClick(modelAction(func() {
 			d.Open, d.Focus = true, true
 		}))
-		iconButton("changes-more", "more", T("Change actions")).Style(s.Width(26), s.Height(26)).PopoverMenuButton(func(m *ui.Menu) {
+		iconMenuButton("changes-more", "more", T("Change actions"), func(m *appMenu) {
 			_, conflicts := stagedChanges(a.git.Changes)
 			m.Item(T("Stage all changes")).Disabled(a.gitWriting() || a.loading || len(a.git.Changes) == 0 || conflicts).OnClick(modelAction(func() {
 				a.stageAllChanges()
@@ -103,7 +103,7 @@ func (a *App) changesToolbar() {
 			m.Item(T("Graph")).OnClick(modelAction(func() {
 				a.panel = panelGraph
 			}))
-		}, menuLook(ui.PopoverMenuButtonOptions{}))
+		}).Style(s.Width(26), s.Height(26))
 	})
 }
 
@@ -220,7 +220,7 @@ func (a *App) groupedChanges() {
 				e.Label(Tf("Staged diff %s", ch.Path))
 			}
 			e.OnClick(modelAction(func() { a.openChangeDiff(ch, r.group == changesStaged) }))
-			contextMenu(e, func(m *ui.Menu) { a.changeFileMenu(m, ch, r.group) })
+			contextMenu(e, func(m *appMenu) { a.changeFileMenu(m, ch, r.group) })
 			{
 				glyph, label, stage := "plus", Tf("Stage %s", ch.Path), true
 				if r.group == changesStaged {
@@ -295,7 +295,7 @@ func (a *App) changeFolder(r changePanelRow) {
 			return s.TextColor(faint)
 		}))
 	}).OnClick(modelAction(func() { a.changeFolds[fold] = !a.changeFolds[fold]; a.foldsChanged++ }))
-	contextMenu(e, func(m *ui.Menu) {
+	contextMenu(e, func(m *appMenu) {
 		if r.group == changesConflict {
 			return
 		}
@@ -315,7 +315,7 @@ func (a *App) changeFolder(r changePanelRow) {
 	})
 }
 
-func (a *App) changeFileMenu(m *ui.Menu, ch gitrepo.Change, group int) {
+func (a *App) changeFileMenu(m *appMenu, ch gitrepo.Change, group int) {
 	c := ui.Current()
 	{
 		label := Tf("Stage %s", ch.Path)

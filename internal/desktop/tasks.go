@@ -707,7 +707,7 @@ func (a *App) taskCard(t workspace.Task) {
 				}
 				toneButton("start", label, accentInk, func() { icon(ic).Style(s.Width(13), s.Height(13)) }).Style(s.Width(24), s.Height(24)).Disabled(busy).OnClick(modelAction(func() { a.taskPrimary(t.ID) }))
 			}
-			iconButton("more", "more", Tf("Task actions: %s", t.Title)).Style(s.Width(24), s.Height(24)).PopoverMenuButton(func(m *ui.Menu) {
+			iconMenuButton("more", "more", Tf("Task actions: %s", t.Title), func(m *appMenu) {
 				if !t.Done && t.Started.IsZero() {
 					m.Item(T("Start")).Disabled(busy).OnClick(modelAction(func() {
 						a.taskPrimary(t.ID)
@@ -735,7 +735,7 @@ func (a *App) taskCard(t workspace.Task) {
 				m.Item(T("Remove task")).Disabled(busy).OnClick(modelAction(func() {
 					a.removeTask(t.ID)
 				}))
-			}, menuLook(ui.PopoverMenuButtonOptions{}))
+			}).Style(s.Width(24), s.Height(24))
 		})
 	})
 }

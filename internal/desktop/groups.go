@@ -244,7 +244,7 @@ func (a *App) groupHeader(g workspace.ProjectGroup, count int, spaced bool) {
 			}
 		}).OnClick(modelAction(func() { a.toggleGroup(g.ID) }))
 
-		contextMenu(e, func(m *ui.Menu) {
+		contextMenu(e, func(m *appMenu) {
 			m.Item(T("Add project")).Icon(menuIcon("plus")).OnClick(modelAction(func() {
 				a.editProjectInGroup(g.ID)
 			}))
@@ -318,7 +318,7 @@ func (a *App) editProjectInGroup(groupID string) {
 }
 
 // groupMenuItems appends group assignment actions to a project's context menu.
-func (a *App) groupMenuItems(m *ui.Menu, p workspace.Project) {
+func (a *App) groupMenuItems(m *appMenu, p workspace.Project) {
 	if len(a.state.ProjectGroups) > 0 {
 		m.Separator()
 		for _, g := range a.state.ProjectGroups {
@@ -482,7 +482,7 @@ func (a *App) runningAgentRow(card agentCard) {
 			}), s.NoShrink(true)).Tooltip(T("Running"))
 		}
 	}).OnClick(modelAction(func() { a.reveal(card.ID) }))
-	contextMenu(e, func(m *ui.Menu) {
+	contextMenu(e, func(m *appMenu) {
 		m.Item(T("Open")).Icon(menuIcon("arrow")).OnClick(modelAction(func() {
 			a.reveal(card.ID)
 		}))

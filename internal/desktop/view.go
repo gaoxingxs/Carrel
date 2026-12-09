@@ -940,7 +940,7 @@ func (a *App) projectHeader(p workspace.Project, count int, spaced bool, front *
 				a.selectProject(p.ID)
 			}
 		}))
-		contextMenu(e, func(m *ui.Menu) {
+		contextMenu(e, func(m *appMenu) {
 			m.Item(T("Worktrees")).Icon(menuIcon("branch")).OnClick(modelAction(func() {
 				a.selectProject(p.ID)
 				a.openWorktrees()
@@ -1262,7 +1262,7 @@ func (a *App) sessionButton(s workspace.Session) {
 		}
 	})
 	e.OnClick(modelAction(func() { a.selectSession(s.ID) }))
-	contextMenu(e, func(m *ui.Menu) {
+	contextMenu(e, func(m *appMenu) {
 		_, running := a.sessionTerminal(s.ID)
 		m.Item(T("Start subagent")).Icon(menuIcon("plus")).Disabled(a.core == nil || a.state.LocalTerminals || running == nil || !running.Running || running.Lost || running.Address == "").OnClick(modelAction(func() {
 			a.newSubagentForm(s.ID)

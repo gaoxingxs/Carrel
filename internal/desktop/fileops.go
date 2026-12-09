@@ -155,14 +155,14 @@ func (a *App) fileRow(p workspace.Project, n treeNode) {
 			a.openFile(n.Root, n.Path)
 		}
 	}))
-	contextMenu(e, func(m *ui.Menu) {
+	contextMenu(e, func(m *appMenu) {
 		a.fileSel = k
 		a.fileMenu(m, p, n)
 	})
 }
 
 // fileMenu is what can be done with a file or folder of the tree.
-func (a *App) fileMenu(m *ui.Menu, p workspace.Project, n treeNode) {
+func (a *App) fileMenu(m *appMenu, p workspace.Project, n treeNode) {
 	c := ui.Current()
 	full := filepath.Join(n.Root, n.Path)
 	files := fileManager()

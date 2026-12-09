@@ -45,17 +45,16 @@ func (a *App) commitGenerationControls(d *commitDraft) {
 						return a.gitWriting() || staged == 0 || conflicts
 					})).OnClick(modelAction(a.generateCommitMessage))
 			}
-			iconButton("commit-agent", "down", T("Commit message agent")).Style(s.Width(20), s.Height(26)).Disabled(modelValue(func() bool {
+			iconMenuButton("commit-agent", "down", T("Commit message agent"), func(m *appMenu) {
+				for _, name := range agentexec.Names {
+					markedItem(m, name, name).Radio(name == selected).OnClick(modelAction(func() {
+						a.state.CommitMessageAgent = name
+						a.save()
+					}))
+				}
+			}, ui.Placement{Side: ui.SideTop, Align: s.End}).Style(s.Width(20), s.Height(26)).Disabled(modelValue(func() bool {
 				return d.Generating || d.Busy
-			})).
-				PopoverMenuButton(func(m *ui.Menu) {
-					for _, name := range agentexec.Names {
-						markedItem(m, name, name).Radio(name == selected).OnClick(modelAction(func() {
-							a.state.CommitMessageAgent = name
-							a.save()
-						}))
-					}
-				}, menuLook(ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideTop, Align: s.End}}))
+			}))
 		})
 	})
 }

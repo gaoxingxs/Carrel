@@ -252,7 +252,7 @@ func (a *App) checkoutHeader(g *checkoutGroup, count int) {
 					activityMarks(a.checkoutActivity[g.Key])
 				}
 			}).OnClick(modelAction(func() { a.chooseWorktree(g.Key.project, g.Key.cwd) }))
-			contextMenu(e, func(m *ui.Menu) {
+			contextMenu(e, func(m *appMenu) {
 				m.Item(T("New terminal")).Icon(menuIcon("plus")).Disabled(unusable).OnClick(modelAction(func() {
 					newTerminal()
 				}))

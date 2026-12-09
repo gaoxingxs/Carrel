@@ -66,7 +66,7 @@ func (a *App) tabs() {
 						return style.TextColor(fg.Mix(muted, .3))
 					}))
 				}
-				contextMenu(e, func(m *ui.Menu) {
+				contextMenu(e, func(m *appMenu) {
 					m.Item(T("Open on the right")).Icon(menuIcon("split")).Disabled(t.ID == a.state.ActiveSession || t.ID == beside).OnClick(modelAction(func() {
 						a.openBeside(t.ID)
 					}))

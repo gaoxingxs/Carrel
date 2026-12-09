@@ -70,9 +70,8 @@ func (a *App) addButton(key, place string, size float32, ready func() bool) ui.E
 	}
 	ui.OnCleanup(stop)
 	e := iconButtonWith(key, label.Peek(), func() {
-		anchor := ui.Box().Key("menu").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0)).IgnoreInput(true)
-		anchor.PopoverMenuButton(func(m *ui.Menu) { a.addMenuItems(m, run) }, menuLook(ui.PopoverMenuButtonOptions{
-			Placement: ui.Placement{Side: ui.SideBottom, Align: s.Start}, Open: shown}))
+		anchor := popoverMenu(shown, func(m *appMenu) { a.addMenuItems(m, run) }, ui.Placement{Side: ui.SideBottom, Align: s.Start})
+		anchor.Key("menu").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0)).IgnoreInput(true).FocusRing(false)
 		icon("plus")
 	}).Label(label).Tooltip(label).Style(s.Width(size), s.Height(size), s.Dynamic(func() s.Attr {
 		if shown.Get() {
@@ -112,7 +111,7 @@ func (a *App) addButton(key, place string, size float32, ready func() bool) ui.E
 // addMenuItems are the + button's choices: a terminal, then each agent,
 // those not installed unusable. Their marks draw as vectors in the item, as
 // a bitmap scaled down to a menu's icon blurs the fine ones (Codex's knot).
-func (a *App) addMenuItems(m *ui.Menu, run func(string)) {
+func (a *App) addMenuItems(m *appMenu, run func(string)) {
 	markedItem(m, T("New terminal"), "").OnClick(modelAction(func() { run("") }))
 	m.Separator()
 	for _, name := range defaultAgents {
@@ -121,12 +120,12 @@ func (a *App) addMenuItems(m *ui.Menu, run func(string)) {
 	}
 }
 
-func markedItem(m *ui.Menu, label, agent string) *ui.MenuItem {
-	return m.Item(label).Content(func(x ui.MenuItemContent) {
+func markedItem(m *appMenu, label, agent string) *appMenuItem {
+	return m.Item(label).Content(func(disabled bool) {
 		mark, col := brand(agent)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			pic := ui.Icon(mark).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.TextColor(col))
-			if x.Disabled {
+			if disabled {
 				pic.Style(themeStyle(func() s.Attr {
 					return s.TextColor(muted)
 				}), s.Opacity(.5))

@@ -234,7 +234,7 @@ func (a *App) graphToolbar() {
 				}
 				return T("All branches")
 			})
-			pick := ui.ButtonBase().Key("graph-scope").Label(T("Branch shown")).Tooltip(T("Branch shown")).Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Padding(0, 6, 0, 8), style.Gap(6), style.Radius(radiusControl), themeStyle(func() style.Attr {
+			pick := popoverMenu(nil, func(m *appMenu) { a.graphScopeMenu(m) }, ui.Placement{Side: ui.SideBottom, Align: style.Start}).Key("graph-scope").Label(T("Branch shown")).Tooltip(T("Branch shown")).Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Padding(0, 6, 0, 8), style.Gap(6), style.Radius(radiusControl), themeStyle(func() style.Attr {
 				return style.TextColor(muted)
 			}), themeStyle(func() style.Attr {
 				return style.Background(fillHover.Alpha(0))
@@ -254,7 +254,6 @@ func (a *App) graphToolbar() {
 					return style.TextColor(faint)
 				}))
 			})
-			pick.PopoverMenuButton(func(m *ui.Menu) { a.graphScopeMenu(m) }, menuLook(ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideBottom, Align: style.Start}}))
 			iconButton("graph-search-open", "search", T("Search commits")).Style(style.Width(28), style.Height(28)).OnClick(modelAction(func() { g.searching, g.searchFocus = true, true }))
 		})
 	})
@@ -262,7 +261,7 @@ func (a *App) graphToolbar() {
 
 // graphScopeMenu lists the branches whose history can show: all, the
 // local ones (the one checked out marked), and the remotes'.
-func (a *App) graphScopeMenu(m *ui.Menu) {
+func (a *App) graphScopeMenu(m *appMenu) {
 	g := &a.graphUI
 	m.Item(T("All branches")).Radio(g.scope == "").OnClick(modelAction(func() {
 		a.setGraphScope("")
@@ -277,7 +276,7 @@ func (a *App) graphScopeMenu(m *ui.Menu) {
 	for _, b := range g.local[:min(len(g.local), 50)] {
 		item := m.Item(b).Radio(g.scope == "refs/heads/"+b)
 		if b == current {
-			item.Content(func(x ui.MenuItemContent) {
+			item.Content(func(bool) {
 
 				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 					ui.Text(b).Style(style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
@@ -297,7 +296,7 @@ func (a *App) graphScopeMenu(m *ui.Menu) {
 	}
 	if len(g.remote) > 0 {
 		m.Separator()
-		m.Submenu(T("Remote branches"), func(m *ui.Menu) {
+		m.Submenu(T("Remote branches"), func(m *appMenu) {
 			for _, b := range g.remote[:min(len(g.remote), 50)] {
 				m.Item(b).Radio(g.scope == "refs/remotes/"+b).OnClick(modelAction(func() {
 					a.setGraphScope("refs/remotes/" + b)
