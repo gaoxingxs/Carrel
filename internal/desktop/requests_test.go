@@ -204,9 +204,9 @@ func TestWelcomeAgentsStartAtAClick(t *testing.T) {
 	a.state.ActiveProject = p.ID
 	a.agentsFound = map[string]bool{"Claude Code": true}
 	tt := newTester(t, a.view, 1300, 820)
-	e, ok := tt.AccessNamed("启动 Claude Code")
+	e, ok := tt.AccessNamed("Claude Code")
 	if !ok {
-		t.Fatal("an installed agent cannot be started from the first screen")
+		t.Fatal("an installed agent cannot be chosen from the first screen")
 	}
 	if e.Disabled {
 		t.Fatal("installed agent disabled")
@@ -214,7 +214,7 @@ func TestWelcomeAgentsStartAtAClick(t *testing.T) {
 	a.agentsFound["Codex"] = false
 	publishFrame(tt)
 	if e, ok = tt.AccessNamed("Codex · 未安装"); !ok || !e.Disabled {
-		t.Fatal("an agent not installed should be shown, and not start")
+		t.Fatal("an agent not installed should be shown, and disabled")
 	}
 }
 

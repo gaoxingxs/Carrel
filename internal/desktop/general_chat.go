@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -352,188 +353,240 @@ func (a *App) generalChatsSection() {
 	})
 }
 
-// newChatView renders the dedicated New Conversation page with optional
-// project selection, agent selection, and initial prompt composer.
+// newChatView renders the unified Home / Start Conversation canvas used both
+// when no session is open and when the user clicks "New conversation".
 func (a *App) newChatView() {
 	if a.newChat.Agent == "" {
 		a.newChat.Agent = a.defaultNewChatAgent()
 	}
-	scroll := ui.ScrollView().Key("new-chat-scroll").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
-	scroll.Children(func() {
-		col := ui.Column().Key("new-chat-page").Style(style.Width(style.Fill), style.MinHeight(420), style.Align(style.Center), style.Justify(style.Center), style.Padding(40, 24), style.Gap(18))
-		appear(col, style.Transform{Y: 8})
-		col.Children(func() {
-			ui.Column().Key("new-chat-container").Style(style.Width(style.Fill), style.MaxWidth(680), style.Gap(16)).Children(func() {
-				// Header
-				ui.Column().Key("new-chat-header").Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Margin(0, 0, 4, 0)).Children(func() {
-					ui.Image(func() ui.ImageSource {
-						currentModel().appearance.Get()
-						return carrelMarkImage()
-					}).Style(style.Width(40), style.Height(40), style.NoShrink(true))
-					ui.Text(T("Start a new conversation")).Style(themeStyle(func() style.Attr {
-						return style.FontSize(textDisplay)
-					}), style.FontWeight(700))
-				})
+	modelState := currentModel()
+	col := ui.Column().Key("new-chat-page").Style(
+		style.Grow(1), style.Width(style.Fill), style.MinHeight(0),
+		style.Align(style.Center), style.Justify(style.Center),
+		style.Padding(24, 24, 56, 24), style.Gap(18),
+	)
+	appear(col, style.Transform{Y: 8})
+	col.Children(func() {
+		ui.Column().Key("new-chat-container").Style(style.Width(style.Fill), style.MaxWidth(640), style.Align(style.Center), style.Gap(16)).Children(func() {
+			// Hero header
+			ui.Column().Key("new-chat-header").Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10), style.Margin(0, 0, 4, 0)).Children(func() {
+				ui.Image(func() ui.ImageSource {
+					currentModel().appearance.Get()
+					return carrelMarkImage()
+				}).Style(style.Width(48), style.Height(48), style.NoShrink(true))
+				ui.Text(T("Every agent in its place.")).Style(themeStyle(func() style.Attr {
+					return style.FontSize(textDisplay)
+				}), style.FontWeight(700))
+			})
 
-				// Composer card
-				composer := ui.Column().Key("new-chat-composer").Style(style.Width(style.Fill), style.Radius(radiusDialog), themeStyle(func() style.Attr {
-					return style.Background(bgSide)
-				}), style.BorderWidth(1), themeStyle(func() style.Attr {
-					return style.BorderColor(edge)
-				}), style.Padding(14, 16, 12, 16), style.Gap(12))
-				if !dark {
-					composer.Style(style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 12, Spread: -2, Color: style.RGBA(15, 23, 42, .06)}))
-				} else {
-					composer.Style(style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 16, Spread: -4, Color: style.RGBA(0, 0, 0, .28)}))
-				}
-				composer.Children(func() {
-					input := ui.TextArea(bindField(&a.newChat.Prompt)).
-						Placeholder(T("Ask anything, or leave empty to start an interactive session…")).Key("new-chat-prompt").
-						Label(T("Message")).
-						Style(style.MinHeight(84), style.MaxHeight(200), themeStyle(func() style.Attr {
-							return style.FontSize(textLabel)
-						}), style.Width(style.Fill))
-					if a.newChat.focusPrompt {
-						input.Focus()
-						a.newChat.focusPrompt = false
+			// Composer card matching chatComposer's raised surface and focus glow.
+			face := func() style.Color { c, _ := composerFace(); return c }
+			rim := func() style.Color { _, e := composerFace(); return e }
+			composer := ui.Column().Key("new-chat-composer").Style(
+				style.Width(style.Fill),
+				style.Radius(radiusSurface+6),
+				style.Padding(10, 10, 8, 10),
+				style.Gap(6),
+				themeStyle(func() style.Attr { return style.Background(face()) }),
+				style.BorderWidth(1),
+				themeStyle(func() style.Attr { return style.BorderColor(rim()) }),
+				style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 18, Spread: -2, Color: style.RGBA(15, 23, 42, shadowAlpha()*.45)}),
+			)
+			composer.Style(themeStyle(func() style.Attr {
+				return style.FocusWithin(
+					style.BorderWidth(1.5),
+					style.BorderColor(accent.Alpha(.65)),
+					style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 20, Spread: -2, Color: accent.Alpha(.16)}),
+				)
+			}))
+			composer.Style(fade).Children(func() {
+				input := ui.TextArea(bindField(&a.newChat.Prompt)).
+					Placeholder(T("Ask anything, or leave empty to start an interactive session…")).
+					Lines(3, 8)
+				input.OnTextKey(func(k ui.TextKey) bool {
+					if k.Key != ui.KeyEnter || k.Mods != 0 {
+						return false
 					}
+					a.newChat.Prompt = k.Text()
+					a.submitNewChat()
+					modelState.publish()
+					return true
+				})
+				input.Key("new-chat-prompt").
+					Label(T("Message")).
+					Style(
+						style.Width(style.Fill), style.MinWidth(0), style.MinHeight(68),
+						style.Padding(6, 8),
+						style.Background(style.Transparent),
+						style.BorderWidth(0), style.BorderColor(style.Transparent),
+						themeStyle(func() style.Attr { return style.FontSize(textLabel) }),
+					)
+				if a.newChat.focusPrompt {
+					input.Focus()
+					a.newChat.focusPrompt = false
+				}
 
-					// Controls row: project picker + agent picker + start button
-					ui.Row().Key("new-chat-controls").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				// Bottom bar inside composer: ghost project picker + submit button.
+				modelSection(func() any {
+					return []any{
+						a.newChat.ProjectID,
+						a.newChat.Agent,
+						strings.TrimSpace(a.newChat.Prompt) != "",
+						slices.Clone(a.state.Projects),
+						maps.Clone(a.agentsFound),
+					}
+				}, func() {
+					ui.Row().Key("new-chat-controls").Style(style.Width(style.Fill), style.Padding(2, 4, 2, 4), style.Gap(8), style.Align(style.Center)).Children(func() {
 						a.newChatProjectPicker()
-						a.newChatAgentPicker()
 						ui.Spacer()
+						hasPrompt := strings.TrimSpace(a.newChat.Prompt) != ""
 						startLabel := T("Start session")
-						if strings.TrimSpace(a.newChat.Prompt) != "" {
+						startIcon := "arrow"
+						if hasPrompt {
 							startLabel = T("Send")
+							startIcon = "send"
 						}
 						found, known := a.agentsFound[a.newChat.Agent]
 						unavailable := a.newChat.Agent != "Shell" && known && !found
-						primaryButton("new-chat-start", startLabel).Disabled(unavailable).Style(style.Padding(0, 14, 0, 14)).OnClick(modelAction(a.submitNewChat))
+						btn := ui.ButtonBase().Key("new-chat-start").Label(startLabel).Disabled(unavailable).Style(
+							style.Height(30), style.Padding(0, 12, 0, 14), style.Gap(6), style.Radius(15),
+							themeStyle(func() style.Attr { return style.Background(accent) }),
+							themeStyle(func() style.Attr { return style.TextColor(onAccent) }),
+							themeStyle(func() style.Attr { return style.Hover(style.Background(accentHover)) }),
+							themeStyle(func() style.Attr { return style.Pressed(style.Background(accentPressed)) }),
+							fade,
+						)
+						btn.Children(func() {
+							ui.Text(startLabel).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textSmall)
+							}), style.FontWeight(500), style.SingleLine(true))
+							icon(startIcon).Style(style.Width(13), style.Height(13))
+						}).OnClick(modelAction(a.submitNewChat))
 					})
 				})
-				modelShow(func() bool {
-					return a.newChat.Error != ""
-				}, func() {
-					ui.Row().Key("new-chat-error").Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(8), style.Radius(radiusControl), themeStyle(func() style.Attr {
-						return style.Background(danger.step(3))
-					}), style.BorderWidth(1), themeStyle(func() style.Attr {
-						return style.BorderColor(danger.step(6))
-					}), style.Align(style.Center)).Children(func() {
-						icon("alert").Style(style.Width(15), style.Height(15), themeStyle(func() style.Attr {
-							return style.TextColor(danger.step(11))
-						}))
-						ui.Text(modelValue(func() string {
-							return a.newChat.Error
-						})).Style(themeStyle(func() style.Attr {
-							return style.FontSize(textBody)
-						}), themeStyle(func() style.Attr {
-							return style.TextColor(danger.step(11))
-						}), style.Grow(1), style.MinWidth(0))
-					})
-				})
+			})
 
-				// Quick agent selector chips
+			modelShow(func() bool {
+				return a.newChat.Error != ""
+			}, func() {
+				ui.Row().Key("new-chat-error").Style(style.Width(style.Fill), style.Padding(8, 12), style.Gap(8), style.Radius(radiusControl), themeStyle(func() style.Attr {
+					return style.Background(danger.step(3))
+				}), style.BorderWidth(1), themeStyle(func() style.Attr {
+					return style.BorderColor(danger.step(6))
+				}), style.Align(style.Center)).Children(func() {
+					icon("alert").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
+						return style.TextColor(danger.step(11))
+					}))
+					ui.Text(modelValue(func() string {
+						return a.newChat.Error
+					})).Style(themeStyle(func() style.Attr {
+						return style.FontSize(textSmall)
+					}), themeStyle(func() style.Attr {
+						return style.TextColor(danger.step(11))
+					}), style.Grow(1), style.MinWidth(0))
+				})
+			})
+
+			// Single clean agent selector row.
+			modelSection(func() any {
+				return []any{a.newChat.Agent, maps.Clone(a.agentsFound)}
+			}, func() {
 				ui.Row().Key("new-chat-agents").Style(style.Width(style.Fill), style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
-					for _, name := range defaultAgents {
-						found, known := a.agentsFound[name]
-						usable := !known || found
-						active := a.newChat.Agent == name
-						e := ui.ButtonBase().Key("pick-agent-"+name).Label(name).Style(style.Height(30), style.Padding(0, 10), style.Gap(6), style.Radius(15), themeStyle(func() style.Attr {
-							return style.Background(bgSide)
-						}), style.BorderWidth(1), themeStyle(func() style.Attr {
-							return style.BorderColor(edge)
-						}), themeStyle(func() style.Attr {
-							return style.TextColor(muted)
-						})).Disabled(!usable)
+					agentPill := func(key, label, accessLabel string, active, usable bool, pic func(), onClick func()) {
+						e := ui.ButtonBase().Key(key).Label(accessLabel).Disabled(!usable).Style(
+							style.Height(30), style.Padding(0, 11, 0, 8), style.Gap(6), style.Radius(15),
+							style.BorderWidth(1),
+							themeStyle(func() style.Attr {
+								if active {
+									bg := primary.step(3)
+									if dark {
+										bg = accent.Alpha(.16)
+									}
+									return style.Of(
+										style.Background(bg),
+										style.BorderColor(accent.Alpha(.45)),
+										style.TextColor(accentInk),
+									)
+								}
+								return style.Of(
+									style.Background(fg.Alpha(.03)),
+									style.BorderColor(edge),
+									style.TextColor(muted),
+								)
+							}),
+						)
 						switch {
 						case !usable:
-							e.Style(ui.LiveOpacity(.45))
-						case active:
-							e.Style(themeStyle(func() style.Attr {
-								return style.Background(fillActive)
-							})).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
-								return style.BorderColor(accent.Alpha(.5))
-							})).Style(themeStyle(func() style.Attr {
-								return style.TextColor(accentInk)
-							}))
-						default:
-
+							e.Style(ui.LiveOpacity(.42)).Tooltip(T("Not installed"))
+						case !active:
 							e.Style(themeStyle(func() style.Attr {
 								return style.Hover(style.Background(fillHover), style.TextColor(fg))
 							}))
 						}
 						e.Style(fade).Children(func() {
-							agentIcon(name, 16)
-							ui.Text(name).Style(themeStyle(func() style.Attr {
+							pic()
+							txt := ui.Text(label).Style(themeStyle(func() style.Attr {
 								return style.FontSize(textSmall)
 							}), style.SingleLine(true))
-						}).OnClick(modelAction(func() {
-							a.newChat.Agent = name
-							a.newChat.Error = ""
-						}))
-					}
-					// Terminal option
-					shellActive := a.newChat.Agent == "Shell"
-					se := ui.ButtonBase().Key("pick-agent-Shell").Label(T("Terminal")).Style(style.Height(30), style.Padding(0, 10), style.Gap(6), style.Radius(15), themeStyle(func() style.Attr {
-						return style.Background(bgSide)
-					}), style.BorderWidth(1), themeStyle(func() style.Attr {
-						return style.BorderColor(edge)
-					}), themeStyle(func() style.Attr {
-						return style.TextColor(muted)
-					}))
-					if shellActive {
-						se.Style(themeStyle(func() style.Attr {
-							return style.Background(fillActive)
-						})).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
-							return style.BorderColor(accent.Alpha(.5))
-						})).Style(themeStyle(func() style.Attr {
-							return style.TextColor(accentInk)
-						}))
-					} else {
-						se.Style(themeStyle(func() style.Attr {
-							return style.Hover(style.
-								Background(fillHover), style.TextColor(fg))
-						}))
+							if active {
+								txt.Style(style.FontWeight(500))
+							}
+						}).OnClick(modelAction(onClick))
 					}
 
-					se.Style(fade).Children(func() {
+					for _, name := range defaultAgents {
+						n := name
+						found, known := a.agentsFound[n]
+						usable := !known || found
+						access := n
+						if !usable {
+							access = n + " · " + T("Not installed")
+						}
+						agentPill("pick-agent-"+n, n, access, a.newChat.Agent == n, usable, func() {
+							agentIcon(n, 16)
+						}, func() {
+							a.newChat.Agent = n
+							a.newChat.Error = ""
+						})
+					}
+					agentPill("pick-agent-Shell", T("Terminal"), T("Terminal"), a.newChat.Agent == "Shell", true, func() {
 						icon("terminal").Style(style.Width(14), style.Height(14))
-						ui.Text(T("Terminal")).Style(themeStyle(func() style.Attr {
-							return style.FontSize(textSmall)
-						}), style.SingleLine(true))
-					}).OnClick(modelAction(func() {
+					}, func() {
 						a.newChat.Agent = "Shell"
 						a.newChat.Error = ""
-					}))
+					})
 				})
+			})
 
-				// Scope hint
-				ui.Row().Key("new-chat-scope").Style(style.Width(style.Fill), style.Justify(style.Center), style.Gap(6), style.Align(style.Center)).Children(func() {
-					if a.newChat.ProjectID == "" || workspace.IsGeneralProject(a.newChat.ProjectID) {
-						icon("chat").Style(style.Width(13), style.Height(13), themeStyle(func() style.Attr {
-							return style.TextColor(faint)
-						}))
-						ui.Text(T("Runs in Carrel data directory")).Style(themeStyle(func() style.Attr {
-							return style.FontSize(textSmall)
-						}), themeStyle(func() style.Attr {
-							return style.TextColor(faint)
-						}))
-					} else if p := a.state.Project(a.newChat.ProjectID); p != nil {
-						icon("folder").Style(style.Width(13), style.Height(13), themeStyle(func() style.Attr {
-							return style.TextColor(faint)
-						}))
-						ui.Text(modelValue(func() string {
-							return p.Root
-						})).Style(themeStyle(func() style.Attr {
-							return style.FontSize(textSmall)
-						}), themeStyle(func() style.Attr {
-							return style.TextColor(faint)
-						}), style.SingleLine(true), style.MaxWidth(520)).Tooltip(modelValue(func() string {
-							return p.Root
-						}))
-					}
+			// Core setup notice when running without herdr-core.
+			modelShow(func() bool {
+				return a.core == nil
+			}, func() {
+				ui.Row().Key("core").Style(
+					style.Width(style.Fill), style.MaxWidth(480), style.Height(40),
+					style.Padding(0, 12), style.Gap(8), style.Radius(radiusControl+2),
+					themeStyle(func() style.Attr { return style.Background(fg.Alpha(.03)) }),
+					style.BorderWidth(1), themeStyle(func() style.Attr { return style.BorderColor(edge) }),
+					style.Align(style.Center),
+				).Children(func() {
+					a.coreSetup()
 				})
+			})
+
+			// Subtle keyboard shortcut hints.
+			ui.Row().Key("new-chat-hints").Style(style.Gap(24), style.Margin(6, 0, 0, 0), style.Align(style.Center)).Children(func() {
+				hint := func(keys, text string) {
+					ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+						kbd(keys)
+						ui.Text(text).Style(themeStyle(func() style.Attr {
+							return style.FontSize(textSmall)
+						}), themeStyle(func() style.Attr {
+							return style.TextColor(faint)
+						}))
+					})
+				}
+				hint(map[bool]string{true: "⌘K", false: "Ctrl+Shift+P"}[mac], T("Command palette"))
+				hint(shortcut("B"), T("Focus mode"))
 			})
 		})
 	})
@@ -571,21 +624,25 @@ func (a *App) newChatProjectPicker() {
 	}
 	sel := ui.SelectBase(bindField(&pick))
 	sel.Trigger.Key("new-chat-project")
-	trigger := sel.Trigger.Label(T("Project")).Style(style.Height(heightRow)).Style(style.Padding(0, 10)).Style(style.Gap(6)).Style(style.Radius(radiusControl)).Style(themeStyle(func() style.Attr {
-		return style.Background(controlFace)
-	})).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
-		return style.BorderColor(controlBorder)
-	})).Style(themeStyle(func() style.Attr {
-		return style.TextColor(fg)
-	}))
+	trigger := sel.Trigger.Label(T("Project")).Style(
+		style.Height(28), style.Padding(0, 8), style.Gap(6), style.Radius(radiusControl),
+		themeStyle(func() style.Attr { return style.Background(fillHover.Alpha(0)) }),
+		themeStyle(func() style.Attr {
+			if pick == "" {
+				return style.TextColor(muted)
+			}
+			return style.TextColor(fg)
+		}),
+	)
 	if sel.Open() {
-		trigger.Style(style.BorderWidth(1), themeStyle(func() style.Attr {
-			return style.BorderColor(accent)
-		}))
+		trigger.Style(themeStyle(func() style.Attr { return style.Background(fillPressed) }))
 	} else {
-		trigger.Style(themeStyle(func() style.Attr {
-			return style.Hover(style.Background(fillHover))
-		}))
+		trigger.Style(themeStyle(func() style.Attr { return style.Hover(style.Background(fillHover), style.TextColor(fg)) }))
+	}
+	if pick != "" {
+		if p := a.state.Project(pick); p != nil {
+			trigger.Tooltip(p.Root)
+		}
 	}
 
 	trigger.Style(fade).Children(func() {
@@ -599,10 +656,10 @@ func (a *App) newChatProjectPicker() {
 			}))
 		}
 		ui.Text(labelOf(pick)).Style(themeStyle(func() style.Attr {
-			return style.FontSize(textBody)
-		}), style.SingleLine(true), style.MaxWidth(180))
+			return style.FontSize(textSmall)
+		}), style.SingleLine(true), style.MaxWidth(200))
 		icon("down").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
-			return style.TextColor(muted)
+			return style.TextColor(faint)
 		}))
 	})
 	selectOptions(sel, pick, ids, labelOf)
@@ -612,64 +669,6 @@ func (a *App) newChatProjectPicker() {
 			return
 		}
 		a.newChat.ProjectID = pick
-		a.newChat.Error = ""
-	}
-}
-
-func (a *App) newChatAgentPicker() {
-	options := make([]string, 0, len(defaultAgents)+1)
-	options = append(options, defaultAgents...)
-	options = append(options, "Shell")
-	labelOf := func(id string) string {
-		if id == "Shell" {
-			return T("Terminal")
-		}
-		if found, known := a.agentsFound[id]; known && !found {
-			return id + " · " + T("Not installed")
-		}
-		return id
-	}
-	pick := a.newChat.Agent
-	if pick == "" {
-		pick = a.defaultNewChatAgent()
-	}
-	sel := ui.SelectBase(bindField(&pick))
-	sel.Trigger.Key("new-chat-agent")
-	trigger := sel.Trigger.Label(T("Agent")).Style(style.Height(heightRow)).Style(style.Padding(0, 10)).Style(style.Gap(6)).Style(style.Radius(radiusControl)).Style(themeStyle(func() style.Attr {
-		return style.Background(controlFace)
-	})).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
-		return style.BorderColor(controlBorder)
-	})).Style(themeStyle(func() style.Attr {
-		return style.TextColor(fg)
-	}))
-	if sel.Open() {
-		trigger.Style(style.BorderWidth(1), themeStyle(func() style.Attr {
-			return style.BorderColor(accent)
-		}))
-	} else {
-		trigger.Style(themeStyle(func() style.Attr {
-			return style.Hover(style.Background(fillHover))
-		}))
-	}
-
-	trigger.Style(fade).Children(func() {
-		if pick == "Shell" {
-			icon("terminal").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
-				return style.TextColor(muted)
-			}))
-		} else {
-			agentIcon(pick, 16)
-		}
-		ui.Text(labelOf(pick)).Style(themeStyle(func() style.Attr {
-			return style.FontSize(textBody)
-		}), style.SingleLine(true), style.MaxWidth(160))
-		icon("down").Style(style.Width(12), style.Height(12), themeStyle(func() style.Attr {
-			return style.TextColor(muted)
-		}))
-	})
-	selectOptions(sel, pick, options, labelOf)
-	if pick != a.newChat.Agent {
-		a.newChat.Agent = pick
 		a.newChat.Error = ""
 	}
 }

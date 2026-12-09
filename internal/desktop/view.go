@@ -1322,12 +1322,10 @@ func (a *App) stageKey(s *workspace.Session) string {
 	switch {
 	case a.preview != nil:
 		return "preview:" + a.preview.Title
-	case a.newChat.Open:
+	case a.newChat.Open, s == nil:
 		return "new-chat"
 	case a.overview:
 		return "overview"
-	case s == nil:
-		return "welcome"
 	}
 	return "terminal"
 }
@@ -1346,7 +1344,7 @@ func (a *App) stage(s *workspace.Session) {
 		return
 	}
 	if s == nil {
-		a.welcome()
+		a.newChatView()
 		return
 	}
 	if l := a.live[s.ID]; l != nil {
@@ -1379,35 +1377,6 @@ func (a *App) stage(s *workspace.Session) {
 			return style.TextColor(muted)
 		}), style.Margin(4, 0, 0, 0))
 		primaryButton("resume", resumeLabel(*s)).Style(style.Padding(0, 18, 0, 18)).OnClick(modelAction(func() { a.restartSession(s.ID) }))
-	})
-}
-
-func (a *App) welcome() {
-	col := ui.Column().Key("welcome").Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(24, 16), style.Gap(14))
-	appear(col, style.Transform{Y: 10})
-	col.Children(func() {
-		ui.Image(func() ui.ImageSource {
-			currentModel().appearance.Get()
-			return carrelMarkImage()
-		}).Style(style.Width(52), style.Height(52), style.NoShrink(true))
-		ui.Text(T("Every agent in its place.")).Style(themeStyle(func() style.Attr {
-			return style.FontSize(textDisplay)
-		}), style.FontWeight(700), style.Margin(4, 0, 10, 0))
-		a.launcher()
-		ui.Row().Style(style.Gap(24), style.Margin(14, 0, 0, 0)).Children(func() {
-			hint := func(keys, text string) {
-				ui.Row().Style(style.Gap(8)).Children(func() {
-					kbd(keys)
-					ui.Text(text).Style(themeStyle(func() style.Attr {
-						return style.FontSize(textSmall)
-					}), themeStyle(func() style.Attr {
-						return style.TextColor(faint)
-					}))
-				})
-			}
-			hint(map[bool]string{true: "⌘K", false: "Ctrl+Shift+P"}[mac], T("Command palette"))
-			hint(shortcut("B"), T("Focus mode"))
-		})
 	})
 }
 

@@ -227,12 +227,12 @@ func TestGeneralChatInDataDirAndNewChatPage(t *testing.T) {
 		t.Fatalf("New conversation (%v) should be above Search (%v)", newBtn, searchBtn)
 	}
 
-	// Clicking "New conversation" opens the New Conversation page.
+	// Clicking "New conversation" opens the unified start conversation page.
 	click(t, tt, "New conversation")
 	if !a.newChatShown() {
 		t.Fatal("clicking New conversation did not open new chat page")
 	}
-	if !tt.HasText("Start a new conversation") || !tt.HasText("No project") || !tt.HasText("Runs in Carrel data directory") {
+	if !tt.HasText("Every agent in its place.") || !tt.HasText("No project") || !tt.HasText("Start session") {
 		t.Fatal("new conversation page missing expected controls")
 	}
 
