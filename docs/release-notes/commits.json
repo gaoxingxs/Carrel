@@ -86,5 +86,9 @@
   "10e6286a55c0d6b2e2f081582e3e4d3e162a9cdc": {
     "zh": "修复后台状态刷新时 Git 图谱滚轮距离不一致、无法向上滚动的问题。",
     "en": "Fix inconsistent Git graph wheel distances and blocked upward scrolling during background updates."
+  },
+  "f3e98732c11b78ec230fe9c555991a2a2e8fa8f0": {
+    "zh": "修复新建对话页项目选择器未追踪信号读取问题，并修复无活跃会话时无法打开 Agent 看板的回归。",
+    "en": "Fix untracked signal reads on the start-page project selector and restore opening the Agents board when no session is active."
   }
 }

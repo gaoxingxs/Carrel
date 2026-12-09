@@ -7,6 +7,7 @@
 - 升级 MyGo 至 `v1.0.0-beta.8`，修复终端视图重建后输出与中文输入上屏回显延迟、改进 Windows 输入法候选窗定位、修复滚轮延迟帧反向抖动并提升布局与列表渲染性能。
 - 重构桌面右键与弹出菜单底座，消除悬停闪现主题色、快捷键提示变白以及删除等红色选项悬停变色的问题。
 - 统一欢迎页与「开始会话」页面，采用与对话视图一致的无边框输入框卡片、单行 Agent 选择胶囊与快捷键提示，并支持回车直接发起会话。
+- 修复新建对话页项目选择器的状态更新、无活跃会话时无法打开 Agent 看板，以及看板打开时侧栏「运行中」列表无法展开或收起的问题。
 - 加固自定义中继（`carrel-relay`）安全性与性能：改用二进制分段传输 HTTP 请求体（消除 3–4 MiB 大包 Base64 膨胀断连）、保证桌面端 WebSocket 帧严格 FIFO 保序（避免 Noise IK 乱序断流），并补齐 SSRF/HTTPS 校验、服务端并发限流与慢请求超时保护（需同步更新 `carrel-relay` 服务端）。
 
 ### English
@@ -14,6 +15,7 @@
 - Upgraded MyGo to `v1.0.0-beta.8`, fixing stalled terminal redraws and Chinese IME echo latency after view remounts, improving Windows IME candidate positioning, fixing backward wheel glide jitter on deferred frames, and speeding up layout and list rendering.
 - Rebuilt desktop context and popover menus on unstyled menu bases to eliminate accent color hover flashes, white shortcut hints, and lost red danger styling.
 - Unified the welcome screen and New conversation page with a borderless composer card matching the chat view, a single reactive agent selector row, Enter-to-submit, and shortcut hints.
+- Fixed start-page project selector updates, opening the Agents board without an active session, and expanding or collapsing the sidebar running agents list while the board is open.
 - Hardened custom relay (`carrel-relay`) security and performance with binary HTTP framing (fixing 3–4 MiB payload disconnects), strict FIFO desktop WebSocket writers (preserving Noise IK nonce ordering), SSRF/HTTPS validation, and server concurrency/rate limits (requires updating `carrel-relay` server together).
 
 ## 0.10.1 · 2026-12-09
