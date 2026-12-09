@@ -26,7 +26,7 @@ func TestFirstRunSetup(t *testing.T) {
 			t.Fatalf("first screen lacks %q", want)
 		}
 	}
-	click(t, tt, "添加第一个项目")
+	click(t, tt, "添加项目")
 	if !a.projectForm.Open {
 		t.Fatal("add project did not open")
 	}

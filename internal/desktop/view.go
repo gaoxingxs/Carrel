@@ -1322,10 +1322,12 @@ func (a *App) stageKey(s *workspace.Session) string {
 	switch {
 	case a.preview != nil:
 		return "preview:" + a.preview.Title
-	case a.newChat.Open, s == nil:
+	case a.newChat.Open:
 		return "new-chat"
 	case a.overview:
 		return "overview"
+	case s == nil:
+		return "new-chat"
 	}
 	return "terminal"
 }

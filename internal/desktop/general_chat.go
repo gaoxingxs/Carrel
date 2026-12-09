@@ -634,11 +634,12 @@ func (a *App) newChatProjectPicker() {
 			return style.TextColor(fg)
 		}),
 	)
-	if sel.Open() {
-		trigger.Style(themeStyle(func() style.Attr { return style.Background(fillPressed) }))
-	} else {
-		trigger.Style(themeStyle(func() style.Attr { return style.Hover(style.Background(fillHover), style.TextColor(fg)) }))
-	}
+	trigger.Style(themeStyle(func() style.Attr {
+		if sel.Open() {
+			return style.Background(fillPressed)
+		}
+		return style.Hover(style.Background(fillHover), style.TextColor(fg))
+	}))
 	if pick != "" {
 		if p := a.state.Project(pick); p != nil {
 			trigger.Tooltip(p.Root)

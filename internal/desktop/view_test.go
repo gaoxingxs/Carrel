@@ -91,7 +91,7 @@ func TestNativeWorkspaceForms(t *testing.T) {
 	if !tt.HasText("让每个 Agent，各就其位。") {
 		t.Fatal("empty state missing")
 	}
-	click(t, tt, "添加第一个项目")
+	click(t, tt, "添加项目")
 	if !tt.HasText("附加目录") {
 		t.Fatal("multi-directory form missing")
 	}

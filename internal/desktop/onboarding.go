@@ -413,17 +413,12 @@ func (a *App) launchProject(p *workspace.Project) {
 	})).Style(themeStyle(func() style.Attr {
 		return style.TextColor(fg)
 	}))
-	switch {
-	case sel.Open():
-		trigger.Style(themeStyle(func() style.Attr {
+	trigger.Style(themeStyle(func() style.Attr {
+		if sel.Open() {
 			return style.Background(fillPressed)
-		}))
-	default:
-
-		trigger.Style(themeStyle(func() style.Attr {
-			return style.Hover(style.Background(fillHover))
-		}))
-	}
+		}
+		return style.Hover(style.Background(fillHover))
+	}))
 	trigger.Style(fade).Children(func() {
 		icon("folder").Style(style.Width(16), style.Height(16), themeStyle(func() style.Attr {
 			return style.TextColor(muted)
