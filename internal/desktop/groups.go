@@ -423,7 +423,7 @@ func (a *App) runningAgentsSection() {
 				}
 			})
 
-			if len(cards) == 0 || a.runningCollapsed || front {
+			if len(cards) == 0 || a.runningCollapsed {
 				return
 			}
 			listContent := func() {

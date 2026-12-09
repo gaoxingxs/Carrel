@@ -331,7 +331,10 @@ func TestAgentsBoardGroupsEveryRunningAgent(t *testing.T) {
 	if err := tt.Click("工作中"); err != nil || a.agentFilter != groupWorking+1 {
 		t.Fatalf("filter %d: %v", a.agentFilter, err)
 	}
-	if tt.HasText("修复登录") || !tt.HasText("重构存储") {
+	// The sidebar keeps all running agents visible while the board is filtered.
+	_, waitingVisible := tt.Find(Tf("Agent %s", "修复登录"))
+	_, workingVisible := tt.Find(Tf("Agent %s", "重构存储"))
+	if waitingVisible || !workingVisible {
 		t.Fatal("filter did not narrow the board")
 	}
 	click(t, tt, "全部")
