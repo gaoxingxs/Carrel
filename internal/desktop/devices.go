@@ -310,7 +310,12 @@ func (a *App) readDevice(run *deviceRun, store *remote.Connections, target remot
 			}
 			complete := collector.page
 			revision, waiting, next = complete.Revision, false, time.Now().Add(2*time.Second)
-			if !a.postDevice(run, e.Generation, func(v *deviceView) { v.applyDirectory(complete); v.err = ""; a.tryOpenPendingDeviceSession(v); a.syncDeviceInspector(v, false) }) {
+			if !a.postDevice(run, e.Generation, func(v *deviceView) {
+				v.applyDirectory(complete)
+				v.err = ""
+				a.tryOpenPendingDeviceSession(v)
+				a.syncDeviceInspector(v, false)
+			}) {
 				return
 			}
 		case "board":

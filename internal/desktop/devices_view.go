@@ -540,7 +540,9 @@ func (a *App) deviceGeneralChatsSection(v *deviceView) {
 					icon("plus").Style(s.Width(14), s.Height(14))
 				}).Style(s.Width(24), s.Height(24), themeStyle(func() s.Attr {
 					return s.GroupHover(s.TextColor(muted))
-				})).OnClick(modelAction(func() { a.openDeviceNewChat(v, workspace.GeneralProjectID, workspace.CheckoutKey(workspace.GeneralProjectID, "")) }))
+				})).OnClick(modelAction(func() {
+					a.openDeviceNewChat(v, workspace.GeneralProjectID, workspace.CheckoutKey(workspace.GeneralProjectID, ""))
+				}))
 			})
 			if v.generalCollapsed {
 				return
