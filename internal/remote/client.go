@@ -412,7 +412,7 @@ func dialClient(ctx context.Context, options ClientOptions) (*clientLink, error)
 	if err != nil {
 		return nil, err
 	}
-	caps := []string{CapabilityIdentity, CapabilityViews, CapabilityMessages, CapabilityTerminalSize, CapabilityDirectory, CapabilityHistory, CapabilityOperations, CapabilityChatStream, CapabilityQuestions, CapabilityTerminalStream}
+	caps := []string{CapabilityIdentity, CapabilityViews, CapabilityMessages, CapabilityTerminalSize, CapabilityDirectory, CapabilityHistory, CapabilityOperations, CapabilityChatStream, CapabilityQuestions, CapabilityTerminalStream, CapabilityFiles, CapabilityGit}
 	data, _ := json.Marshal(hello{V: 1, Code: options.Code, Label: options.Label, Capabilities: caps})
 	message, _, _, err := hs.WriteMessage(nil, data)
 	if err != nil {

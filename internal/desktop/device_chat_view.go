@@ -16,16 +16,6 @@ func (a *App) deviceConversationView(v *deviceView, e remote.DirectoryEntry) {
 		if chat == nil {
 			return
 		}
-		ui.Row().Key("remote-chat-title").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(modelValue(func() string { return v.selectedEntry().Name })).Style(themeStyle(func() s.Attr {
-				return s.FontSize(textHeading)
-			}), s.FontWeight(600), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-			ui.Text(modelValue(func() string { return deviceSessionState(v.selectedEntry().State) })).Style(themeStyle(func() s.Attr {
-				return s.FontSize(textSmall)
-			}), themeStyle(func() s.Attr {
-				return s.TextColor(muted)
-			}))
-		})
 		chat.md.Theme = &markdown.Theme{FontSize: textTitle, LineHeight: 1.55, CodeFont: a.monoFont()}
 		// Remote paths and embedded images never enter local file/Git/openers.
 		// Copying text remains available; navigation requires a host-side feature.

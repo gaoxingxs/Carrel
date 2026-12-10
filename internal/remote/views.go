@@ -191,8 +191,13 @@ type request struct {
 	Sub   *PushSub `json:"sub"`
 	Hello Alert    `json:"hello"`
 	// Project and Agent: what to launch.
-	Project string `json:"project"`
-	Agent   string `json:"agent"`
+	Project  string `json:"project"`
+	Agent    string `json:"agent"`
+	Checkout string `json:"checkout,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Staged   bool   `json:"staged,omitempty"`
+	Hash     string `json:"hash,omitempty"`
+	MaxBytes int    `json:"maxBytes,omitempty"`
 }
 
 // handle answers a phone's request beyond a ping.
@@ -217,6 +222,10 @@ func (p *peer) handle(r request) {
 		p.operation(r, host)
 	case "stop-preview":
 		p.stopPreview(r, host)
+	case "files-list", "files-read":
+		p.handleFiles(r, host)
+	case "git-status", "git-diff", "git-graph", "git-commit":
+		p.handleGit(r, host)
 	case "open":
 		p.stopChat()
 		ctx, cancel := context.WithCancel(p.ctx)

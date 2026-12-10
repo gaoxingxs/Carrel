@@ -62,6 +62,12 @@ func protocolCapabilities(host Host) []string {
 	if _, ok := host.(OperationHost); ok {
 		caps = append(caps, CapabilityOperations)
 	}
+	if _, ok := host.(FilesHost); ok {
+		caps = append(caps, CapabilityFiles)
+	}
+	if _, ok := host.(GitHost); ok {
+		caps = append(caps, CapabilityGit)
+	}
 	return caps
 }
 

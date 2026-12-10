@@ -29,6 +29,31 @@ func (a *App) deviceCanOperate(v *deviceView) bool {
 	return a.deviceView() == v && v.state == remote.ConnectionOnline && remote.CanOperate(v.role) && slices.Contains(v.capabilities, remote.CapabilityOperations) && v.watermarkReady && v.operation == nil && v.operationErr == ""
 }
 
+func (a *App) deviceOperateBlockReason(v *deviceView) string {
+	if v == nil {
+		return ""
+	}
+	if v.state != remote.ConnectionOnline {
+		return deviceStateLabel(v.state)
+	}
+	if !remote.CanOperate(v.role) {
+		return T("Watch only")
+	}
+	if !slices.Contains(v.capabilities, remote.CapabilityOperations) {
+		return T("This device does not support session lifecycle operations")
+	}
+	if v.operationErr != "" {
+		return v.operationErr
+	}
+	if v.operation != nil {
+		return operationLabel(v.operation.request.Operation.Action) + " · " + operationStateLabel(v.operation.state)
+	}
+	if !v.watermarkReady {
+		return T("Syncing device state…")
+	}
+	return ""
+}
+
 func (a *App) syncDeviceOperations(v *deviceView) {
 	if v.state != remote.ConnectionOnline || a.devices.run == nil || !slices.Contains(v.capabilities, remote.CapabilityOperations) {
 		return
@@ -163,6 +188,13 @@ func (a *App) deviceOperationMessage(v *deviceView, data json.RawMessage) {
 		}
 		p.state, p.err = r.State, r.Error
 		p.result = r.OperationResult
+		if r.State == "succeeded" && p.request.Operation.Action == "create" {
+			v.createPrompt = ""
+			if r.SessionID != "" {
+				v.pendingOpenSession = r.SessionID
+				a.tryOpenPendingDeviceSession(v)
+			}
+		}
 		return
 	}
 	if head.T != "stop-preview" {

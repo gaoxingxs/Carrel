@@ -29,6 +29,7 @@ type Operation struct {
 	Project   string      `json:"project,omitempty"`
 	Checkout  string      `json:"checkout,omitempty"`
 	Agent     string      `json:"agent,omitempty"`
+	Prompt    string      `json:"prompt,omitempty"`
 	Scope     []RunTarget `json:"scope,omitempty"`
 }
 

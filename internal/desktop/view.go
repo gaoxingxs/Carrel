@@ -70,7 +70,7 @@ func (a *App) workspaceContent(focus bool) {
 	ui.DynamicOn(key.Get, func(key string) {
 		switch {
 		case strings.HasPrefix(key, "device:"):
-			a.deviceCenter(a.deviceView())
+			a.deviceCenterAndInspector(a.deviceView())
 		case key == "usage":
 			ui.Column().Key("usage-in").Style(style.Width(style.Fill), style.Height(style.Fill), paneEnter).Children(a.usageView)
 		case key == "tasks":
@@ -346,7 +346,19 @@ func (a *App) sidebar() {
 	flat(ui.Column().Key("sidebar").Style(style.Width(style.Fill), style.Height(style.Fill))).Style(style.Padding(cardInset, 0, 0, 0)).Children(func() {
 		ui.Column().Key("sidebar-nav").Style(style.NoShrink(true), style.Padding(6, 6, 4, 6), style.Gap(2)).Children(func() {
 			a.devicePicker()
-			modelShow(func() bool { return a.deviceView() == nil }, func() { a.newChatButton(); a.searchEntry(); a.tasksButton() })
+			modelShow(func() bool { return a.deviceView() == nil }, func() {
+				a.newChatButton()
+				a.searchEntry()
+				a.tasksButton()
+			}, func() {
+				modelDynamic(func() *deviceView { return a.deviceView() }, func(v *deviceView) {
+					if v == nil {
+						return
+					}
+					a.deviceNewChatButton(v)
+					a.deviceSearchEntry(v)
+				})
+			})
 		})
 		modelDynamic(func() string { return a.devices.selected }, func(string) {
 			if v := a.deviceView(); v != nil {

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"carrel/internal/hc"
@@ -104,6 +105,7 @@ func (h phoneHost) Operate(ctx context.Context, op remote.Operation, allowed fun
 type sessionOperationPlan struct {
 	stable            string
 	create            bool
+	prompt            string
 	session, original workspace.Session
 	project           workspace.Project
 	worker            *App // only copied launch configuration, never the live UI state
@@ -118,17 +120,21 @@ func (a *App) operationProject(op remote.Operation, original workspace.Session) 
 		if s.Cwd != original.Cwd || s.Agent != original.Agent || s.ExternalID != original.ExternalID || s.ProjectID != original.ProjectID || !slices.Equal(s.Command, original.Command) {
 			return workspace.Project{}, errors.New("session_changed")
 		}
-		p := a.state.Project(s.ProjectID)
+		p := a.sessionProject(s.ProjectID)
 		if p == nil {
 			return workspace.Project{}, errors.New("project_gone")
 		}
 		return a.checkoutProject(*p, s.Cwd), nil
 	}
-	p := a.state.Project(op.Project)
+	projectID := op.Project
+	if projectID == "" {
+		projectID = workspace.GeneralProjectID
+	}
+	p := a.sessionProject(projectID)
 	if p == nil {
 		return workspace.Project{}, errors.New("project_gone")
 	}
-	if op.Checkout == workspace.CheckoutKey(p.ID, "") {
+	if op.Checkout == "" && workspace.IsGeneralProject(p.ID) || op.Checkout == workspace.CheckoutKey(p.ID, "") {
 		return *p, nil
 	}
 	for _, w := range a.state.Worktrees {
@@ -150,13 +156,17 @@ func (h phoneHost) prepareSessionOperation(ctx context.Context, op remote.Operat
 		if ctx.Err() != nil || time.Now().After(deadline) || !allowed() {
 			return planned{err: remote.ErrAccessDenied}
 		}
-		plan := &sessionOperationPlan{stable: op.SessionID, create: op.Action == "create"}
+		plan := &sessionOperationPlan{stable: op.SessionID, create: op.Action == "create", prompt: strings.TrimSpace(op.Prompt)}
 		if plan.create {
 			if op.Agent != "Shell" && !slices.Contains(a.phoneLaunchable(), op.Agent) {
 				return planned{err: errors.New("agent_unavailable")}
 			}
+			projectID := op.Project
+			if projectID == "" {
+				projectID = workspace.GeneralProjectID
+			}
 			plan.stable = workspace.ID()
-			plan.session = workspace.Session{ID: plan.stable, ProjectID: op.Project, Agent: op.Agent, Name: agentLabel(op.Agent) + " · " + time.Now().Format("15:04"), Created: time.Now(), Updated: time.Now()}
+			plan.session = workspace.Session{ID: plan.stable, ProjectID: projectID, Agent: op.Agent, Name: agentLabel(op.Agent) + " · " + time.Now().Format("15:04"), Created: time.Now(), Updated: time.Now()}
 		} else {
 			if a.lifecycle[plan.stable] {
 				return planned{err: errors.New("session_busy")}
@@ -209,7 +219,7 @@ func (p *sessionOperationPlan) prepare() error {
 		if d, ok := findAgentDef(p.session.Agent); ok {
 			args = newSessionArgs(d, p.worker.agentLaunch(p.session.Agent), "")
 		}
-		p.session.Command, err = commandWithPrompt(p.session.Agent, p.worker.state.AgentCommands[p.session.Agent], args, p.project, "", p.worker.core != nil && !p.worker.state.LocalTerminals, !p.worker.codexBriefAllowed)
+		p.session.Command, err = commandWithPrompt(p.session.Agent, p.worker.state.AgentCommands[p.session.Agent], args, p.project, p.prompt, p.worker.core != nil && !p.worker.state.LocalTerminals, !p.worker.codexBriefAllowed)
 	} else if !p.create && (p.session.ExternalID != "" || len(p.session.Command) == 0 && p.session.Agent != "Shell") {
 		p.session.Command, err = p.worker.resumeCommand(p.session, p.project)
 	} else {

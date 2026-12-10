@@ -39,33 +39,52 @@ type deviceRun struct {
 }
 
 type deviceView struct {
-	target                      remote.Target
-	state                       remote.ConnectionState
-	role, epoch, err            string
-	generation                  uint64
-	capabilities                []string
-	entries                     []remote.DirectoryEntry
-	project, checkout, session  string
-	folded                      map[string]bool
-	rows                        []deviceRow
-	list                        listView
-	chats                       map[string]*deviceConversation
-	chatID                      string
-	terminal                    *deviceTerminal
-	legacyTerminalUsed          bool
-	legacyChatUsed              bool
-	operation                   *deviceOperation
-	operationErr                string
-	stopPreview                 *deviceStopPreview
-	highWater                   uint64
-	watermarkReady              bool
-	watermarkAfter              time.Time
-	createCheckout, createAgent string
+	target                        remote.Target
+	state                         remote.ConnectionState
+	role, epoch, err              string
+	generation                    uint64
+	capabilities                  []string
+	entries                       []remote.DirectoryEntry
+	project, checkout, session    string
+	folded                        map[string]bool
+	showAll                       map[string]bool
+	generalCollapsed              bool
+	search                        string
+	searchOpen                    bool
+	searchFocus, searchFocused    bool
+	rows                          []deviceRow
+	generalRows                   []remote.DirectoryEntry
+	runningRows                   []remote.DirectoryEntry
+	projectCount                  int
+	list                          listView
+	chats                         map[string]*deviceConversation
+	chatID                        string
+	terminal                      *deviceTerminal
+	legacyTerminalUsed            bool
+	legacyChatUsed                bool
+	operation                     *deviceOperation
+	operationErr                  string
+	stopPreview                   *deviceStopPreview
+	highWater                     uint64
+	watermarkReady                bool
+	watermarkAfter                time.Time
+	newChatOpen                   bool
+	createProject, createCheckout string
+	createAgent, newChatAgent     string
+	createPrompt                  string
+	createFocusPrompt             bool
+	pendingOpenSession            string
+	inspector                     deviceInspectorState
 }
 
 type deviceRow struct {
-	entry remote.DirectoryEntry
-	depth int
+	kind   string // "", "more", "less"
+	entry  remote.DirectoryEntry
+	depth  int
+	count  int
+	parent string
+	branch string
+	active bool
 }
 
 type deviceForm struct {
@@ -137,7 +156,7 @@ func (a *App) selectDevice(id string) {
 	}
 	v := d.views[id]
 	if v == nil {
-		v = &deviceView{folded: map[string]bool{}}
+		v = &deviceView{folded: map[string]bool{}, showAll: map[string]bool{}}
 		d.views[id] = v
 	}
 	v.target, v.state, v.err = target, remote.ConnectionConnecting, ""
@@ -244,6 +263,7 @@ func (a *App) readDevice(run *deviceRun, store *remote.Connections, target remot
 			if !a.postDevice(run, e.Generation, func(v *deviceView) {
 				v.stopConversation(false)
 				v.stopTerminal()
+				v.inspector.resetData()
 				v.legacyTerminalUsed, v.legacyChatUsed = false, false
 				v.stopPreview = nil
 				v.watermarkReady, v.watermarkAfter = false, time.Time{}
@@ -290,7 +310,7 @@ func (a *App) readDevice(run *deviceRun, store *remote.Connections, target remot
 			}
 			complete := collector.page
 			revision, waiting, next = complete.Revision, false, time.Now().Add(2*time.Second)
-			if !a.postDevice(run, e.Generation, func(v *deviceView) { v.applyDirectory(complete); v.err = "" }) {
+			if !a.postDevice(run, e.Generation, func(v *deviceView) { v.applyDirectory(complete); v.err = ""; a.tryOpenPendingDeviceSession(v); a.syncDeviceInspector(v, false) }) {
 				return
 			}
 		case "board":
@@ -300,7 +320,10 @@ func (a *App) readDevice(run *deviceRun, store *remote.Connections, target remot
 			var board remote.Board
 			if json.Unmarshal(e.Message, &board) == nil {
 				entries := legacyDeviceDirectory(board)
-				if !a.postDevice(run, e.Generation, func(v *deviceView) { v.applyDirectory(remote.DirectoryPage{Reset: true, Entries: entries}) }) {
+				if !a.postDevice(run, e.Generation, func(v *deviceView) {
+					v.applyDirectory(remote.DirectoryPage{Reset: true, Entries: entries})
+					a.tryOpenPendingDeviceSession(v)
+				}) {
 					return
 				}
 			}
@@ -313,6 +336,7 @@ func (a *App) readDevice(run *deviceRun, store *remote.Connections, target remot
 				a.deviceChatMessage(v, e.Message)
 				a.deviceOperationMessage(v, e.Message)
 				a.deviceTerminalMessage(v, e.Message)
+				a.deviceInspectorMessage(v, e.Message)
 			}) {
 				return
 			}
@@ -379,10 +403,78 @@ func (v *deviceView) applyDirectory(p remote.DirectoryPage) {
 			v.session = b.To
 		}
 	}
+	kindOrder := func(k string) int {
+		switch k {
+		case "project":
+			return 0
+		case "checkout":
+			return 1
+		default:
+			return 2
+		}
+	}
 	slices.SortFunc(v.entries, func(a, b remote.DirectoryEntry) int {
+		if c := cmp.Compare(kindOrder(a.Kind), kindOrder(b.Kind)); c != 0 {
+			return c
+		}
+		if a.Kind == "session" {
+			if c := cmp.Compare(b.Updated, a.Updated); c != 0 {
+				return c
+			}
+		}
 		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
 	})
 	v.rebuildRows()
+}
+
+func (a *App) selectDeviceSession(v *deviceView, e remote.DirectoryEntry) {
+	v.newChatOpen = false
+	v.project, v.checkout, v.session = e.Project, e.Checkout, e.ID
+	v.rebuildRows()
+	a.syncDeviceConversation()
+	a.syncDeviceInspector(v, false)
+}
+
+func (a *App) selectDeviceProject(v *deviceView, projectID string) {
+	v.newChatOpen = false
+	v.project, v.checkout, v.session = projectID, "", ""
+	v.rebuildRows()
+	a.syncDeviceConversation()
+	a.syncDeviceInspector(v, false)
+}
+
+func (a *App) selectDeviceCheckout(v *deviceView, projectID, checkoutID string) {
+	v.newChatOpen = false
+	v.project, v.checkout, v.session = projectID, checkoutID, ""
+	v.rebuildRows()
+	a.syncDeviceConversation()
+	a.syncDeviceInspector(v, false)
+}
+
+func (a *App) openDeviceNewChat(v *deviceView, projectID, checkoutID string) {
+	v.newChatOpen = true
+	v.createFocusPrompt = true
+	if projectID != "" {
+		v.createProject = projectID
+	}
+	if checkoutID != "" {
+		v.createCheckout = checkoutID
+	} else if projectID != "" {
+		v.createCheckout = ""
+	}
+}
+
+func (a *App) tryOpenPendingDeviceSession(v *deviceView) {
+	if v == nil || v.pendingOpenSession == "" {
+		return
+	}
+	for _, e := range v.entries {
+		if e.Kind == "session" && e.ID == v.pendingOpenSession {
+			v.pendingOpenSession = ""
+			a.selectDeviceSession(v, e)
+			return
+		}
+	}
 }
 
 func legacyDeviceDirectory(b remote.Board) []remote.DirectoryEntry {
