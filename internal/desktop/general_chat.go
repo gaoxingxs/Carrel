@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -251,7 +252,7 @@ func (a *App) generalChatsHeading() {
 						return style.Background(fg.Alpha(.06))
 					}), style.Align(style.Center), style.Justify(style.Center), style.Margin(0, 0, 0, 4)).Children(func() {
 						ui.Text(modelValue(func() string {
-							return Tf("%d", len(a.generalSessions()))
+							return strconv.Itoa(len(a.generalSessions()))
 						})).Style(themeStyle(func() style.Attr {
 							return style.FontSize(textMicro)
 						}), themeStyle(func() style.Attr {
