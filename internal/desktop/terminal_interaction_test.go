@@ -219,8 +219,12 @@ func TestContextMenuHoverKeepsNeutralHighlightShortcutAndDangerColor(t *testing.
 	ui.TakeTurn(t)
 	for _, theme := range []string{"dark", "light"} {
 		t.Run(theme, func(t *testing.T) {
+			t.Cleanup(func() { usePalette(true) })
 			a := testApp(t)
 			a.state.Theme = theme
+			// Use a chromatic accent preset so the pixel check cleanly separates
+			// any accidental accent-fill flash from neutral monochrome menu text.
+			a.state.Palette = "indigo"
 			a.followTheme()
 			tt := newTester(t, func() {
 				ui.Current().SetTheme(a.theme)

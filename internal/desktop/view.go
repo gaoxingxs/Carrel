@@ -195,14 +195,7 @@ func (a *App) titleBar() {
 		// The mark lines up with the sidebar's content under it: the search
 		// field's edge, a card's hairline, inset and padding in from the ground.
 		left := func() float32 { return bar.Get().Left + gutter + 1 + cardInset + 6 }
-		vibrant := c.Vibrancy()
-		ui.Row().Key("titlebar").Style(style.Height(func() float32 { return max(bar.Get().Height, titleBarHeight) }), style.NoShrink(true), style.Dynamic(func() style.Attr { return style.Padding(0, bar.Get().Right+8, 0, left()) }), style.Gap(2), style.Align(style.Center), style.Dynamic(func() style.Attr {
-			currentModel().appearance.Get()
-			if vibrant.Get() {
-				return style.Background(style.Transparent)
-			}
-			return style.Background(bg)
-		})).DragWindow().Children(func() {
+		ui.Row().Key("titlebar").Style(style.Height(func() float32 { return max(bar.Get().Height, titleBarHeight) }), style.NoShrink(true), style.Dynamic(func() style.Attr { return style.Padding(0, bar.Get().Right+8, 0, left()) }), style.Gap(2), style.Align(style.Center)).DragWindow().Children(func() {
 			ui.Image(func() ui.ImageSource {
 				currentModel().appearance.Get()
 				return carrelMarkImage()
