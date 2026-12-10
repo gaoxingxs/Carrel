@@ -140,7 +140,14 @@ func renderAppMenu(mp *ui.MenuParts, open *ui.Signal[bool], build func(m *appMen
 		m := &appMenu{}
 		build(m)
 		if len(m.items) == 0 {
-			open.Set(false)
+			// Close after constructing the popup, while this popup still owns it.
+			mounted := true
+			ui.OnCleanup(func() { mounted = false })
+			ui.Current().Post(func() {
+				if mounted {
+					open.Set(false)
+				}
+			})
 			return
 		}
 		renderAppMenuPanel(mp, panel, m)
