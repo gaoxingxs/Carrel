@@ -31,6 +31,7 @@ func (a *App) settingIndex() []settingEntry {
 		{settingsGeneral, "Notifications", []string{"notify", "alert", "Notify me when an agent needs me"}},
 		{settingsGeneral, "Data directory", []string{"folder", "storage", "path", "worktree"}},
 		{settingsAppearance, "Theme", []string{"System", "Dark", "Light", "mode", "color"}},
+		{settingsAppearance, "Window backdrop", []string{"vibrancy", "blur", "glass", "mica", "acrylic", "transparent", "Soft", "Frosted", "Off", "透明", "模糊", "毛玻璃", "磨砂", "柔和"}},
 		{settingsAppearance, "Palette", []string{"theme", "color", "accent", "Carrel", "Slate", "Indigo", "Violet", "Rose", "Ember", "Jade", "Graphite"}},
 		{settingsAppearance, "Interface font", []string{"font", "typeface"}},
 		{settingsAppearance, "Terminal font", []string{"font", "size", "monospace", "Terminal font size"}},

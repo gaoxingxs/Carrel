@@ -1,0 +1,470 @@
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal as XTerm } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowLeft,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  FolderGit2,
+  MessageSquare,
+  Play,
+  Square,
+  Terminal as TerminalIcon,
+  Wrench,
+} from "lucide-react";
+import { marked } from "marked";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ChatItem, ChatToolCall } from "../core/types";
+import { subscribeTerminal, useCarrelStore } from "../store/useCarrelStore";
+
+marked.setOptions({
+  breaks: true,
+  gfm: true,
+});
+
+function ToolCallRow({ tool }: { tool: ChatToolCall }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--canvas)]/70">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-[12px] text-[var(--muted)] hover:text-[var(--fg)]"
+      >
+        {open ? (
+          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+        )}
+        <Wrench className="h-3 w-3 shrink-0 text-[var(--faint)]" />
+        <span className="font-mono-tabular truncate font-medium text-[var(--fg)]">{tool.name}</span>
+        {tool.status && (
+          <span className="ml-auto rounded bg-[var(--elevated)] px-1.5 py-0.5 font-mono-tabular text-[10px] text-[var(--faint)]">
+            {tool.status}
+          </span>
+        )}
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden border-t border-[var(--border)]"
+          >
+            <div className="space-y-2 p-2.5 font-mono-tabular text-[11.5px]">
+              {tool.input && (
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-[var(--muted)]">
+                  {tool.input}
+                </pre>
+              )}
+              {tool.output && (
+                <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all border-t border-[var(--border)] pt-2 text-[var(--fg)]/85">
+                  {tool.output}
+                </pre>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function ChatBubble({ item }: { item: ChatItem }) {
+  const html = useMemo(() => {
+    if (!item.text) return "";
+    return marked.parse(item.text, { async: false }) as string;
+  }, [item.text]);
+
+  const isUser = item.role === "user";
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ type: "spring", stiffness: 400, damping: 32 }}
+      className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
+    >
+      <div
+        className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed md:max-w-[82%] ${
+          isUser
+            ? "bg-[var(--elevated-2)] text-[var(--fg)] border border-[var(--border-strong)]"
+            : "bg-transparent text-[var(--fg)] px-1"
+        }`}
+      >
+        {item.thinking && (
+          <details className="mb-2 rounded-xl border border-[var(--border)] bg-[var(--surface)]/70 px-2.5 py-1.5 text-[12px] text-[var(--muted)]">
+            <summary className="cursor-pointer select-none font-medium text-[var(--faint)]">
+              思考过程
+            </summary>
+            <p className="mt-1.5 whitespace-pre-wrap leading-relaxed">{item.thinking}</p>
+          </details>
+        )}
+        {html && (
+          <div
+            className="carrel-md break-words"
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        )}
+        {item.tools && item.tools.length > 0 && (
+          <div className="mt-2 space-y-1.5">
+            {item.tools.map((t, i) => (
+              <ToolCallRow key={t.id || `${t.name}-${i}`} tool={t} />
+            ))}
+          </div>
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
+function TerminalPane({ sessionId }: { sessionId: string }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const sendTerminalInput = useCarrelStore((s) => s.sendTerminalInput);
+  const resizeTerminal = useCarrelStore((s) => s.resizeTerminal);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const term = new XTerm({
+      cursorBlink: true,
+      fontSize: 13,
+      lineHeight: 1.35,
+      fontFamily: 'ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace',
+      theme: {
+        background: "#09090b",
+        foreground: "#fafafa",
+        cursor: "#fafafa",
+        cursorAccent: "#09090b",
+        selectionBackground: "rgba(255,255,255,0.22)",
+        black: "#18181b",
+        brightBlack: "#52525b",
+        white: "#e4e4e7",
+        brightWhite: "#fafafa",
+        green: "#3dd68c",
+        yellow: "#ffc53d",
+        red: "#ec5d5e",
+        blue: "#a1a1aa",
+        cyan: "#d4d4d8",
+        magenta: "#a1a1aa",
+      },
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(el);
+    fit.fit();
+    resizeTerminal(sessionId, term.cols, term.rows);
+
+    const dataDisp = term.onData((data) => {
+      sendTerminalInput(sessionId, data);
+    });
+
+    const unsub = subscribeTerminal(sessionId, (chunk) => {
+      term.write(chunk);
+    });
+
+    const ro = new ResizeObserver(() => {
+      try {
+        fit.fit();
+        resizeTerminal(sessionId, term.cols, term.rows);
+      } catch {
+        // ignore
+      }
+    });
+    ro.observe(el);
+
+    return () => {
+      ro.disconnect();
+      unsub();
+      dataDisp.dispose();
+      term.dispose();
+    };
+  }, [sessionId, sendTerminalInput, resizeTerminal]);
+
+  const shortcuts = [
+    { label: "Esc", seq: "\x1b" },
+    { label: "Tab", seq: "\t" },
+    { label: "Ctrl+C", seq: "\x03" },
+    { label: "Ctrl+D", seq: "\x04" },
+    { label: "↑", seq: "\x1b[A" },
+    { label: "↓", seq: "\x1b[B" },
+    { label: "←", seq: "\x1b[D" },
+    { label: "→", seq: "\x1b[C" },
+  ];
+
+  return (
+    <div className="flex h-full flex-col bg-[#09090b]">
+      <div ref={containerRef} className="min-h-0 flex-1 p-2" />
+      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 md:hidden">
+        {shortcuts.map((s) => (
+          <button
+            key={s.label}
+            type="button"
+            onClick={() => sendTerminalInput(sessionId, s.seq)}
+            className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--elevated)] px-2.5 py-1 font-mono-tabular text-[11.5px] text-[var(--fg)] active:scale-95"
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface Props {
+  onBackMobile?: () => void;
+  onToggleInspector: () => void;
+}
+
+export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
+  const {
+    selectedSessionId,
+    selectedView,
+    setSelectedView,
+    directory,
+    boardAgents,
+    chatBySession,
+    promptBySession,
+    inspectorOpen,
+    sendChatMessage,
+    answerPrompt,
+    stopOrResumeSession,
+  } = useCarrelStore();
+
+  const [draft, setDraft] = useState("");
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const sessionMeta = useMemo(() => {
+    if (!selectedSessionId) return null;
+    const b = boardAgents.find((a) => a.id === selectedSessionId);
+    const d = directory.find((e) => e.kind === "session" && e.id === selectedSessionId);
+    const state = (b?.state || b?.status || d?.state || "").toLowerCase();
+    return {
+      id: selectedSessionId,
+      name: b?.title || b?.name || d?.name || selectedSessionId,
+      agent: b?.agent || d?.agent || "agent",
+      state,
+      runId: b?.runId || d?.runId,
+      running: state === "running" || state === "busy" || state === "working" || state === "active",
+    };
+  }, [selectedSessionId, boardAgents, directory]);
+
+  const messages = selectedSessionId ? chatBySession[selectedSessionId] || [] : [];
+  const activePrompt = selectedSessionId ? promptBySession[selectedSessionId] || null : null;
+
+  useEffect(() => {
+    if (selectedView === "chat" && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages.length, activePrompt, selectedView, selectedSessionId]);
+
+  if (!selectedSessionId || !sessionMeta) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+        <div className="liquid-glass mb-4 flex h-12 w-12 items-center justify-center rounded-2xl">
+          <TerminalIcon className="h-5 w-5 text-[var(--muted)]" />
+        </div>
+        <h3 className="text-[15px] font-medium text-[var(--fg)]">选择一个会话开始协作</h3>
+        <p className="mt-1 max-w-xs text-[12.5px] text-[var(--muted)]">
+          从左侧列表打开正在运行的 Agent 会话，实时查看对话流、交互终端或远端代码变更。
+        </p>
+      </div>
+    );
+  }
+
+  const handleSend = () => {
+    const text = draft.trim();
+    if (!text) return;
+    if (sendChatMessage(selectedSessionId, text)) {
+      setDraft("");
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden bg-[var(--canvas)]">
+      {/* Liquid Glass Top Bar */}
+      <header className="z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)]/80 px-3 py-2.5 backdrop-blur-xl">
+        <div className="flex min-w-0 items-center gap-2">
+          {onBackMobile && (
+            <button
+              type="button"
+              onClick={onBackMobile}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--elevated)] text-[var(--fg)] md:hidden"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  sessionMeta.running ? "bg-[var(--green)]" : "bg-[var(--faint)]"
+                }`}
+              />
+              <h2 className="truncate text-[14px] font-semibold text-[var(--fg)]">
+                {sessionMeta.name}
+              </h2>
+            </div>
+            <div className="font-mono-tabular text-[11px] text-[var(--faint)]">
+              {sessionMeta.agent} · {sessionMeta.state || "ready"}
+            </div>
+          </div>
+        </div>
+
+        {/* Spring-animated Liquid Glass Segmented Pill */}
+        <div className="liquid-glass-subtle flex shrink-0 items-center rounded-full p-0.5">
+          {(["chat", "terminal"] as const).map((view) => {
+            const active = selectedView === view;
+            return (
+              <button
+                key={view}
+                type="button"
+                onClick={() => setSelectedView(view)}
+                className={`relative flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+                  active ? "text-[var(--on-accent)]" : "text-[var(--muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="session-view-pill"
+                    transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                    className="liquid-pill-specular absolute inset-0 rounded-full bg-[var(--accent)]"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-1">
+                  {view === "chat" ? (
+                    <MessageSquare className="h-3.5 w-3.5" />
+                  ) : (
+                    <TerminalIcon className="h-3.5 w-3.5" />
+                  )}
+                  <span className="hidden sm:inline">{view === "chat" ? "对话" : "终端"}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              stopOrResumeSession(
+                sessionMeta.running ? "stop" : "resume",
+                sessionMeta.id,
+                sessionMeta.runId
+              )
+            }
+            title={sessionMeta.running ? "停止" : "继续"}
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--elevated)] text-[var(--fg)] transition-colors hover:border-[var(--border-strong)]"
+          >
+            {sessionMeta.running ? (
+              <Square className="h-3.5 w-3.5 fill-current" />
+            ) : (
+              <Play className="h-3.5 w-3.5 fill-current" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleInspector}
+            title="切换代码检查器"
+            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-colors ${
+              inspectorOpen
+                ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--on-accent)]"
+                : "border-[var(--border)] bg-[var(--elevated)] text-[var(--muted)] hover:text-[var(--fg)]"
+            }`}
+          >
+            <FolderGit2 className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {selectedView === "chat" ? (
+          <div className="flex h-full flex-col">
+            <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+              {messages.length === 0 ? (
+                <div className="py-12 text-center text-[13px] text-[var(--faint)]">
+                  暂无对话记录，在下方输入指令或切换到终端视图查看实时输出。
+                </div>
+              ) : (
+                messages.map((m, idx) => <ChatBubble key={m.id || idx} item={m} />)
+              )}
+
+              {/* Interactive Agent Prompt */}
+              <AnimatePresence>
+                {activePrompt && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    className="liquid-glass rounded-2xl border-l-2 border-l-[var(--amber)] p-3.5"
+                  >
+                    <div className="text-[13px] font-semibold text-[var(--fg)]">
+                      {activePrompt.title || "Agent 需要你的确认"}
+                    </div>
+                    {activePrompt.body && (
+                      <p className="mt-1 whitespace-pre-wrap text-[12.5px] text-[var(--muted)]">
+                        {activePrompt.body}
+                      </p>
+                    )}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {activePrompt.options.map((opt) => (
+                        <motion.button
+                          key={opt.key}
+                          whileTap={{ scale: 0.96 }}
+                          onClick={() =>
+                            answerPrompt(selectedSessionId, activePrompt.fp, opt.key)
+                          }
+                          className="rounded-xl border border-[var(--border-strong)] bg-[var(--elevated)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--fg)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--on-accent)]"
+                        >
+                          {opt.label}
+                        </motion.button>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Liquid Glass Floating Composer */}
+            <div className="shrink-0 p-3 pt-1">
+              <div className="liquid-glass flex items-end gap-2 rounded-2xl p-2 pl-3.5">
+                <textarea
+                  rows={1}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSend();
+                    }
+                  }}
+                  placeholder="发送消息给 Agent... (Enter 发送，Shift+Enter 换行)"
+                  className="max-h-32 min-h-[34px] flex-1 resize-none bg-transparent py-1.5 text-[13.5px] text-[var(--fg)] placeholder:text-[var(--faint)] focus:outline-none"
+                />
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  onClick={handleSend}
+                  disabled={!draft.trim()}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--on-accent)] transition-opacity disabled:opacity-30"
+                >
+                  <ArrowUp className="h-4 w-4" />
+                </motion.button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <TerminalPane sessionId={selectedSessionId} />
+        )}
+      </div>
+    </div>
+  );
+}

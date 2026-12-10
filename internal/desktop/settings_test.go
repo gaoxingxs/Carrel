@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"carrel/internal/workspace"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -87,6 +88,40 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 	_ = saved
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWindowBackdropSetting(t *testing.T) {
+	ui.TakeTurn(t)
+	t.Cleanup(func() { usePalette(true) })
+	if got := backdropVibrancy(""); got != mygo.VibrancyTabbed {
+		t.Fatalf("default backdrop vibrancy = %q, want %q", got, mygo.VibrancyTabbed)
+	}
+	if got := backdropVibrancy("frosted"); got != mygo.VibrancyAcrylic {
+		t.Fatalf("frosted backdrop vibrancy = %q, want %q", got, mygo.VibrancyAcrylic)
+	}
+	if got := backdropVibrancy("off"); got != mygo.VibrancyNone {
+		t.Fatalf("off backdrop vibrancy = %q, want %q", got, mygo.VibrancyNone)
+	}
+
+	a := testApp(t)
+	tt := newTester(t, a.view, 1300, 820)
+	a.openSettingsAt(settingsAppearance)
+	publishFrame(tt)
+	if !tt.HasText("窗口背景模糊") {
+		t.Fatal("window backdrop setting not shown in Appearance")
+	}
+	click(t, tt, "磨砂")
+	if a.state.Backdrop != "frosted" || backdropMode != "frosted" {
+		t.Fatalf("backdrop = %q (mode %q), want frosted", a.state.Backdrop, backdropMode)
+	}
+	click(t, tt, "关闭")
+	if a.state.Backdrop != "off" || backdropMode != "off" {
+		t.Fatalf("backdrop = %q (mode %q), want off", a.state.Backdrop, backdropMode)
+	}
+	click(t, tt, "柔和")
+	if a.state.Backdrop != "" || backdropMode != "" {
+		t.Fatalf("backdrop = %q (mode %q), want default empty", a.state.Backdrop, backdropMode)
 	}
 }
 

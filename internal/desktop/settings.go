@@ -53,7 +53,8 @@ func shellChoices() []shellChoice {
 }
 
 type settingsForm struct {
-	theme int
+	theme    int
+	backdrop int
 	// textSize is the interface text size, as its tier in uiTextSizes.
 	textSize int
 	font     float64
@@ -183,7 +184,7 @@ func (a *App) applyShellChoices(f *settingsForm, base []shellChoice) {
 }
 
 func (a *App) openSettings() {
-	f := settingsForm{theme: max(0, slices.Index(themeValues, a.state.Theme)), font: float64(a.state.FontSize), spacing: a.letterSpacing(), notify: !a.state.Quiet,
+	f := settingsForm{theme: max(0, slices.Index(themeValues, a.state.Theme)), backdrop: max(0, slices.Index(backdropValues, a.state.Backdrop)), font: float64(a.state.FontSize), spacing: a.letterSpacing(), notify: !a.state.Quiet,
 		uiFont: cmp.Or(a.state.UIFont, defaultFont()), monoFont: cmp.Or(a.state.TerminalFont, defaultFont()),
 		autoSave: a.state.AutoSave, wordWrap: a.state.WordWrap}
 	f.textSize = max(0, slices.Index(uiTextSizes, snapTextSize(a.state.UIFontSize)))
@@ -427,6 +428,12 @@ func (a *App) settingRows(f *settingsForm, section settingsSection) {
 		a.settingRow(T("Theme"), func() {
 			segmented(&f.theme, T("System"), T("Dark"), T("Light")).Label(T("Theme")).OnChange(modelAction(func() {
 				a.state.Theme = themeValues[f.theme]
+				a.save()
+			}))
+		})
+		a.settingRow(T("Window backdrop"), func() {
+			segmented(&f.backdrop, T("Soft"), T("Frosted"), T("Off")).Label(T("Window backdrop")).OnChange(modelAction(func() {
+				a.state.Backdrop = backdropValues[f.backdrop]
 				a.save()
 			}))
 		})

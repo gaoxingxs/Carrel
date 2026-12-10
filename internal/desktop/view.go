@@ -26,6 +26,13 @@ func (a *App) view() {
 	})
 	a.drainUpdates()
 	a.prepareView()
+	vibrant := c.Vibrancy()
+	c.Root().Style(style.Dynamic(func() style.Attr {
+		if vibrant.Get() {
+			return style.Background(style.Transparent)
+		}
+		return style.Attr{}
+	}))
 	if a.win != nil {
 		ui.OnCleanup(mygo.Theme.OnUpdated(func() { c.Post(model.publish) }))
 	}
@@ -36,7 +43,19 @@ func (a *App) view() {
 		}
 	})
 	modelDynamic(i18n.Lang, func(string) {
-		ui.Column().Key("app").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(modelValue(func() style.Color { return bg }))).Children(func() {
+		ui.Column().Key("app").Style(style.Width(style.Fill), style.Height(style.Fill), style.Dynamic(func() style.Attr {
+			currentModel().appearance.Get()
+			if vibrant.Get() {
+				if backdropMode == "frosted" {
+					if dark {
+						return style.Background(style.RGBA(9, 9, 11, .28))
+					}
+					return style.Background(style.RGBA(255, 255, 255, .34))
+				}
+				return style.Background(style.Transparent)
+			}
+			return style.Background(bg)
+		})).Children(func() {
 			a.titleBar()
 			ui.Box().Key("body").Style(style.Grow(1), style.MinHeight(0), style.Padding(0, gutter, gutter, gutter)).Children(func() {
 				ui.Show(modelValue(func() bool { return a.focusMode }), func() {
@@ -176,7 +195,12 @@ func (a *App) titleBar() {
 		// The mark lines up with the sidebar's content under it: the search
 		// field's edge, a card's hairline, inset and padding in from the ground.
 		left := func() float32 { return bar.Get().Left + gutter + 1 + cardInset + 6 }
-		ui.Row().Key("titlebar").Style(style.Height(func() float32 { return max(bar.Get().Height, titleBarHeight) }), style.NoShrink(true), style.Dynamic(func() style.Attr { return style.Padding(0, bar.Get().Right+8, 0, left()) }), style.Gap(2), style.Align(style.Center), themeStyle(func() style.Attr {
+		vibrant := c.Vibrancy()
+		ui.Row().Key("titlebar").Style(style.Height(func() float32 { return max(bar.Get().Height, titleBarHeight) }), style.NoShrink(true), style.Dynamic(func() style.Attr { return style.Padding(0, bar.Get().Right+8, 0, left()) }), style.Gap(2), style.Align(style.Center), style.Dynamic(func() style.Attr {
+			currentModel().appearance.Get()
+			if vibrant.Get() {
+				return style.Background(style.Transparent)
+			}
 			return style.Background(bg)
 		})).DragWindow().Children(func() {
 			ui.Image(func() ui.ImageSource {

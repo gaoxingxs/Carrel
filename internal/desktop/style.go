@@ -80,6 +80,25 @@ func init() { usePalette(true) }
 // paletteID is the preset in use (themePresets).
 var paletteID string
 
+// backdropMode is the active window vibrancy preference ("", "frosted", "off").
+var backdropMode string
+
+var backdropValues = []string{"", "frosted", "off"}
+
+func backdropVibrancy(mode string) mygo.Vibrancy {
+	switch mode {
+	case "off":
+		return mygo.VibrancyNone
+	case "frosted":
+		return mygo.VibrancyAcrylic
+	default:
+		// Soft, restrained system backdrop: Windows 11 Tabbed (Mica Alt)
+		// designed for tabbed titlebar + sidebar apps, and macOS under-window
+		// vibrancy. Gracefully falls back to opaque on Linux or Reduce Transparency.
+		return mygo.VibrancyTabbed
+	}
+}
+
 // usePalette uses Carrel's palette, light or dark.
 func usePalette(isDark bool) { usePreset(themePresets[0], isDark) }
 
@@ -374,6 +393,12 @@ func (a *App) followTheme() {
 		}
 	}
 	a.syncAppIcon(want)
+	wantVibrancy := backdropVibrancy(a.state.Backdrop)
+	if a.win != nil && (!a.backdropSet || a.lastBackdrop != wantVibrancy) {
+		a.win.SetVibrancy(wantVibrancy)
+		a.lastBackdrop, a.backdropSet = wantVibrancy, true
+	}
+	backdropMode = a.state.Backdrop
 	preset := presetFor(a.state.Palette)
 	size := snapTextSize(a.state.UIFontSize)
 	if want == dark && a.theme != nil && preset.ID == paletteID && size == textBase {

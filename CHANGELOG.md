@@ -1,5 +1,23 @@
 # 更新记录
 
+## 0.11.0 · 2026-12-10
+
+### 中文
+
+- 升级 MyGo 至 `v1.0.0-beta.10`，提升原生界面与终端运行稳定性。
+- 桌面端远程设备工作台补齐与本地对等的交互体验，并新增只读远端检查器（Files / Changes / Graph）。
+- 支持 Cloudflare Pages 托管固定 HTTPS 单源多设备 Web 入口，新增 `web/` 现代响应式极简黑白灰 × 液态玻璃工作台（Vite + React + Tailwind + Framer Motion + Vaul），并提供一键构建部署脚本 `scripts/deploy-pages.{ps1,sh}`。
+- 将桌面端默认配色切换为极简中性黑白灰（保留设置内其他可选预设），新增左侧会话区与顶部标签栏系统级背景透明模糊（设置 → 外观，默认柔和 Mica / Tabbed，可切换磨砂 Acrylic 或关闭）。
+- 将浅色应用图标（桌面端、macOS Asset Catalog、Web / PWA）背景替换为干净克制的柔白微渐变，完整保留主体插画与发色细节；同步重写 `README.md` 并新增英文版 `README.en.md` 双向语言切换。
+
+### English
+
+- Upgraded MyGo to `v1.0.0-beta.10` for improved native UI and terminal stability.
+- Brought the desktop remote device workbench to parity with local sessions and added a read-only Remote Inspector (Files / Changes / Graph).
+- Added Cloudflare Pages hosted single-origin HTTPS multi-device Web support along with a modern responsive Monochrome × Liquid Glass Web workbench in `web/` (Vite + React + Tailwind + Framer Motion + Vaul) and one-command deploy scripts (`scripts/deploy-pages.{ps1,sh}`).
+- Switched Carrel's default desktop palette to pure neutral monochrome (retaining named presets in Settings) and added native OS backdrop blur behind the left sidebar and top tab bar (Settings → Appearance: Soft Mica/Tabbed default, Frosted Acrylic, or Off).
+- Replaced the light app icon background across desktop, macOS Asset Catalog, and Web/PWA assets with a clean soft off-white gradient while preserving the original illustration untouched, and refreshed `README.md` alongside a new bilingual `README.en.md`.
+
 ## 0.10.2 · 2026-12-09
 
 ### 中文

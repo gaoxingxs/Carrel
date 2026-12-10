@@ -77,6 +77,9 @@ type State struct {
 	UIFontSize float32 `json:"uiFontSize,omitempty"`
 	// Theme is "dark", "light", or "" to follow the system.
 	Theme string `json:"theme,omitempty"`
+	// Backdrop controls translucent window vibrancy behind the sidebar and
+	// title bar: "" (default soft/Mica), "frosted" (Acrylic), or "off".
+	Backdrop string `json:"backdrop,omitempty"`
 	// Palette is the theme preset's ID; "" is Carrel's own.
 	Palette string `json:"palette,omitempty"`
 	// Shell is the program new terminals run; empty is the system's shell.

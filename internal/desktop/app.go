@@ -169,6 +169,8 @@ type App struct {
 	win             *mygo.Window
 	theme           *ui.Theme
 	systemDark      bool
+	lastBackdrop    mygo.Vibrancy
+	backdropSet     bool
 	ctx             context.Context
 	cancel          context.CancelFunc
 	closing         atomic.Bool
@@ -543,11 +545,13 @@ func Run(data, legacy, project, smoke string) error {
 		// The ground the first frame paints, so that opening and resizing
 		// show no flash of the other theme.
 		startDark := a.state.Theme == "dark" || a.state.Theme == "" && mygo.Theme.IsDark()
-		ground := "#e9ebef"
+		ground := "#f4f4f5"
 		if startDark {
-			ground = "#0b0e16"
+			ground = "#09090b"
 		}
-		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Carrel", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: ground, StateKey: "workspace", Content: ui.View(a.view)})
+		startVibrancy := backdropVibrancy(a.state.Backdrop)
+		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Carrel", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: ground, Vibrancy: startVibrancy, StateKey: "workspace", Content: ui.View(a.view)})
+		a.lastBackdrop, a.backdropSet = startVibrancy, true
 		a.syncAppIcon(startDark)
 		a.win.OnClose(a.beforeClose)
 		a.win.OnClosed(a.shutdown)

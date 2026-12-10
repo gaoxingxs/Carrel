@@ -23,12 +23,13 @@ type viewModel struct {
 }
 
 type appearanceKey struct {
-	dark    bool
-	palette string
-	size    float32
+	dark     bool
+	palette  string
+	backdrop string
+	size     float32
 }
 
-func appearance() appearanceKey { return appearanceKey{dark, paletteID, textBase} }
+func appearance() appearanceKey { return appearanceKey{dark, paletteID, backdropMode, textBase} }
 
 var windowModels = map[*ui.Context]*viewModel{}
 
