@@ -192,12 +192,27 @@ func tabLook(key any, front, beside bool) ui.Element {
 // the one beside it is underlined.
 func tabMarks(front, beside bool) {
 	if front {
-		mark := ui.Box().Key("mark").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.Radius(radiusControl), style.Background(tabFront()), style.BorderWidth(1), themeStyle(func() style.Attr {
+		ui.Box().Key("mark").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.Radius(radiusControl), themeStyle(func() style.Attr {
+			c := tabFront()
+			if backdropMode != "off" {
+				if dark {
+					c = c.Alpha(.82)
+				} else {
+					c = c.Alpha(.76)
+				}
+			}
+			return style.Background(c)
+		}), style.BorderWidth(1), themeStyle(func() style.Attr {
+			if dark {
+				return style.BorderColor(style.RGBA(255, 255, 255, .14))
+			}
 			return style.BorderColor(edge)
+		}), themeStyle(func() style.Attr {
+			if !dark {
+				return style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(15, 23, 42, .08)})
+			}
+			return style.Attr{}
 		}), style.ZIndex(-1), ui.Animate(&ui.Transition{Animation: slide, Position: true, Size: true, Colors: true, Shadow: true, Match: tabMark{}})).IgnoreInput(true)
-		if !dark {
-			mark.Style(style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: style.RGBA(15, 23, 42, .08)}))
-		}
 	} else if beside {
 		ui.Box().Key("beside-mark").Style(style.Position(style.Absolute), style.Left(10), style.Right(10), style.Bottom(1), style.Height(2), style.Radius(1), themeStyle(func() style.Attr {
 			return style.Background(faint)
@@ -205,9 +220,12 @@ func tabMarks(front, beside bool) {
 	}
 }
 
-// tabFront is the card under the tab in front: the panes' canvas, a
-// shade off the ground, as the pane it opens.
+// tabFront is the card under the tab in front: the panes' canvas in light mode,
+// and a lifted surface step in dark mode so it separates cleanly from the bar.
 func tabFront() style.Color {
+	if dark {
+		return gray.step(5)
+	}
 	return bgCenter
 }
 

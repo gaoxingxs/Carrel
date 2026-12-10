@@ -21,6 +21,12 @@ var appWindowLightPNG []byte
 //go:embed icons/app_window_dark.png
 var appWindowDarkPNG []byte
 
+//go:embed icons/app_titlebar_light.png
+var appTitlebarLightPNG []byte
+
+//go:embed icons/app_titlebar_dark.png
+var appTitlebarDarkPNG []byte
+
 var (
 	carrelMarkOnce  sync.Once
 	carrelMarkLight ui.ImageSource
@@ -29,10 +35,10 @@ var (
 
 func loadCarrelMarks() {
 	carrelMarkOnce.Do(func() {
-		if img, err := ui.DecodeImage(appWindowLightPNG); err == nil {
+		if img, err := ui.DecodeImage(appTitlebarLightPNG); err == nil {
 			carrelMarkLight = img
 		}
-		if img, err := ui.DecodeImage(appWindowDarkPNG); err == nil {
+		if img, err := ui.DecodeImage(appTitlebarDarkPNG); err == nil {
 			carrelMarkDark = img
 		}
 	})

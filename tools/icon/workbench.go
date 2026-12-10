@@ -33,6 +33,7 @@ func drawBitmap(size int, variant string, fullSlot bool) *image.RGBA {
 	}
 	if fullSlot {
 		img := resizeArea(src, size)
+		sharpenBitmapForSize(img, size)
 		rad := float32(size) * radius / (grid - 2*inset)
 		clip(img, 0, rad)
 		return img
@@ -41,6 +42,7 @@ func drawBitmap(size int, variant string, fullSlot bool) *image.RGBA {
 	ins := inset * s
 	inner := max(1, int(math.Round(float64(size)-2*float64(ins))))
 	scaled := resizeArea(src, inner)
+	sharpenBitmapForSize(scaled, inner)
 	out := image.NewRGBA(image.Rect(0, 0, size, size))
 	off := int(math.Round(float64(ins)))
 	for y := 0; y < inner; y++ {
@@ -120,4 +122,53 @@ func resizeArea(src image.Image, size int) *image.RGBA {
 		}
 	}
 	return out
+}
+
+// sharpenBitmapForSize applies a gentle 3x3 unsharp mask to small downscaled
+// bitmap icons (<= 256px) so fine character line-art stays crisp in title bars
+// and OS taskbars instead of washing out under area averaging.
+func sharpenBitmapForSize(img *image.RGBA, size int) {
+	amount := 0.0
+	switch {
+	case size <= 48:
+		amount = 0.85
+	case size <= 96:
+		amount = 0.65
+	case size <= 256:
+		amount = 0.45
+	default:
+		return
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w < 3 || h < 3 {
+		return
+	}
+	src := make([]uint8, len(img.Pix))
+	copy(src, img.Pix)
+	stride := img.Stride
+	clamp := func(v float64) uint8 {
+		if v <= 0 {
+			return 0
+		}
+		if v >= 255 {
+			return 255
+		}
+		return uint8(math.Round(v))
+	}
+	for y := 1; y < h-1; y++ {
+		for x := 1; x < w-1; x++ {
+			off := y*stride + x*4
+			if src[off+3] == 0 {
+				continue
+			}
+			for c := 0; c < 3; c++ {
+				center := float64(src[off+c])
+				blur := (float64(src[off-stride-4+c]) + 2*float64(src[off-stride+c]) + float64(src[off-stride+4+c]) +
+					2*float64(src[off-4+c]) + 4*center + 2*float64(src[off+4+c]) +
+					float64(src[off+stride-4+c]) + 2*float64(src[off+stride+c]) + float64(src[off+stride+4+c])) / 16.0
+				img.Pix[off+c] = clamp(center + amount*(center-blur))
+			}
+		}
+	}
 }

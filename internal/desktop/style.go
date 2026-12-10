@@ -99,6 +99,32 @@ func backdropVibrancy(mode string) mygo.Vibrancy {
 	}
 }
 
+func themeSource(pref string) mygo.ThemeSource {
+	switch pref {
+	case "dark":
+		return mygo.ThemeDark
+	case "light":
+		return mygo.ThemeLight
+	default:
+		return mygo.ThemeSystem
+	}
+}
+
+// backdropVeil softens raw DWM Mica/Acrylic bleed so the sidebar and title bar
+// stay tonally cohesive with the main workspace panels in both light and dark modes.
+func backdropVeil(mode string, isDark bool) style.Color {
+	if mode == "frosted" {
+		if isDark {
+			return style.RGBA(11, 11, 14, .56)
+		}
+		return style.RGBA(244, 244, 247, .64)
+	}
+	if isDark {
+		return style.RGBA(9, 9, 11, .16)
+	}
+	return style.RGBA(244, 244, 247, .22)
+}
+
 // usePalette uses Carrel's palette, light or dark.
 func usePalette(isDark bool) { usePreset(themePresets[0], isDark) }
 
@@ -317,19 +343,21 @@ func iconButton[V ui.StringValue](key, name string, label V) ui.Element {
 
 // iconButtonWith is an icon button showing what pic builds.
 func iconButtonWith[V ui.StringValue](key string, label V, pic func()) ui.Element {
-	return toneButton(key, label, muted, pic)
+	return toneButton(key, label, &muted, pic)
 }
 
 // toneButton is an icon button in tone at rest, in the text's color under
 // the pointer.
-func toneButton[V ui.StringValue](key string, label V, tone style.Color, pic func()) ui.Element {
+func toneButton[V ui.StringValue](key string, label V, tone *style.Color, pic func()) ui.Element {
 	return styleToneButton(ui.ButtonBase(), key, label, tone, pic)
 }
 
-func styleToneButton[V ui.StringValue](el ui.Element, key string, label V, tone style.Color, pic func()) ui.Element {
+func styleToneButton[V ui.StringValue](el ui.Element, key string, label V, tone *style.Color, pic func()) ui.Element {
 	return el.Key(key).Label(label).Tooltip(label).Style(
 		style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center),
-		style.Radius(radiusControl), style.TextColor(tone), themeStyle(func() style.Attr {
+		style.Radius(radiusControl), themeStyle(func() style.Attr {
+			return style.TextColor(*tone)
+		}), themeStyle(func() style.Attr {
 			return style.Background(fillHover.Alpha(0))
 		}), themeStyle(func() style.Attr {
 			return style.Hover(style.Background(fillHover), style.TextColor(fg))
@@ -381,6 +409,13 @@ func agentIcon(name string, size float32) {
 // followTheme resolves the saved preference or system appearance before a
 // model publication; mounted theme attributes subscribe to that appearance.
 func (a *App) followTheme() {
+	if a.win != nil {
+		wantSource := themeSource(a.state.Theme)
+		if mygo.Theme.Source() != wantSource {
+			mygo.Theme.SetSource(wantSource)
+			a.win.SetWindowButtonsTheme(wantSource)
+		}
+	}
 	want := a.systemDark
 	switch a.state.Theme {
 	case "dark":

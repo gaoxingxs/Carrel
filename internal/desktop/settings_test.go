@@ -103,6 +103,21 @@ func TestWindowBackdropSetting(t *testing.T) {
 	if got := backdropVibrancy("off"); got != mygo.VibrancyNone {
 		t.Fatalf("off backdrop vibrancy = %q, want %q", got, mygo.VibrancyNone)
 	}
+	if got := themeSource(""); got != mygo.ThemeSystem {
+		t.Fatalf("default theme source = %v, want %v", got, mygo.ThemeSystem)
+	}
+	if got := themeSource("dark"); got != mygo.ThemeDark {
+		t.Fatalf("dark theme source = %v, want %v", got, mygo.ThemeDark)
+	}
+	if got := themeSource("light"); got != mygo.ThemeLight {
+		t.Fatalf("light theme source = %v, want %v", got, mygo.ThemeLight)
+	}
+	if softLight, frostedLight := backdropVeil("", false), backdropVeil("frosted", false); softLight.A == 0 || frostedLight.A <= softLight.A {
+		t.Fatalf("unexpected light backdrop veils: soft=%v frosted=%v", softLight, frostedLight)
+	}
+	if softDark, frostedDark := backdropVeil("", true), backdropVeil("frosted", true); softDark.A == 0 || frostedDark.A <= softDark.A {
+		t.Fatalf("unexpected dark backdrop veils: soft=%v frosted=%v", softDark, frostedDark)
+	}
 
 	a := testApp(t)
 	tt := newTester(t, a.view, 1300, 820)

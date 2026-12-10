@@ -1,5 +1,23 @@
 # 更新记录
 
+## 0.11.1 · 2026-12-10
+
+### 中文
+
+- 同步 Windows 11 DWM 系统亮暗主题源与隐藏标题栏窗口按钮配色，彻底修复系统浅色、应用深色时毛玻璃底材与右上角按钮错位的问题。
+- 校准柔和（Mica Alt）与磨砂（Acrylic）半透明玻璃面纱，柔化浅色面板色阶（`#f5f5f7` / `#efeff2`），并为中间主面板、终端、代码编辑器、顶部激活标签与右侧检查器提供统一的半透明层次；同时收窄右侧与底部透底外边距。
+- 修复深浅色切换时图标按钮、顶部激活标签底色与终端重建后中间面板不刷新的问题，提亮深色模式左侧栏文字与激活标签对比度。
+- 收紧左侧面板滚动条至右边界并统一为会话行预留避让内边距，避免遮挡时间戳与计数；为侧栏聊天列表补齐原生逐行展开/折叠动画及展开后自动滚到底部。
+- 为小尺寸应用图标（标题栏与任务栏）加入自适应线条锐化并拆分 48px 标题栏专用图标；在中英文 README 中补充一键部署到 Cloudflare 按钮与 `web/wrangler.jsonc` 配置。
+
+### English
+
+- Synced Windows 11 DWM light/dark theme source and hidden title bar caption buttons with the selected app theme, fixing light Mica/Acrylic bleed and dark window controls in dark mode.
+- Refined Soft (Mica Alt) and Frosted (Acrylic) backdrop veils, softened the light surface palette (`#f5f5f7` / `#efeff2`), enabled cohesive translucent surfaces across the center panel, transparent terminals, code editor, active tab pill, and inspector, and tightened outer right/bottom margins.
+- Fixed icon buttons, active tab styling, and replaced terminal views not updating across light/dark theme switches, and boosted dark mode sidebar text and opaque active-tab contrast.
+- Tightened the left sidebar scrollbar to the right edge with unified row clearance so timestamps and counts are never overlapped, and added native row-by-row fold/unfold animations with automatic scroll-to-bottom for the Chats list.
+- Added size-adaptive unsharp-mask line sharpening for small app icons plus dedicated 48px title bar icons, and added a one-click Deploy to Cloudflare button in `README.md` / `README.en.md` backed by `web/wrangler.jsonc`.
+
 ## 0.11.0 · 2026-12-10
 
 ### 中文

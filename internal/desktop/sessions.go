@@ -298,6 +298,7 @@ func (a *App) newTerminal(id string, live *liveSession, opts terminal.Options) (
 	}
 	opts.Font = a.terminalFont()
 	opts.Theme = terminalTheme()
+	opts.Transparent = true
 	opts.MinimumContrast = minContrast()
 	opts.Scrollback = 2 << 20
 	opts.ImageLimit = 8 << 20
@@ -610,7 +611,7 @@ func (a *App) restoreSnapshot(id string, b []byte) {
 	if s == nil {
 		return
 	}
-	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), MinimumContrast: minContrast(), Font: a.terminalFont(), Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true, OnKey: a.terminalKey,
+	t, err := terminal.New(terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), Transparent: true, MinimumContrast: minContrast(), Font: a.terminalFont(), Scrollback: 2 << 20, Padding: terminal.Padding{X: 20, Y: 14}, NoBlink: true, OnKey: a.terminalKey,
 		OpenLink: func(link string) bool { return a.openTerminalLink(id, link) }})
 	if err != nil {
 		a.notify(err.Error())

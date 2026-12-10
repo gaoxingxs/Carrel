@@ -544,8 +544,9 @@ func Run(data, legacy, project, smoke string) error {
 	mygo.App.WhenReady(func() {
 		// The ground the first frame paints, so that opening and resizing
 		// show no flash of the other theme.
+		mygo.Theme.SetSource(themeSource(a.state.Theme))
 		startDark := a.state.Theme == "dark" || a.state.Theme == "" && mygo.Theme.IsDark()
-		ground := "#f4f4f5"
+		ground := "#e8e8ec"
 		if startDark {
 			ground = "#09090b"
 		}

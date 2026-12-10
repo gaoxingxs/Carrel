@@ -400,7 +400,7 @@ func baseText(root, rev string, ch gitrepo.Change) func(context.Context) (string
 func (a *App) codeTheme() *editor.Theme {
 	if a.code == nil || a.codeFor != a.theme {
 		t := editor.DefaultTheme(a.theme)
-		t.Background = bgCenter
+		t.Background = s.Transparent
 		t.Cursor = accent
 		t.Added, t.Deleted, t.Modified = green, red, yellow
 		a.code, a.codeFor = t, a.theme

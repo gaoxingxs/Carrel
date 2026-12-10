@@ -116,7 +116,7 @@ func (a *App) newDeviceTerminal(v *deviceView, e remote.DirectoryEntry) *deviceT
 	}
 	// NoClipboardWrite plus ClipboardDeny on the source also prevents Mirror
 	// from forwarding clipboard reads/writes to the visiting computer.
-	opts := terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), Font: a.terminalFont(), Scrollback: 2 << 20, ImageLimit: 8 << 20, NoClipboardWrite: true, ClipboardRead: terminal.ClipboardDeny}
+	opts := terminal.Options{Conn: &historyConn{done: make(chan struct{})}, Theme: terminalTheme(), Transparent: true, Font: a.terminalFont(), Scrollback: 2 << 20, ImageLimit: 8 << 20, NoClipboardWrite: true, ClipboardRead: terminal.ClipboardDeny}
 	var err error
 	t.source, err = terminal.New(opts)
 	if err == nil {

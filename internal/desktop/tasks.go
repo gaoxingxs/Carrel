@@ -305,7 +305,7 @@ func (a *App) tasksView() {
 			})
 			ui.Box().Style(s.Grow(1))
 			a.taskSearch(compact)
-			done := toneButton("task-show-done", T("Show completed"), muted, func() { icon("check") })
+			done := toneButton("task-show-done", T("Show completed"), &muted, func() { icon("check") })
 			done.Style(styleWhen(func() bool { return b.ShowDone }, func() s.Attr { return s.Of(s.Background(fillActive), s.TextColor(accentInk)) }))
 			done.OnClick(modelAction(func() {
 				b.ShowDone = !b.ShowDone
@@ -379,7 +379,7 @@ func (a *App) taskSearch(compact func() bool) {
 			return s.FontSize(textBody)
 		}))
 		modelShow(func() bool { return b.Query != "" }, func() {
-			toneButton("clear-task-search", T("Clear"), faint, func() { icon("close").Style(s.Width(12), s.Height(12)) }).Style(s.Width(20), s.Height(20)).OnClick(modelAction(func() { b.Query = "" }))
+			toneButton("clear-task-search", T("Clear"), &faint, func() { icon("close").Style(s.Width(12), s.Height(12)) }).Style(s.Width(20), s.Height(20)).OnClick(modelAction(func() { b.Query = "" }))
 		})
 	})
 }
@@ -705,7 +705,7 @@ func (a *App) taskCard(t workspace.Task) {
 				if busy {
 					label = T("Starting…")
 				}
-				toneButton("start", label, accentInk, func() { icon(ic).Style(s.Width(13), s.Height(13)) }).Style(s.Width(24), s.Height(24)).Disabled(busy).OnClick(modelAction(func() { a.taskPrimary(t.ID) }))
+				toneButton("start", label, &accentInk, func() { icon(ic).Style(s.Width(13), s.Height(13)) }).Style(s.Width(24), s.Height(24)).Disabled(busy).OnClick(modelAction(func() { a.taskPrimary(t.ID) }))
 			}
 			iconMenuButton("more", "more", Tf("Task actions: %s", t.Title), func(m *appMenu) {
 				if !t.Done && t.Started.IsZero() {

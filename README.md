@@ -37,7 +37,11 @@
 - **多设备远程协同与现代 Web 工作台**：
   - 在「设置 → 设备访问」开启后，支持局域网、手动隧道、Cloudflare Tunnel、Microsoft Dev Tunnels 及自建轻量零信任 WSS 中继（`carrel-relay`，预编译二进制随 Release 发布），详见 [远程隧道说明](docs/phone-tunnels.md)。
   - 所有远程流量均通过 **Noise IK 端到端加密**。桌面端侧栏设备切换器可直接接入远程 Carrel 桌面端，同步查看对话/终端与只读文件/Git 检查器。
-  - 仓库内置现代响应式 Web 工作台（`web/`，极简黑白灰 × 液态玻璃，支持手机单栏与桌面浏览器三栏），可一键部署到 Cloudflare Pages 作为固定 HTTPS 入口统一切换多台桌面设备（纯局域网 `http://` 自动回退至零依赖内嵌页 `internal/remote/web`）：
+  - 仓库内置现代响应式 Web 工作台（`web/`，极简黑白灰 × 液态玻璃，支持手机单栏与桌面浏览器三栏），可一键部署到 Cloudflare 作为固定 HTTPS 入口统一切换多台桌面设备（纯局域网 `http://` 自动回退至零依赖内嵌页 `internal/remote/web`）：
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/gaoxingxs/Carrel/tree/main/web)
+
+或通过命令行脚本直接部署到 Cloudflare Pages：
 
 ```powershell
 # Windows PowerShell（需 Node.js 20+，首次运行将引导登录 Cloudflare）

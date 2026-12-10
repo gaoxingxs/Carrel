@@ -30,15 +30,15 @@ func hexScale(steps ...string) (s scale) {
 type scales struct{ gray, primary, red, amber, green scale }
 
 var lightScales = scales{
-	gray:    hexScale("#ffffff", "#fafafa", "#f4f4f5", "#ededf0", "#e4e4e7", "#dcdce0", "#c8c8cf", "#a1a1aa", "#71717a", "#52525b", "#3f3f46", "#09090b"),
-	primary: hexScale("#ffffff", "#fafafa", "#f4f4f5", "#e4e4e7", "#d4d4d8", "#a1a1aa", "#71717a", "#52525b", "#18181b", "#27272a", "#18181b", "#09090b"),
+	gray:    hexScale("#f5f5f7", "#efeff2", "#e8e8ec", "#e0e0e5", "#d6d6dc", "#ccccd4", "#b8b8c2", "#9494a0", "#6e6e78", "#52525b", "#3f3f46", "#09090b"),
+	primary: hexScale("#f5f5f7", "#efeff2", "#e8e8ec", "#dcdce2", "#ccccd4", "#a1a1aa", "#71717a", "#52525b", "#18181b", "#27272a", "#18181b", "#09090b"),
 	red:     hexScale("#fffcfc", "#fff7f7", "#feebec", "#ffdbdc", "#ffcdce", "#fdbdbe", "#f4a9aa", "#eb8e90", "#e5484d", "#dc3e42", "#ce2c31", "#641723"),
 	amber:   hexScale("#fefdfb", "#fefbe9", "#fff7c2", "#ffee9c", "#fbe577", "#f3d673", "#e9c162", "#e2a336", "#ffc53d", "#ffba18", "#ab6400", "#4f3422"),
 	green:   hexScale("#fbfefc", "#f4fbf6", "#e6f6eb", "#d6f1df", "#c4e8d1", "#adddc0", "#8eceaa", "#5bb98b", "#30a46c", "#2b9a66", "#218358", "#193b2d"),
 }
 
 var darkScales = scales{
-	gray:    hexScale("#09090b", "#111113", "#161618", "#1c1c1f", "#232327", "#27272a", "#323236", "#45454a", "#71717a", "#8a8a93", "#a1a1aa", "#fafafa"),
+	gray:    hexScale("#09090b", "#111113", "#161618", "#1c1c1f", "#232327", "#27272a", "#323236", "#45454a", "#90909b", "#a8a8b3", "#c8c8d2", "#fafafa"),
 	primary: hexScale("#09090b", "#111113", "#18181b", "#27272a", "#3f3f46", "#52525b", "#71717a", "#d4d4d8", "#fafafa", "#e4e4e7", "#fafafa", "#ffffff"),
 	red:     hexScale("#191111", "#201314", "#3b1219", "#500f1c", "#611623", "#72232d", "#8c333a", "#b54548", "#e5484d", "#ec5d5e", "#ff9592", "#ffd1d9"),
 	amber:   hexScale("#16120c", "#1d180f", "#302008", "#3f2700", "#4d3000", "#5c3d05", "#714f19", "#8f6424", "#ffc53d", "#ffd60a", "#ffca16", "#ffe7b3"),

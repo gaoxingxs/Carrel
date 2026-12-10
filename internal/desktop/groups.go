@@ -258,7 +258,7 @@ func (a *App) groupHeader(g workspace.ProjectGroup, count int, spaced bool) {
 		})
 
 		ui.Show(func() bool { return hovered.Get() && mark.Get() == 0 }, func() {
-			toneButton("add-in-group-"+g.ID, T("Add project"), muted, func() {
+			toneButton("add-in-group-"+g.ID, T("Add project"), &muted, func() {
 				icon("plus").Style(s.Width(13), s.Height(13))
 			}).Style(s.Width(22), s.Height(22)).OnClick(modelAction(func() { a.editProjectInGroup(g.ID) }))
 		})
@@ -416,7 +416,7 @@ func (a *App) runningAgentsSection() {
 
 						foldLabel = T("Expand running agents")
 					}
-					toneButton("running-fold", foldLabel, faint, func() {
+					toneButton("running-fold", foldLabel, &faint, func() {
 						ic := icon("chevron").Style(s.Width(12), s.Height(12))
 						foldChevron(ic, func() bool { return !a.runningCollapsed })
 					}).Style(s.Width(22), s.Height(22)).OnClick(modelAction(func() { a.runningCollapsed = !a.runningCollapsed }))

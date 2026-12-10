@@ -58,7 +58,7 @@ func (a *App) changesToolbar() {
 			})).
 				OnShortcut(0, ui.KeyEscape, func() { p.query = "" })
 			modelShow(func() bool { return p.query != "" }, func() {
-				toneButton("clear", T("Clear filter"), faint, func() { icon("close").Style(s.Width(12), s.Height(12)) }).Style(s.Width(22), s.Height(22)).OnClick(modelAction(func() { p.query = "" }))
+				toneButton("clear", T("Clear filter"), &faint, func() { icon("close").Style(s.Width(12), s.Height(12)) }).Style(s.Width(22), s.Height(22)).OnClick(modelAction(func() { p.query = "" }))
 			})
 		})
 		label := modelValue(func() string {

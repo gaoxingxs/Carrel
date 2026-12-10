@@ -312,6 +312,7 @@ func TestGeneralChatInDataDirAndNewChatPage(t *testing.T) {
 	if !a.generalCollapsed {
 		t.Fatal("clicking Collapse chats did not collapse chats section")
 	}
+	tt.Advance(foldDuration)
 	if tt.HasText("Quick question") {
 		t.Fatal("general chat session still shown after collapsing Chats")
 	}

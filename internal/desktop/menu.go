@@ -116,7 +116,7 @@ func popoverMenu(open *ui.Signal[bool], build func(m *appMenu), place ...ui.Plac
 // iconMenuButton returns a toolbar/row icon button that opens a Carrel-styled popover menu.
 func iconMenuButton[V ui.StringValue](key, name string, label V, build func(m *appMenu), place ...ui.Placement) ui.Element {
 	trigger := popoverMenu(nil, build, place...)
-	return styleToneButton(trigger, key, label, muted, func() { icon(name) })
+	return styleToneButton(trigger, key, label, &muted, func() { icon(name) })
 }
 
 func menuPanelStyle() style.Attr {

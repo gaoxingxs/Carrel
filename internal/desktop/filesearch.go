@@ -165,10 +165,10 @@ func (a *App) fileSearchBox() {
 			}
 		})
 		modelShow(func() bool { return s.Query != "" }, func() {
-			toneButton("clear-file-search", T("Clear"), faint, func() { icon("close").Style(style.Width(12), style.Height(12)) }).Style(style.Width(22), style.Height(22)).OnClick(modelAction(func() { s.Query = ""; s.focus = true }))
+			toneButton("clear-file-search", T("Clear"), &faint, func() { icon("close").Style(style.Width(12), style.Height(12)) }).Style(style.Width(22), style.Height(22)).OnClick(modelAction(func() { s.Query = ""; s.focus = true }))
 		})
 		option := func(key, label, glyph string, on *bool) {
-			b := toneButton(key, label, faint, func() {
+			b := toneButton(key, label, &faint, func() {
 				ui.Text(glyph).Style(themeStyle(func() style.Attr {
 					return style.FontSize(textSmall)
 				}), style.FontWeight(600))

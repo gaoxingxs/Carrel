@@ -46,22 +46,21 @@ func (a *App) view() {
 		ui.Column().Key("app").Style(style.Width(style.Fill), style.Height(style.Fill), style.Dynamic(func() style.Attr {
 			currentModel().appearance.Get()
 			if vibrant.Get() {
-				if backdropMode == "frosted" {
-					if dark {
-						return style.Background(style.RGBA(9, 9, 11, .28))
-					}
-					return style.Background(style.RGBA(255, 255, 255, .34))
-				}
-				return style.Background(style.Transparent)
+				return style.Background(backdropVeil(backdropMode, dark))
 			}
 			return style.Background(bg)
 		})).Children(func() {
 			a.titleBar()
-			ui.Box().Key("body").Style(style.Grow(1), style.MinHeight(0), style.Padding(0, gutter, gutter, gutter)).Children(func() {
+			ui.Box().Key("body").Style(style.Grow(1), style.MinHeight(0), style.Dynamic(func() style.Attr {
+				if vibrant.Get() {
+					return style.Padding(0, 4, 4, gutter)
+				}
+				return style.Padding(0, gutter, gutter, gutter)
+			})).Children(func() {
 				ui.Show(modelValue(func() bool { return a.focusMode }), func() {
 					ui.Column().Key("focus").Style(style.Width(style.Fill), style.Height(style.Fill), paneEnter).Children(func() { a.workspaceContent(true) })
 				}, func() {
-					ui.Split(bindField(&a.state.SidebarWidth), a.sidebar, func() { a.workspaceContent(false) }).Gap(paneGap).Reset(252).Key("workspace-split").Style(style.Width(style.Fill), style.Height(style.Fill))
+					ui.Split(bindField(&a.state.SidebarWidth), a.sidebar, func() { a.workspaceContent(false) }).Gap(4).Reset(252).Key("workspace-split").Style(style.Width(style.Fill), style.Height(style.Fill))
 				})
 			})
 		})
@@ -159,7 +158,17 @@ const gutter, paneGap = 8, 7
 // card is a panel lying on the ground: rounded, edged with a translucent
 // hairline, its content kept clear of the corners.
 func card(e ui.Element, ground *style.Color) ui.Element {
-	e.Style(themeStyle(func() style.Attr { return style.Background(*ground) })).Style(style.Radius(cardRadius)).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
+	e.Style(themeStyle(func() style.Attr {
+		c := *ground
+		if backdropMode != "off" && (ground == &bgCenter || ground == &bgSide) {
+			if dark {
+				c = c.Alpha(.78)
+			} else {
+				c = c.Alpha(.72)
+			}
+		}
+		return style.Background(c)
+	})).Style(style.Radius(cardRadius)).Style(style.BorderWidth(1), themeStyle(func() style.Attr {
 		return style.BorderColor(edge)
 	})).Style(style.Padding(cardInset, 0))
 	e.Style(themeStyle(func() style.Attr {
@@ -199,7 +208,7 @@ func (a *App) titleBar() {
 			ui.Image(func() ui.ImageSource {
 				currentModel().appearance.Get()
 				return carrelMarkImage()
-			}).Style(style.Width(18), style.Height(18), style.NoShrink(true), style.Margin(0, 10, 0, 0))
+			}).Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Margin(0, 10, 0, 0))
 			ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Shrink(1), style.MinWidth(0), style.Height(titleBarHeight)).Key("tabs").Children(func() {
 				ui.Row().Style(style.Height(titleBarHeight), style.Gap(2)).Children(func() { a.tabs() })
 			})
@@ -266,16 +275,18 @@ func (a *App) branch() string {
 }
 
 type sidebarItem struct {
-	row         sidebarRow
-	key         string
-	spaced      bool
-	state       any
-	chatsHeight float32
+	row        sidebarRow
+	key        string
+	spaced     bool
+	state      any
+	chatHeader bool
+	chatItem   *workspace.Session
+	chatMore   int // >0 = remaining count ("Show more · N"), <0 = "Show less"
 }
 
 func (a *App) sidebarItems() []sidebarItem {
 	rows := a.sidebarRows()
-	items := make([]sidebarItem, len(rows), len(rows)+1)
+	items := make([]sidebarItem, len(rows), len(rows)+8)
 	parent := ""
 	for i, r := range rows {
 		r = cloneSidebarRow(r)
@@ -305,8 +316,26 @@ func (a *App) sidebarItems() []sidebarItem {
 		}
 		items[i] = sidebarItem{row: r, key: id, spaced: i > 0, state: a.sidebarRowState(r)}
 	}
-	// Chats share the project's scroll surface and follow its final row.
-	return append(items, sidebarItem{key: "general-chats", chatsHeight: a.generalChatsHeight()})
+	// Chats share the project's scroll surface and fold row-by-row via foldingList.
+	items = append(items, sidebarItem{key: "general-chats-heading", chatHeader: true})
+	if chats := a.generalSessions(); len(chats) > 0 && !a.generalCollapsed {
+		limit := len(chats)
+		if !a.showAll[workspace.GeneralProjectID] && limit > sessionsShown {
+			limit = sessionsShown
+		}
+		for i := 0; i < limit; i++ {
+			s := chats[i]
+			items = append(items, sidebarItem{key: "gc-" + s.ID, chatItem: &s})
+		}
+		if len(chats) > sessionsShown {
+			more := len(chats) - limit
+			if a.showAll[workspace.GeneralProjectID] {
+				more = -1
+			}
+			items = append(items, sidebarItem{key: "general-chats-more", chatMore: more})
+		}
+	}
+	return items
 }
 
 func cloneSidebarRow(r sidebarRow) sidebarRow {
@@ -388,8 +417,12 @@ func (a *App) sidebar() {
 
 				foldingList("projects:"+a.search, &a.sideList, a.sidebarItems, func(it sidebarItem) any { return it.key }, func(it sidebarItem) float32 {
 					switch {
-					case it.chatsHeight > 0:
-						return it.chatsHeight
+					case it.chatHeader:
+						return heightRow + 10
+					case it.chatItem != nil:
+						return heightRow
+					case it.chatMore != 0:
+						return heightSmall
 					case it.row.Group != nil, it.row.Ungrouped:
 						if it.spaced {
 							return groupHeaderHeight + 6
@@ -410,29 +443,35 @@ func (a *App) sidebar() {
 						return heightRow
 					}
 				}, func(it sidebarItem) {
-					r := it.row
-					if it.chatsHeight > 0 {
-						a.generalChatsSection()
-					} else if r.Group != nil {
-						a.groupHeader(*r.Group, r.Count, it.spaced)
-					} else if r.Ungrouped {
-						a.ungroupedHeader(r.Count, it.spaced)
-					} else if r.Project != nil {
-						a.projectHeader(*r.Project, r.Count, it.spaced, a.frontSession())
-					} else if r.Checkout != nil {
-						a.checkoutHeader(r.Checkout, r.Count)
-					} else if r.Session != nil {
-						a.sessionRow(*r.Session, r.Nth, r.Depth)
-					} else if r.Of != nil {
-						a.moreRow(r)
-					} else {
-						ui.Text(T("No sessions")).Style(themeStyle(func() style.Attr {
-							return style.FontSize(textSmall)
-						}), themeStyle(func() style.Attr {
-							return style.TextColor(faint)
-						}), style.Padding(6, 0, 6, float32(sessionIndent+8+r.Depth*sessionIndent)))
-					}
-				}).Style(style.Grow(1), style.Padding(0, 4, 6, 4), style.Gap(1)).Children(func() {
+					ui.Box().Style(style.Width(style.Fill), style.Padding(0, barRoom, 0, 0)).Children(func() {
+						r := it.row
+						if it.chatHeader {
+							a.generalChatsHeading()
+						} else if it.chatItem != nil {
+							a.generalChatItemRow(*it.chatItem)
+						} else if it.chatMore != 0 {
+							a.generalChatsMoreRow(it.chatMore)
+						} else if r.Group != nil {
+							a.groupHeader(*r.Group, r.Count, it.spaced)
+						} else if r.Ungrouped {
+							a.ungroupedHeader(r.Count, it.spaced)
+						} else if r.Project != nil {
+							a.projectHeader(*r.Project, r.Count, it.spaced, a.frontSession())
+						} else if r.Checkout != nil {
+							a.checkoutHeader(r.Checkout, r.Count)
+						} else if r.Session != nil {
+							a.sessionRow(*r.Session, r.Nth, r.Depth)
+						} else if r.Of != nil {
+							a.moreRow(r)
+						} else {
+							ui.Text(T("No sessions")).Style(themeStyle(func() style.Attr {
+								return style.FontSize(textSmall)
+							}), themeStyle(func() style.Attr {
+								return style.TextColor(faint)
+							}), style.Padding(6, 0, 6, float32(sessionIndent+8+r.Depth*sessionIndent)))
+						}
+					})
+				}).Style(style.Grow(1), style.Padding(0, 0, 6, 4), style.Gap(1)).Children(func() {
 					modelShow(
 						func() bool {
 							return a.search != "" && len(a.sidebarRows()) == 0
@@ -562,7 +601,7 @@ func (a *App) projectsHeading() {
 			}
 			ui.Box().Style(style.Grow(1))
 			// Quiet until the pointer is over the heading.
-			tone := faint
+			tone := &faint
 			row.Group()
 			if len(a.state.Projects) > 0 {
 				name, label := "unfold", T("Expand all")

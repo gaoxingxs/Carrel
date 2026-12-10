@@ -438,7 +438,7 @@ func (a *App) deviceProjectsHeading(v *deviceView) {
 				if anyExpanded {
 					name, label = "fold", T("Collapse all")
 				}
-				toneButton("remote-fold-all", label, faint, func() {
+				toneButton("remote-fold-all", label, &faint, func() {
 					icon(name).Style(s.Width(14), s.Height(14))
 				}).Style(s.Width(24), s.Height(24), themeStyle(func() s.Attr {
 					return s.GroupHover(s.TextColor(muted))
@@ -530,13 +530,13 @@ func (a *App) deviceGeneralChatsSection(v *deviceView) {
 				if v.generalCollapsed {
 					foldLabel = T("Expand chats")
 				}
-				toneButton("remote-general-fold", foldLabel, faint, func() {
+				toneButton("remote-general-fold", foldLabel, &faint, func() {
 					ic := icon("chevron").Style(s.Width(12), s.Height(12))
 					foldChevron(ic, func() bool { return !v.generalCollapsed })
 				}).Style(s.Width(24), s.Height(24), themeStyle(func() s.Attr {
 					return s.GroupHover(s.TextColor(muted))
 				})).OnClick(modelAction(func() { v.generalCollapsed = !v.generalCollapsed }))
-				toneButton("remote-new-general", T("New conversation"), faint, func() {
+				toneButton("remote-new-general", T("New conversation"), &faint, func() {
 					icon("plus").Style(s.Width(14), s.Height(14))
 				}).Style(s.Width(24), s.Height(24), themeStyle(func() s.Attr {
 					return s.GroupHover(s.TextColor(muted))
@@ -730,7 +730,7 @@ func (a *App) deviceSidebar(v *deviceView) {
 						a.selectDeviceCheckout(v, e.Project, e.ID)
 					}
 				}))
-				toneButton("quick-new", Tf("New session in %s", cmp.Or(e.Name, e.ID)), faint, func() {
+				toneButton("quick-new", Tf("New session in %s", cmp.Or(e.Name, e.ID)), &faint, func() {
 					icon("plus").Style(s.Width(13), s.Height(13))
 				}).Style(s.Width(22), s.Height(22), themeStyle(func() s.Attr {
 					return s.GroupHover(s.TextColor(muted))

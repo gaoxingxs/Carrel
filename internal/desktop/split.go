@@ -165,13 +165,18 @@ func (a *App) terminalPaneWith(id string, l *liveSession, focus, floating bool) 
 					}))
 				}, func() {
 					ui.Column().Key("terminal-view").Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill)).Style(paneEnter).Children(func() {
-						tv := terminal.View(l.Term).Key("term-" + id).Style(style.Grow(1)).Style(style.Width(style.Fill)).Style(style.MinHeight(0))
-						if l.Conn != nil {
-							tv.ObserveInput(l.Conn.desktopInput)
-						}
-						if focus {
-							tv.AutoFocus()
-						}
+						modelDynamic(func() *terminal.Terminal { return l.Term }, func(term *terminal.Terminal) {
+							if term == nil {
+								return
+							}
+							tv := terminal.View(term).Key("term-" + id).Style(style.Grow(1)).Style(style.Width(style.Fill)).Style(style.MinHeight(0))
+							if l.Conn != nil {
+								tv.ObserveInput(l.Conn.desktopInput)
+							}
+							if focus {
+								tv.AutoFocus()
+							}
+						})
 					})
 				})
 				if v != nil && floating {

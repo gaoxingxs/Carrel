@@ -37,7 +37,11 @@ Go to **Settings → About** to check your version, manually check for updates i
 - **Multi-Device Remote Access & Modern Web Workbench**:
   - Enable **Settings → Device access** to connect over LAN, manual tunnels, Cloudflare Tunnel, Microsoft Dev Tunnels, or the self-hosted lightweight zero-trust WSS relay (`carrel-relay`, prebuilt binaries included in Releases).
   - All remote traffic is protected with **Noise IK end-to-end encryption**. Switch directly to remote Carrel desktops from the sidebar device switcher with synchronized Chat/Terminal and a read-only Remote Inspector (Files / Changes / Graph).
-  - Includes a modern responsive Web workbench (`web/`, Monochrome × Apple Liquid Glass, mobile single-pane & desktop 3-pane) that deploys to Cloudflare Pages in one command as a permanent HTTPS multi-device hub (pure LAN `http://` automatically falls back to the zero-dependency embedded shell in `internal/remote/web`):
+  - Includes a modern responsive Web workbench (`web/`, Monochrome × Apple Liquid Glass, mobile single-pane & desktop 3-pane) that deploys to Cloudflare in one click as a permanent HTTPS multi-device hub (pure LAN `http://` automatically falls back to the zero-dependency embedded shell in `internal/remote/web`):
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/gaoxingxs/Carrel/tree/main/web)
+
+Or deploy to Cloudflare Pages from the command line:
 
 ```powershell
 # Windows PowerShell (requires Node.js 20+; prompts Cloudflare login on first run)
