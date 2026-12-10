@@ -68,5 +68,27 @@ func TestPhoneAssetsCompressionAndValidation(t *testing.T) {
 	if r := get("GET", "xterm.js?retry=1", "gzip", ""); r.Code != http.StatusOK {
 		t.Fatal("lazy-load retry failed")
 	}
+	if r := get("GET", "_headers", "", ""); r.Code != http.StatusNotFound {
+		t.Fatalf("_headers should not be served by embedded server: %d", r.Code)
+	}
 	t.Logf("terminal module: %d -> %d bytes", plain.Body.Len(), packed.Body.Len())
+}
+
+func TestSameSiteAllowedOrigins(t *testing.T) {
+	s, _ := start(t)
+	s.SetAllowedOrigins([]string{"https://carrel-web.pages.dev/", "https://*", "invalid-origin"})
+
+	check := func(origin string) bool {
+		r := httptest.NewRequest("GET", "http://127.0.0.1/ws", nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		return s.sameSite(r)
+	}
+	if !check("") || !check("http://127.0.0.1:7391") || !check("https://carrel-web.pages.dev") {
+		t.Fatal("expected same-host and allowlisted origins to be permitted")
+	}
+	if check("https://evil.example.com") || check("http://carrel-web.pages.dev") {
+		t.Fatal("unlisted origin must be rejected")
+	}
 }

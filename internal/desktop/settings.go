@@ -77,7 +77,7 @@ type settingsForm struct {
 	// phone is phone access; phoneAddress the address chosen, or "Tunnel"
 	// with phoneTunnel the one typed.
 	phone                                            bool
-	phoneAddress, phoneTunnel                        string
+	phoneAddress, phoneTunnel, phoneWebShell         string
 	cloudflareMode                                   int
 	cloudflareTunnel, cloudflareURL, cloudflareToken string
 	relayURL, relayToken                             string
@@ -209,6 +209,7 @@ func (a *App) openSettings() {
 	f.cloudflareMode = cloudflareModeIndex(a.state.Phone.CloudflareMode)
 	f.cloudflareTunnel, f.cloudflareURL = a.state.Phone.CloudflareTunnel, a.state.Phone.CloudflareURL
 	f.relayURL = a.state.Phone.RelayURL
+	f.phoneWebShell = a.state.Phone.WebShellURL
 	if a.phone.srv != nil {
 		f.pairRole = roleIndex(a.phone.srv.PairRole())
 	}

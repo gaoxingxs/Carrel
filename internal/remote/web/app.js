@@ -29,6 +29,7 @@ let code = null;
 let pending = null; // { id, key, fp }: open this agent, and answer, once shown
 let devices = null;
 let serverKey = null;
+let serverEndpoint = location.origin;
 let deviceError = null;
 let currentHostName = "Carrel";
 try { devices = new DeviceDirectory(localStorage, location.origin); }
@@ -43,6 +44,14 @@ function readFragment() {
     const received = devices.receive(hash);
     serverKey = received.key;
     code = received.code;
+    serverEndpoint = received.endpoint || location.origin;
+    if (!serverKey) {
+      const current = devices.current();
+      if (current) {
+        serverKey = current.key;
+        serverEndpoint = current.endpoint;
+      }
+    }
   } catch (error) {
     deviceError = error;
     return;
@@ -59,29 +68,62 @@ try {
   }
 } catch (error) { deviceError = error; }
 let restoreView = true;
+function openPendingOrSwitch() {
+  if (pending?.hostId && devices) {
+    const target = devices.entries.find(e => e.id === pending.hostId);
+    if (target && (target.key !== serverKey || target.endpoint !== serverEndpoint) && canSwitchInPlace(target)) {
+      switchDeviceInPlace(target);
+      return;
+    }
+  }
+  openPending();
+}
 addEventListener("hashchange", () => {
   const frag = new URLSearchParams(location.hash.slice(1));
   // A pairing link opened where the page is open already only changes the
   // fragment: start over with it, as a new page would.
-  if (frag.has("k") || frag.has("d")) {
+  if (frag.has("k") || frag.has("d") || frag.has("e")) {
     location.reload();
     return;
   }
   readFragment();
-  openPending();
+  openPendingOrSwitch();
 });
 navigator.serviceWorker?.addEventListener("message", (ev) => {
   if (ev.data?.type !== "carrel-open" || typeof ev.data.hash !== "string") return;
   if (location.hash !== ev.data.hash) location.hash = ev.data.hash;
-  else { readFragment(); openPending(); }
+  else { readFragment(); openPendingOrSwitch(); }
 });
+
+function currentDeviceEntry() {
+  const entries = devices?.entries || [];
+  return entries.find(e => e.endpoint === serverEndpoint && e.key === serverKey) || null;
+}
+
+function isLoopbackHTTP(endpoint) {
+  try {
+    const u = new URL(endpoint);
+    return u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "::1" || u.hostname === "[::1]");
+  } catch {
+    return false;
+  }
+}
+
+function canSwitchInPlace(target) {
+  if (!target?.endpoint) return false;
+  if (target.endpoint === location.origin) return true;
+  if (location.protocol === "https:") return target.endpoint.startsWith("https://") || isLoopbackHTTP(target.endpoint);
+  // Hosted local dev HTTP shell or matching origin can connect directly; an
+  // embedded desktop HTTP page only switches in place for same-origin targets.
+  return isLoopbackHTTP(location.origin) && (target.endpoint.startsWith("https://") || isLoopbackHTTP(target.endpoint));
+}
 
 function renderDevices() {
   hostEl.setAttribute("aria-label", words.device);
   document.getElementById("add-device").setAttribute("aria-label", words.addDevice);
   document.getElementById("save-device").setAttribute("aria-label", words.saveDevice);
   const entries = devices?.entries || [];
-  const current = entries.find(e => e.endpoint === location.origin && e.key === serverKey);
+  const current = currentDeviceEntry();
   document.getElementById("save-device").hidden = !current;
   hostEl.replaceChildren();
   if (!current) hostEl.append(new Option(currentHostName, ""));
@@ -111,6 +153,39 @@ function leaveDevice() {
   setLink("off");
 }
 
+function switchDeviceInPlace(target, pairingCode = null) {
+  if (!saveView()) throw new Error("deviceStateFailed");
+  leaveDevice();
+  board = null;
+  legacyBoard = null;
+  closeAgent();
+  asked.clear();
+  legacyStreams.clear();
+  createAgents.clear();
+  launching = null;
+  role = "";
+  notice = null;
+  deviceError = null;
+  serverKey = target.key;
+  serverEndpoint = target.endpoint;
+  code = pairingCode;
+  currentHostName = target.name || new URL(target.endpoint).host;
+  if (target.id && devices.entries.some(e => e.id === target.id)) devices.setActive(target.id);
+  viewState = new ViewState(localStorage, serverKey);
+  savedView = viewState.view();
+  view = savedView?.view || (store.get("carrel.view") === "projects" ? "projects" : "agents");
+  project = savedView?.project || null;
+  history.replaceState({}, "");
+  sessions = createSessionClient();
+  notifications = createNotifications();
+  notifications.prepare();
+  restoreView = true;
+  renderDevices();
+  leaving = false;
+  attempt = 0;
+  open();
+}
+
 function navigateDevice(target, pairingCode = null) {
   const url = devices.navigation(target, pairingCode);
   // Keep this page and its draft if storage is full or unavailable.
@@ -121,9 +196,11 @@ function navigateDevice(target, pairingCode = null) {
 
 hostEl.addEventListener("change", () => {
   const target = devices?.entries.find(e => e.id === hostEl.value);
-  if (!target || target.endpoint === location.origin && target.key === serverKey) return;
-  try { navigateDevice(target); }
-  catch (error) { toast(words[error.code || error.message] || words.deviceDirectoryInvalid); renderDevices(); }
+  if (!target || (target.endpoint === serverEndpoint && target.key === serverKey)) return;
+  try {
+    if (canSwitchInPlace(target)) switchDeviceInPlace(target);
+    else navigateDevice(target);
+  } catch (error) { toast(words[error.code || error.message] || words.deviceDirectoryInvalid); renderDevices(); }
 });
 
 const entryDialog = document.getElementById("entry-dialog");
@@ -135,7 +212,9 @@ document.getElementById("save-device").addEventListener("click", () => {
   document.getElementById("entry-share").textContent = words.shareDevice;
   document.getElementById("entry-share").hidden = !navigator.share;
   document.getElementById("entry-close").textContent = words.closeDevice;
-  entryURL.value = location.origin + "/#k=" + serverKey;
+  entryURL.value = serverEndpoint === location.origin
+    ? location.origin + "/#k=" + serverKey
+    : location.origin + "/#e=" + encodeURIComponent(serverEndpoint) + "&k=" + serverKey;
   entryURL.setAttribute("aria-label", words.device);
   openDialog(entryDialog, document.getElementById("save-device"));
   entryURL.select();
@@ -185,8 +264,9 @@ document.getElementById("device-cancel").addEventListener("click", () => closeDi
 document.getElementById("device-connect").addEventListener("click", () => {
   try {
     if (!devices) throw deviceError;
-    const { target, code } = pairingLink(document.getElementById("device-link").value);
-    navigateDevice(target, code);
+    const { target, code: pairingCode } = pairingLink(document.getElementById("device-link").value);
+    if (canSwitchInPlace(target)) switchDeviceInPlace(target, pairingCode);
+    else navigateDevice(target, pairingCode);
     closeDialog(deviceDialog);
   } catch (error) {
     const message = document.getElementById("device-error");
@@ -225,8 +305,11 @@ function toast(text) {
 
 let board = null;
 let legacyBoard = null;
+function createSessionClient() {
+  return new SessionClient({ state: viewState, send, changed: sessionsChanged, error: key => toast(words[key] || key), preview: showStopPreview });
+}
 let sessions = null;
-try { sessions = new SessionClient({ state: viewState, send, changed: sessionsChanged, error: key => toast(words[key] || key), preview: showStopPreview }); }
+try { sessions = createSessionClient(); }
 catch (error) { deviceError = error; }
 let notice = null;
 // view is the board's list in front: "agents", or "projects"; project the
@@ -961,13 +1044,18 @@ function renderTabbar() {
 }
 for (const b of tabbarEl.querySelectorAll("button")) b.onclick = () => setView(b.dataset.view);
 
-function screen(text, { spinner = false, retry = false } = {}) {
+function screen(text, { spinner = false, retry = false, actionLabel = "", onAction = null } = {}) {
   board = null;
   closeAgent();
   tabbarEl.hidden = true;
   const box = el("div", "screen");
   if (spinner) box.append(el("div", "spinner"));
   box.append(el("p", "", text));
+  if (actionLabel && onAction) {
+    const b = el("button", "", actionLabel);
+    b.onclick = onAction;
+    box.append(b);
+  }
   if (retry) {
     const b = el("button", "", words.retry);
     b.onclick = () => {
@@ -1090,10 +1178,22 @@ async function open() {
     screen(words.scan);
     return;
   }
+  if (location.protocol === "https:" && serverEndpoint.startsWith("http://") && !isLoopbackHTTP(serverEndpoint)) {
+    setLink("off");
+    screen(words.deviceMixedContent, {
+      actionLabel: words.openDevicePage,
+      onAction: () => {
+        try { navigateDevice({ endpoint: serverEndpoint, key: serverKey, name: currentHostName }, code); }
+        catch (err) { toast(words[err?.code || err?.message] || words.deviceDirectoryInvalid); }
+      },
+    });
+    return;
+  }
   opening = true;
   setLink("connecting");
   if (!board) screen(code ? words.pairing : words.connecting, { spinner: true });
-  const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
+  const endpointURL = new URL(serverEndpoint || location.origin);
+  const url = (endpointURL.protocol === "https:" ? "wss://" : "ws://") + endpointURL.host + "/ws";
   const hello = { v: 1, label: label(), capabilities: ["identity/1", "directory/1", "history/1", "operations/1", "chat-stream/1", "messages/1", "terminal-stream/1", "terminal-size/1", "push-status-v1"] };
   if (code) hello.code = code;
   const generation = ++connectionGeneration;
@@ -1131,7 +1231,7 @@ async function open() {
   store.set("carrel.lang", w.lang || "en");
   document.documentElement.lang = w.lang === "zh" ? "zh-CN" : "en";
   currentHostName = w.name || "Carrel";
-  try { devices.confirm(server, currentHostName); }
+  try { devices.confirm(server, currentHostName, serverEndpoint); }
   catch (error) {
     deviceError = error;
     leaveDevice();
@@ -1161,12 +1261,15 @@ async function open() {
 
 // One notification panel, with browser and server state kept separate.
 const pushDialog = document.getElementById("push-dialog");
-const notifications = new PhonePush({
-  env: { secure: isSecureContext && location.protocol === "https:", navigator,
-    Notification: window.Notification, PushManager: window.PushManager,
-    matchMedia: q => matchMedia(q), origin: location.origin },
-  send, changed: renderPush, storage: { getItem: k => store.get(k), setItem: (k,v) => store.set(k,v), removeItem: k => { try { localStorage.removeItem(k); } catch {} } }, storageKey: "carrel.push." + serverKey,
-});
+function createNotifications() {
+  return new PhonePush({
+    env: { secure: isSecureContext && location.protocol === "https:", navigator,
+      Notification: window.Notification, PushManager: window.PushManager,
+      matchMedia: q => matchMedia(q), origin: location.origin },
+    send, changed: renderPush, storage: { getItem: k => store.get(k), setItem: (k,v) => store.set(k,v), removeItem: k => { try { localStorage.removeItem(k); } catch {} } }, storageKey: "carrel.push." + (serverKey || "none"),
+  });
+}
+let notifications = createNotifications();
 function renderPush(state) {
   bellEl.hidden = false;
   bellEl.setAttribute("aria-pressed", state.enabled ? "true" : "false");

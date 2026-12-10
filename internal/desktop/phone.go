@@ -3,6 +3,7 @@ package desktop
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -76,6 +77,7 @@ func (a *App) startPhone() {
 		p.srv = srv
 	}
 	p.srv.SetInfo(remote.Info{Name: hostName(), Lang: a.state.Language})
+	p.srv.SetAllowedOrigins(a.phoneAllowedOrigins())
 	if err := p.srv.Start(cmp.Or(p.listen, fmt.Sprintf(":%d", a.phonePort())), a.phoneHosts()); err != nil {
 		p.err = Tf("Couldn't listen on port %d: %v", a.phonePort(), err)
 		return
@@ -367,6 +369,47 @@ func (a *App) phoneHosts() []string {
 	return []string{host}
 }
 
+func normalizeWebShellOrigin(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	norm, err := remote.NormalizeEndpoint(raw)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(norm, "http://") {
+		host := remote.HostOf(norm)
+		if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+			return "", errors.New(T("Hosted web shell URL must use https://"))
+		}
+	}
+	return norm, nil
+}
+
+func (a *App) phoneWebShellOrigin() string {
+	norm, err := normalizeWebShellOrigin(a.state.Phone.WebShellURL)
+	if err != nil {
+		return ""
+	}
+	return norm
+}
+
+func (a *App) phoneAllowedOrigins() []string {
+	origin := a.phoneWebShellOrigin()
+	if origin == "" {
+		return nil
+	}
+	return []string{origin}
+}
+
+func (a *App) phonePairingLink() string {
+	return a.phone.srv.HostedLink(a.phoneWebShellOrigin(), a.phoneBase())
+}
+
 // qrImage draws text as a QR code, black on white with a quiet zone.
 func qrImage(text string) (ui.ImageSource, error) {
 	code, err := qr.Encode(text, qr.M)
@@ -474,7 +517,7 @@ func (a *App) phoneSettings() {
 					if !p.pairing {
 						return ""
 					}
-					return p.srv.Link(a.phoneBase())
+					return a.phonePairingLink()
 				}, func(link string) {
 					if !p.pairing {
 						button("phone-show-qr", T("Pair a phone")).OnClick(modelAction(func() { p.pairing = true }))
@@ -518,6 +561,32 @@ func (a *App) phoneSettings() {
 					})
 				})
 			})
+		})
+		a.settingRow(T("Web shell URL"), func() {
+			ui.TextInput(bindField(&f.phoneWebShell)).Placeholder("https://carrel-web.pages.dev").Key("phone-web-shell").Label(T("Web shell URL")).Style(style.Grow(1), style.MinWidth(0)).OnChange(modelAction(func() {
+				raw := strings.TrimSpace(f.phoneWebShell)
+				if raw == "" {
+					a.state.Phone.WebShellURL = ""
+					p.err = ""
+					a.save()
+					if p.srv != nil {
+						p.srv.SetAllowedOrigins(nil)
+					}
+					return
+				}
+				norm, err := normalizeWebShellOrigin(raw)
+				if err != nil {
+					p.err = err.Error()
+					return
+				}
+				p.err = ""
+				a.state.Phone.WebShellURL = norm
+				f.phoneWebShell = norm
+				a.save()
+				if p.srv != nil {
+					p.srv.SetAllowedOrigins(a.phoneAllowedOrigins())
+				}
+			}))
 		})
 		modelSection(func() any {
 			return struct {

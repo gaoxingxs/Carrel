@@ -81,6 +81,7 @@ type Server struct {
 	boardValue      Board
 	info            Info
 	hosts           []string
+	allowedOrigins  []string
 	host            Host
 	submissions     map[string]*submission
 	vapid           *ecdsa.PrivateKey
@@ -241,6 +242,25 @@ func (s *Server) Code() (string, time.Time) {
 	return s.code, s.codeUntil
 }
 
+// SetAllowedOrigins sets extra browser origins (such as a Cloudflare Pages
+// hosted web shell) permitted to open a /ws WebSocket upgrade. Invalid values
+// and wildcards are ignored.
+func (s *Server) SetAllowedOrigins(origins []string) {
+	cleaned := make([]string, 0, len(origins))
+	for _, raw := range origins {
+		norm, err := NormalizeEndpoint(raw)
+		if err != nil {
+			continue
+		}
+		if !slices.Contains(cleaned, norm) {
+			cleaned = append(cleaned, norm)
+		}
+	}
+	s.mu.Lock()
+	s.allowedOrigins = cleaned
+	s.mu.Unlock()
+}
+
 // Link is the address a phone opens to pair: base, the page's address as
 // the phone reaches it, with Carrel's key and the code in its fragment.
 func (s *Server) Link(base string) string {
@@ -249,6 +269,23 @@ func (s *Server) Link(base string) string {
 	frag.Set("k", base64.RawURLEncoding.EncodeToString(s.key.Public))
 	frag.Set("c", code)
 	return strings.TrimRight(base, "/") + "/#" + frag.Encode()
+}
+
+// HostedLink returns a pairing link routed through webBase (e.g. a hosted
+// Cloudflare Pages web shell) with endpoint carried in the fragment (`e=`),
+// falling back to s.Link(endpoint) when webBase is empty or endpoint is not HTTPS.
+func (s *Server) HostedLink(webBase, endpoint string) string {
+	normWeb, webErr := NormalizeEndpoint(webBase)
+	normEnd, endErr := NormalizeEndpoint(endpoint)
+	if webErr != nil || endErr != nil || !strings.HasPrefix(normEnd, "https://") {
+		return s.Link(endpoint)
+	}
+	code, _ := s.Code()
+	frag := url.Values{}
+	frag.Set("e", normEnd)
+	frag.Set("k", base64.RawURLEncoding.EncodeToString(s.key.Public))
+	frag.Set("c", code)
+	return normWeb + "/#" + frag.Encode()
 }
 
 // Devices are the devices paired, the first paired first.

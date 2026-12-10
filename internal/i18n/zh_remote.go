@@ -18,6 +18,8 @@ func init() {
 		"No commits":                                          "暂无提交",
 		"Back":                                                "返回",
 		"Loading…":                                            "加载中…",
+		"Web shell URL":                                       "托管 Web 入口",
+		"Hosted web shell URL must use https://":              "托管 Web 入口必须使用 https:// 地址",
 	} {
 		zh[k] = v
 	}

@@ -4,6 +4,7 @@ import { sha256 } from "./crypto.js";
 import { b64url, unb64url } from "./noise.js";
 
 export const DIRECTORY_KEY = "carrel.devices";
+export const ACTIVE_DEVICE_KEY = "carrel.activeDevice";
 export const MAX_DEVICES = 32;
 export const MAX_HANDOFF = 16 << 10;
 const encoder = new TextEncoder();
@@ -83,21 +84,23 @@ function mergeEntries(current, incoming, replaceAddress = false) {
 function fragments(hash) {
   if (typeof hash !== "string" || hash.length > MAX_HANDOFF + 1) return fail("deviceDirectoryTooLarge");
   const params = new URLSearchParams(hash.replace(/^#/, ""));
-  for (const name of ["k", "c", "d"]) if (params.getAll(name).length > 1) return fail("deviceDirectoryInvalid");
-  const key = params.get("k"), code = params.get("c");
+  for (const name of ["k", "c", "d", "e"]) if (params.getAll(name).length > 1) return fail("deviceDirectoryInvalid");
+  const key = params.get("k"), code = params.get("c"), rawEndpoint = params.get("e");
   if (key !== null) deviceIdentity(key);
   if (code !== null && (!key || !/^\d{6}$/.test(code))) return fail("devicePairingLink");
-  return { params, key, code };
+  const endpoint = rawEndpoint !== null ? deviceEndpoint(rawEndpoint) : null;
+  return { params, key, code, endpoint };
 }
 
 export function pairingLink(raw) {
   if (typeof raw !== "string" || raw.length > MAX_HANDOFF + 2048) return fail("devicePairingLink");
   const split = raw.trim().indexOf("#");
   if (split < 0) return fail("devicePairingLink");
-  const endpoint = deviceEndpoint(raw.trim().slice(0, split));
-  const { key, code } = fragments(raw.trim().slice(split));
+  const baseEndpoint = deviceEndpoint(raw.trim().slice(0, split));
+  const { key, code, endpoint } = fragments(raw.trim().slice(split));
   if (!key || !code) return fail("devicePairingLink");
-  return { target: entry({ endpoint, key, name: new URL(endpoint).host }), code };
+  const targetEndpoint = endpoint || baseEndpoint;
+  return { target: entry({ endpoint: targetEndpoint, key, name: new URL(targetEndpoint).host }), code };
 }
 
 export class DeviceDirectory {
@@ -105,10 +108,11 @@ export class DeviceDirectory {
     this.storage = storage;
     this.origin = deviceEndpoint(origin);
     this.entries = [];
-    let saved, legacy;
+    this.activeId = null;
+    let saved, active;
     try {
       saved = storage.getItem(DIRECTORY_KEY);
-      legacy = storage.getItem("carrel.server");
+      active = storage.getItem(ACTIVE_DEVICE_KEY);
     } catch { return fail("deviceStorage"); }
     if (saved) {
       if (encoder.encode(saved).length > MAX_HANDOFF) return fail("deviceDirectoryTooLarge");
@@ -117,8 +121,7 @@ export class DeviceDirectory {
       this.entries = directory(raw);
       encodeDirectory(this.entries);
     }
-    // Migrating metadata does not read, rotate, copy or export carrel.device.
-    if (legacy) this.save(mergeEntries(this.entries, [{ key: legacy, endpoint: this.origin, name: new URL(this.origin).host }]));
+    if (active && this.entries.some(e => e.id === active)) this.activeId = active;
   }
 
   save(entries) {
@@ -128,20 +131,55 @@ export class DeviceDirectory {
     this.entries = entries;
   }
 
-  receive(hash) {
-    const { params, key, code } = fragments(hash);
-    const incoming = params.has("d") ? decodeDirectory(params.get("d")) : [];
-    const merged = mergeEntries(this.entries, incoming);
-    const saved = merged.find(e => e.endpoint === this.origin);
-    if (key && saved && saved.key !== key) return fail("deviceIdentityChanged");
-    if (incoming.length) this.save(merged);
-    return { key: key || saved?.key || null, code };
+  setActive(id) {
+    this.activeId = id || null;
+    try {
+      if (this.activeId) this.storage.setItem(ACTIVE_DEVICE_KEY, this.activeId);
+      else this.storage.removeItem?.(ACTIVE_DEVICE_KEY);
+    } catch { return fail("deviceStorage"); }
   }
 
-  confirm(key, name) {
-    const target = entry({ key, endpoint: this.origin, name: (name || new URL(this.origin).host).slice(0, 128), lastUsed: Date.now() });
+  current(preferredKey = null) {
+    if (this.activeId) {
+      const byActive = this.entries.find(e => e.id === this.activeId);
+      if (byActive) return byActive;
+    }
+    if (preferredKey) {
+      const byKey = this.entries.find(e => e.key === preferredKey);
+      if (byKey) return byKey;
+    }
+    const byOrigin = this.entries.find(e => e.endpoint === this.origin);
+    if (byOrigin) return byOrigin;
+    if (!this.entries.length) return null;
+    return [...this.entries].sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0))[0];
+  }
+
+  receive(hash) {
+    const { params, key, code, endpoint } = fragments(hash);
+    const incoming = params.has("d") ? decodeDirectory(params.get("d")) : [];
+    const merged = mergeEntries(this.entries, incoming);
+    const hostId = params.get("h");
+    let saved = endpoint
+      ? merged.find(e => e.endpoint === endpoint)
+      : (!hostId ? merged.find(e => e.endpoint === this.origin) : null);
+    if (!saved && key && !endpoint) saved = merged.find(e => e.key === key);
+    if (!saved && hostId) saved = merged.find(e => e.id === hostId);
+    if (key && endpoint && saved && saved.endpoint === endpoint && saved.key !== key) return fail("deviceIdentityChanged");
+    if (key && !endpoint && saved && saved.endpoint === this.origin && saved.key !== key) return fail("deviceIdentityChanged");
+    if (incoming.length) this.save(merged);
+    if (saved && (key || endpoint || hostId)) this.setActive(saved.id);
+    return {
+      key: key || saved?.key || null,
+      code,
+      endpoint: endpoint || saved?.endpoint || this.origin,
+    };
+  }
+
+  confirm(key, name, endpoint = this.origin) {
+    const targetEndpoint = deviceEndpoint(endpoint || this.origin);
+    const target = entry({ key, endpoint: targetEndpoint, name: (name || new URL(targetEndpoint).host).slice(0, 128), lastUsed: Date.now() });
     this.save(mergeEntries(this.entries, [target], true));
-    try { this.storage.setItem("carrel.server", key); } catch { return fail("deviceStorage"); }
+    this.setActive(target.id);
     return target;
   }
 

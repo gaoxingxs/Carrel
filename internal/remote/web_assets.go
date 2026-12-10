@@ -25,6 +25,9 @@ var phoneAssets = sync.OnceValue(func() map[string]webAsset {
 		if err != nil || entry.IsDir() {
 			return err
 		}
+		if entry.Name() == "_headers" {
+			return nil
+		}
 		data, err := webFiles.ReadFile(name)
 		if err != nil {
 			return err

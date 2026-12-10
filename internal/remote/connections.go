@@ -86,10 +86,21 @@ func ParsePairingLink(raw string) (Pairing, error) {
 	if err != nil || len(key) != 32 || len(code) != 6 || strings.IndexFunc(code, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
 		return Pairing{}, errors.New("invalid pairing key or code")
 	}
+	if _, ok := fragment["e"]; ok && len(fragment["e"]) != 1 {
+		return Pairing{}, errors.New("invalid pairing endpoint")
+	}
+	rawEndpoint := fragment.Get("e")
 	u.Fragment, u.RawFragment = "", ""
-	endpoint, err := NormalizeEndpoint(u.String())
+	baseEndpoint, err := NormalizeEndpoint(u.String())
 	if err != nil {
 		return Pairing{}, err
+	}
+	endpoint := baseEndpoint
+	if rawEndpoint != "" {
+		endpoint, err = NormalizeEndpoint(rawEndpoint)
+		if err != nil {
+			return Pairing{}, err
+		}
 	}
 	return Pairing{Endpoint: endpoint, PublicKey: key, Code: code}, nil
 }

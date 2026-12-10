@@ -45,10 +45,22 @@ func TestPairingLinkAndEndpointValidation(t *testing.T) {
 		}
 	}
 	key := base64.RawURLEncoding.EncodeToString(s.PublicKey())
-	for _, fragment := range []string{"k=" + key, "k=bad&c=123456", "k=" + key + "&k=" + key + "&c=123456", "k=" + key + "&c=abcdef", "k=" + key + "&c=12345"} {
+	for _, fragment := range []string{"k=" + key, "k=bad&c=123456", "k=" + key + "&k=" + key + "&c=123456", "k=" + key + "&c=abcdef", "k=" + key + "&c=12345", "k=" + key + "&c=123456&e=bad", "k=" + key + "&c=123456&e=https://a.com&e=https://b.com"} {
 		if _, err := ParsePairingLink("http://localhost/#" + fragment); err == nil {
-			t.Errorf("accepted malformed pairing")
+			t.Errorf("accepted malformed pairing %q", fragment)
 		}
+	}
+	hosted := s.HostedLink("https://carrel-web.pages.dev/", "https://desk.example.com:8443/")
+	if !strings.HasPrefix(hosted, "https://carrel-web.pages.dev/#") {
+		t.Fatalf("hosted link: %s", hosted)
+	}
+	pairHosted, err := ParsePairingLink(hosted)
+	if err != nil || pairHosted.Endpoint != "https://desk.example.com:8443" || !bytes.Equal(pairHosted.PublicKey, s.PublicKey()) {
+		t.Fatalf("parsed hosted link: %+v %v", pairHosted, err)
+	}
+	lanFallback := s.HostedLink("https://carrel-web.pages.dev/", "http://192.168.1.2:7391")
+	if !strings.HasPrefix(lanFallback, "http://192.168.1.2:7391/#") {
+		t.Fatalf("LAN link should stay embedded: %s", lanFallback)
 	}
 }
 

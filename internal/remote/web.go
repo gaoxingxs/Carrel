@@ -132,8 +132,9 @@ func (s *Server) handler() http.Handler {
 	})
 }
 
-// sameSite: a WebSocket opened by this page, not by another site's. A
-// tunnel may pass on another Host, so the Origin is checked on its own.
+// sameSite: a WebSocket opened by this page, or by an explicitly allowlisted
+// hosted web shell origin, not by another site's. A tunnel may pass on
+// another Host, so the Origin is checked on its own.
 func (s *Server) sameSite(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
@@ -143,5 +144,14 @@ func (s *Server) sameSite(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	return s.allowedHost(u.Host)
+	if s.allowedHost(u.Host) {
+		return true
+	}
+	norm, err := NormalizeEndpoint(origin)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.allowedOrigins, norm)
 }

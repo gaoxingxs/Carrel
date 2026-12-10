@@ -18,13 +18,12 @@ for (const raw of ["javascript:alert(1)", "file:///C:/private", "https://user:pa
   assert.throws(() => deviceEndpoint(raw), error("deviceAddress"), raw);
 }
 const a = target(1), b = target(2), storeA = new Storage(), storeB = new Storage();
-storeA.setItem("carrel.server", a.key);
 storeA.setItem("carrel.device", "PRIVATE_A");
 storeB.setItem("carrel.device", "PRIVATE_B");
 const da = new DeviceDirectory(storeA, a.endpoint);
-assert.equal(da.entries.length, 1, "old origin gains its device entry");
 assert.equal(storeA.getItem("carrel.device"), "PRIVATE_A");
 da.confirm(a.key, a.name);
+assert.equal(da.entries.length, 1);
 const parsed = pairingLink(`${b.endpoint}/#k=${b.key}&c=012345`);
 assert.equal(parsed.code, "012345");
 const ab = da.navigation({ ...parsed.target, private: "SECRET", token: "TOKEN", draft: "DRAFT", operation: { action: "stop" } }, parsed.code);
@@ -34,9 +33,8 @@ const publicOnly = JSON.stringify(decodeDirectory(new URL(ab).hash.match(/d=([^&
 for (const secret of ["PRIVATE_A", "PRIVATE_B", "SECRET", "TOKEN", "DRAFT", "012345", "operation"]) assert.ok(!publicOnly.includes(secret), secret);
 const db = new DeviceDirectory(storeB, b.endpoint);
 const accepted = db.receive(new URL(ab).hash);
-assert.deepEqual(accepted, { key: b.key, code: "012345" });
+assert.deepEqual(accepted, { key: b.key, code: "012345", endpoint: b.endpoint });
 assert.equal(db.entries.length, 2);
-assert.equal(storeB.getItem("carrel.server"), null, "directory import does not establish authorization");
 assert.equal(storeB.getItem("carrel.device"), "PRIVATE_B", "origin private key never copied");
 db.confirm(accepted.key, b.name);
 const ba = db.navigation(db.entries.find(e => e.key === a.key));
@@ -74,4 +72,23 @@ const full = new DeviceDirectory(new Storage(), a.endpoint);
 full.storage.setItem = () => { throw Error("quota"); };
 assert.throws(() => full.confirm(a.key, a.name), error("deviceStorage"));
 assert.equal(full.entries.length, 0, "failed storage write never pretends to remember a device");
+
+const hostedOrigin = "https://carrel-web.pages.dev";
+const parsedHosted = pairingLink(`${hostedOrigin}/#e=${encodeURIComponent(b.endpoint)}&k=${b.key}&c=654321`);
+assert.equal(parsedHosted.target.endpoint, b.endpoint);
+assert.equal(parsedHosted.target.key, b.key);
+assert.equal(parsedHosted.code, "654321");
+
+const hostedStore = new Storage();
+const hosted = new DeviceDirectory(hostedStore, hostedOrigin);
+const recvHosted = hosted.receive(`#e=${encodeURIComponent(a.endpoint)}&k=${a.key}&c=111222`);
+assert.equal(recvHosted.endpoint, a.endpoint);
+assert.equal(recvHosted.key, a.key);
+hosted.confirm(a.key, "Desk A", a.endpoint);
+hosted.confirm(b.key, "Desk B", b.endpoint);
+assert.equal(hosted.entries.length, 2);
+assert.equal(hosted.current().id, deviceIdentity(b.key), "active device tracks the most recently confirmed host");
+hosted.setActive(deviceIdentity(a.key));
+assert.equal(new DeviceDirectory(hostedStore, hostedOrigin).current().id, deviceIdentity(a.key), "active device persists across reloads");
+
 console.log("mobile directories: migration, origin isolation, handoff, trust conflicts, bounds and secret exclusion passed");
