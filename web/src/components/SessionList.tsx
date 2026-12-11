@@ -63,6 +63,7 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
   const {
     directory,
     boardAgents,
+    capabilities,
     selectedSessionId,
     searchQuery,
     promptBySession,
@@ -79,44 +80,62 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
   }, [directory]);
 
   const unifiedSessions = useMemo<UnifiedSession[]>(() => {
-    const map = new Map<string, UnifiedSession>();
+    const hasDirectoryCap = capabilities.includes("directory/1");
+    const boardById = new Map<string, BoardAgent>();
+    const boardByTerminal = new Map<string, BoardAgent>();
+    const boardByRun = new Map<string, BoardAgent>();
     for (const a of boardAgents as BoardAgent[]) {
-      const id = a.id;
-      if (!id) continue;
-      map.set(id, {
-        id,
-        name: a.title || a.name || id,
-        agent: a.agent || a.kind || "agent",
-        project: a.project || (a.projectId ? projectNames.get(a.projectId) || a.projectId : ""),
-        projectId: a.projectId || "",
-        checkout: a.checkout || "",
-        state: a.state || a.status || "",
-        doing: a.doing || "",
-        updated: a.since,
-        hasPrompt: Boolean(promptBySession[id]),
+      if (a.id) boardById.set(a.id, a);
+      if (a.terminalId) boardByTerminal.set(a.terminalId, a);
+      if (a.runId) boardByRun.set(a.runId, a);
+    }
+
+    const matchBoard = (d: DirectoryEntry): BoardAgent | undefined =>
+      boardById.get(d.id) ||
+      (d.terminalId ? boardById.get(d.terminalId) || boardByTerminal.get(d.terminalId) : undefined) ||
+      (d.runId ? boardByRun.get(d.runId) : undefined);
+
+    const map = new Map<string, UnifiedSession>();
+    const matchedBoardIds = new Set<string>();
+
+    for (const d of directory as DirectoryEntry[]) {
+      if (d.kind !== "session" || !d.id) continue;
+      const b = matchBoard(d);
+      if (b?.id) matchedBoardIds.add(b.id);
+      const pName = d.project ? projectNames.get(d.project) || d.project : b?.project || "";
+      const hasPrompt = Boolean(
+        promptBySession[d.id] || (d.terminalId && promptBySession[d.terminalId])
+      );
+      map.set(d.id, {
+        id: d.id,
+        name: d.name || b?.title || b?.name || d.id,
+        agent: d.agent || b?.agent || b?.kind || "session",
+        project: pName,
+        projectId: d.project || b?.projectId || "",
+        checkout: d.checkout || b?.checkout || "",
+        state: d.state || b?.state || b?.status || "idle",
+        doing: b?.doing || "",
+        updated: d.updated || b?.since,
+        hasPrompt,
       });
     }
-    for (const d of directory as DirectoryEntry[]) {
-      if (d.kind !== "session") continue;
-      const existing = map.get(d.id);
-      const pName = d.project ? projectNames.get(d.project) || d.project : "";
-      if (existing) {
-        if (!existing.project && pName) existing.project = pName;
-        if (!existing.projectId && d.project) existing.projectId = d.project;
-        if (!existing.checkout && d.checkout) existing.checkout = d.checkout;
-        if (!existing.updated && d.updated) existing.updated = d.updated;
-      } else {
-        map.set(d.id, {
-          id: d.id,
-          name: d.name || d.id,
-          agent: d.agent || "session",
-          project: pName,
-          projectId: d.project || "",
-          checkout: d.checkout || "",
-          state: d.state || "idle",
-          doing: "",
-          updated: d.updated,
-          hasPrompt: Boolean(promptBySession[d.id]),
+
+    // Legacy hosts without directory/1 (or before first directory page arrives) fall back to boardAgents.
+    if (!hasDirectoryCap || map.size === 0) {
+      for (const a of boardAgents as BoardAgent[]) {
+        const id = a.id;
+        if (!id || matchedBoardIds.has(id) || map.has(id)) continue;
+        map.set(id, {
+          id,
+          name: a.title || a.name || id,
+          agent: a.agent || a.kind || "agent",
+          project: a.project || (a.projectId ? projectNames.get(a.projectId) || a.projectId : ""),
+          projectId: a.projectId || "",
+          checkout: a.checkout || "",
+          state: a.state || a.status || "",
+          doing: a.doing || "",
+          updated: a.since,
+          hasPrompt: Boolean(promptBySession[id]),
         });
       }
     }
@@ -137,7 +156,7 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
       if (runDiff !== 0) return runDiff;
       return (b.updated || 0) - (a.updated || 0);
     });
-  }, [boardAgents, directory, projectNames, promptBySession, searchQuery]);
+  }, [boardAgents, capabilities, directory, projectNames, promptBySession, searchQuery]);
 
   const attentionList = useMemo(
     () => unifiedSessions.filter((s) => isAttention(s.state, s.hasPrompt)),

@@ -370,21 +370,30 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
 
   const sessionMeta = useMemo(() => {
     if (!selectedSessionId) return null;
-    const b = boardAgents.find((a) => a.id === selectedSessionId);
     const d = directory.find((e) => e.kind === "session" && e.id === selectedSessionId);
-    const state = (b?.state || b?.status || d?.state || "").toLowerCase();
+    const b = boardAgents.find(
+      (a) =>
+        a.id === selectedSessionId ||
+        (d?.terminalId && (a.id === d.terminalId || a.terminalId === d.terminalId)) ||
+        (d?.runId && a.runId === d.runId)
+    );
+    const state = (d?.state || b?.state || b?.status || "").toLowerCase();
     return {
       id: selectedSessionId,
-      name: b?.title || b?.name || d?.name || selectedSessionId,
-      agent: b?.agent || d?.agent || "agent",
+      name: d?.name || b?.title || b?.name || selectedSessionId,
+      agent: d?.agent || b?.agent || "agent",
       state,
-      runId: b?.runId || d?.runId,
+      runId: d?.runId || b?.runId,
+      terminalId: d?.terminalId || b?.terminalId,
       running: state === "running" || state === "busy" || state === "working" || state === "active",
     };
   }, [selectedSessionId, boardAgents, directory]);
 
   const messages = selectedSessionId ? chatBySession[selectedSessionId] || [] : [];
-  const activePrompt = selectedSessionId ? promptBySession[selectedSessionId] || null : null;
+  const activePrompt = selectedSessionId
+    ? promptBySession[selectedSessionId] ||
+      (sessionMeta?.terminalId ? promptBySession[sessionMeta.terminalId] || null : null)
+    : null;
 
   useEffect(() => {
     if (selectedView === "chat" && scrollRef.current) {

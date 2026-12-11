@@ -329,7 +329,12 @@ let toastTimer: number | null = null;
 
 function sessionMeta(directory: DirectoryEntry[], boardAgents: BoardAgent[], sessionId: string) {
   const entry = directory.find((e) => e.kind === "session" && e.id === sessionId);
-  const board = boardAgents.find((b) => b.id === sessionId);
+  const board = boardAgents.find(
+    (b) =>
+      b.id === sessionId ||
+      (entry?.terminalId && (b.id === entry.terminalId || b.terminalId === entry.terminalId)) ||
+      (entry?.runId && b.runId === entry.runId)
+  );
   return {
     runId: entry?.runId || board?.runId || "",
     terminalId: entry?.terminalId || board?.terminalId || "",
@@ -610,13 +615,16 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
                 const map = new Map((finished.reset ? [] : st.directory).map((e) => [keyOf(e), e]));
                 for (const r of removed) map.delete(keyOf(r));
                 for (const e of finished.entries) map.set(keyOf(e), e);
-                const merged = Array.from(map.values());
                 let nextSel = st.selectedSessionId;
                 for (const b of bindings) {
-                  if (b.from && b.to && nextSel === b.from) {
-                    nextSel = b.to;
+                  if (b.from && b.to && b.from !== b.to) {
+                    map.delete(`session:${b.from}`);
+                    if (nextSel === b.from) {
+                      nextSel = b.to;
+                    }
                   }
                 }
+                const merged = Array.from(map.values());
                 const nextInsp = { ...st.inspector };
                 if (!nextInsp.projectId) {
                   const firstProj = merged.find((e) => e.kind === "project" && e.id !== "general");
