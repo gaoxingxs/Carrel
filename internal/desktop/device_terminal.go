@@ -341,7 +341,10 @@ func (a *App) deviceTerminalView(v *deviceView, e remote.DirectoryEntry) {
 		})
 		modelDynamic(func() *terminal.Terminal { return t.display }, func(*terminal.Terminal) {
 			if t.display != nil {
-				terminal.View(t.display).Key("remote-terminal:" + v.target.ID + ":" + t.token).Style(s.Grow(1)).Style(s.MinHeight(0)).Style(s.Width(s.Fill))
+				// Clear the default local-file drop handler: local paths are not valid on a
+				// remote host, and clearing it prevents MyGo's drop.targets map from retaining
+				// closed remote *terminal.Terminal instances across device switches.
+				terminal.View(t.display).Key("remote-terminal").OnFileDrop(nil).Style(s.Grow(1)).Style(s.MinHeight(0)).Style(s.Width(s.Fill))
 			}
 		})
 	})
