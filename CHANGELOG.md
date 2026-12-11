@@ -1,5 +1,19 @@
 # 更新记录
 
+## 0.11.2 · 2026-12-11
+
+### 中文
+
+- 对齐新版 `web/` 工作台与桌面端远程线协议（检查器 `token`、目录分页、聊天收发、终端流与操作签名），修复 Markdown 渲染 XSS、桌面/移动端同时挂载、StrictMode 配对参数丢失、设备公钥固定与摄像头流泄漏，并清理 `tsconfig.tsbuildinfo` 与 Wrangler 配置。
+- 加固远端检查器安全性与健壮性：拦截非普通文件/Windows 保留设备名与 `.git` 元数据直接读取、限制每连接并发（上限 4）、脱敏宿主机路径错误、修复 UTF-8 截断误判与超大 Diff 截断、补齐 `files/1` 与 `git/1` 能力门控及通配符 Origin 拦截，并修复内置页 CSP 跨设备切换与连接前公钥校验。
+- 修复桌面端远端工作台侧栏折叠会话泄漏、新建对话输入框失焦、检查器队列满卡死与空目录重复刷新、Windows 停止会话忙等与运行时从「关闭」切回背景模糊失效的问题，并补齐深浅色原生底色同步、按系统材质可用性控制半透明与侧栏/聊天实时状态响应式更新。
+
+### English
+
+- Aligned the new `web/` workbench with the desktop remote wire protocol (inspector tokens, directory pagination, chat/terminal streams, and signed operations), sanitized Markdown rendering against XSS, fixed dual desktop/mobile mounting, StrictMode pairing loss, TOFU device pinning, and camera leaks, and untracked `tsconfig.tsbuildinfo`.
+- Hardened remote inspector security and reliability: rejected non-regular files, Windows reserved device names, and `.git` metadata reads; capped per-peer concurrency; sanitized host path errors; fixed UTF-8 probe truncation and >4 MiB diff truncation; gated `files/1` and `git/1` capabilities; rejected wildcard origins; and enforced pre-connect TOFU and CSP-safe switching.
+- Fixed desktop remote workbench sidebar fold leakage, composer `TextArea` focus loss, stuck inspector loading states and 2-second empty-repo reload loops, Windows stop-session busy-spin, runtime Windows backdrop toggling from Off, `light-dark` window background sync, vibrancy-gated translucency, and sidebar/chat live status reactivity.
+
 ## 0.11.1 · 2026-12-10
 
 ### 中文
