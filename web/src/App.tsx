@@ -5,8 +5,11 @@ import {
   ExternalLink,
   FolderGit2,
   Laptop,
+  Monitor,
+  Moon,
   Plus,
   RefreshCw,
+  Sun,
   Terminal,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -17,6 +20,7 @@ import { NewSessionSheet } from "./components/NewSessionSheet";
 import { RemoteInspector } from "./components/RemoteInspector";
 import { SessionDetail } from "./components/SessionDetail";
 import { SessionList } from "./components/SessionList";
+import { useTheme } from "./core/theme";
 import { useCarrelStore } from "./store/useCarrelStore";
 
 export function App() {
@@ -38,6 +42,7 @@ export function App() {
     setInspectorTarget,
   } = useCarrelStore();
 
+  const { mode: themeMode, cycle: cycleTheme } = useTheme();
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [addDeviceOpen, setAddDeviceOpen] = useState(false);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
@@ -84,7 +89,7 @@ export function App() {
       <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--canvas)] text-[var(--fg)]">
         {/* Global Top Bar (Mobile: hidden when inside session detail to maximize viewport; Desktop: always shown) */}
         <header
-          className={`z-20 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)]/85 px-3.5 py-2.5 backdrop-blur-xl ${
+          className={`z-20 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)]/85 pb-2.5 pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] backdrop-blur-xl ${
             selectedSessionId ? "hidden md:flex" : "flex"
           }`}
         >
@@ -118,6 +123,27 @@ export function App() {
                 <span>重连</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={cycleTheme}
+              title={
+                themeMode === "system"
+                  ? "主题：跟随系统"
+                  : themeMode === "light"
+                    ? "主题：浅色"
+                    : "主题：深色"
+              }
+              aria-label="切换主题"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--elevated)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
+            >
+              {themeMode === "system" ? (
+                <Monitor className="h-3.5 w-3.5" />
+              ) : themeMode === "light" ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => setAddDeviceOpen(true)}
@@ -267,7 +293,7 @@ export function App() {
                 </div>
 
                 {/* Floating Liquid Glass Bottom Tabbar */}
-                <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-6">
+                <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] z-30 flex justify-center px-6">
                   <div className="liquid-glass pointer-events-auto flex items-center gap-1 rounded-full p-1">
                     {(
                       [
@@ -310,7 +336,7 @@ export function App() {
               <Drawer.Portal>
                 <Drawer.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" />
                 <Drawer.Content className="liquid-sheet fixed inset-x-0 bottom-0 z-50 flex h-[86dvh] flex-col rounded-t-3xl outline-none">
-                  <div className="mx-auto my-2.5 h-1.5 w-11 shrink-0 rounded-full bg-white/20" />
+                  <div className="mx-auto my-2.5 h-1.5 w-11 shrink-0 rounded-full bg-[var(--border-strong)]" />
                   <div className="min-h-0 flex-1">
                     <RemoteInspector />
                   </div>
@@ -341,7 +367,7 @@ export function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.95 }}
               transition={{ type: "spring", stiffness: 440, damping: 32 }}
-              className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 md:bottom-6"
+              className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5rem)] left-1/2 z-50 -translate-x-1/2 md:bottom-6"
             >
               <div className="liquid-glass rounded-full px-4 py-2 text-[12.5px] font-medium text-[var(--fg)]">
                 {toastText}

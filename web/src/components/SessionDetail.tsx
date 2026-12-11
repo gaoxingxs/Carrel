@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { marked, Renderer } from "marked";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTheme } from "../core/theme";
 import type { ChatItem, ChatToolCall } from "../core/types";
 import { subscribeTerminal, useCarrelStore } from "../store/useCarrelStore";
 
@@ -217,8 +218,46 @@ function ChatBubble({ item }: { item: ChatItem }) {
   );
 }
 
+const XTERM_DARK_THEME = {
+  background: "#09090b",
+  foreground: "#fafafa",
+  cursor: "#fafafa",
+  cursorAccent: "#09090b",
+  selectionBackground: "rgba(255,255,255,0.22)",
+  black: "#18181b",
+  brightBlack: "#52525b",
+  white: "#e4e4e7",
+  brightWhite: "#fafafa",
+  green: "#3dd68c",
+  yellow: "#ffc53d",
+  red: "#ec5d5e",
+  blue: "#a1a1aa",
+  cyan: "#d4d4d8",
+  magenta: "#a1a1aa",
+};
+
+const XTERM_LIGHT_THEME = {
+  background: "#ffffff",
+  foreground: "#18181b",
+  cursor: "#18181b",
+  cursorAccent: "#ffffff",
+  selectionBackground: "rgba(9,9,11,0.16)",
+  black: "#18181b",
+  brightBlack: "#71717a",
+  white: "#e4e4e7",
+  brightWhite: "#fafafa",
+  green: "#15803d",
+  yellow: "#b45309",
+  red: "#dc2626",
+  blue: "#2563eb",
+  cyan: "#0e7490",
+  magenta: "#7e22ce",
+};
+
 function TerminalPane({ sessionId }: { sessionId: string }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const termRef = useRef<XTerm | null>(null);
+  const { resolved: theme } = useTheme();
   const sendTerminalInput = useCarrelStore((s) => s.sendTerminalInput);
   const resizeTerminal = useCarrelStore((s) => s.resizeTerminal);
 
@@ -231,24 +270,9 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
       fontSize: 13,
       lineHeight: 1.35,
       fontFamily: 'ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace',
-      theme: {
-        background: "#09090b",
-        foreground: "#fafafa",
-        cursor: "#fafafa",
-        cursorAccent: "#09090b",
-        selectionBackground: "rgba(255,255,255,0.22)",
-        black: "#18181b",
-        brightBlack: "#52525b",
-        white: "#e4e4e7",
-        brightWhite: "#fafafa",
-        green: "#3dd68c",
-        yellow: "#ffc53d",
-        red: "#ec5d5e",
-        blue: "#a1a1aa",
-        cyan: "#d4d4d8",
-        magenta: "#a1a1aa",
-      },
+      theme: theme === "light" ? XTERM_LIGHT_THEME : XTERM_DARK_THEME,
     });
+    termRef.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
@@ -278,8 +302,15 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
       unsub();
       dataDisp.dispose();
       term.dispose();
+      termRef.current = null;
     };
   }, [sessionId, sendTerminalInput, resizeTerminal]);
+
+  useEffect(() => {
+    if (termRef.current) {
+      termRef.current.options.theme = theme === "light" ? XTERM_LIGHT_THEME : XTERM_DARK_THEME;
+    }
+  }, [theme]);
 
   const shortcuts = [
     { label: "Esc", seq: "\x1b" },
@@ -293,9 +324,12 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
   ];
 
   return (
-    <div className="flex h-full flex-col bg-[#09090b]">
+    <div
+      className="flex h-full flex-col"
+      style={{ background: theme === "light" ? XTERM_LIGHT_THEME.background : XTERM_DARK_THEME.background }}
+    >
       <div ref={containerRef} className="min-h-0 flex-1 p-2" />
-      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 md:hidden">
+      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] px-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] pt-2 md:hidden">
         {shortcuts.map((s) => (
           <button
             key={s.label}
@@ -383,7 +417,7 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[var(--canvas)]">
       {/* Liquid Glass Top Bar */}
-      <header className="z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)]/80 px-3 py-2.5 backdrop-blur-xl">
+      <header className="z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)]/80 pb-2.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] backdrop-blur-xl">
         <div className="flex min-w-0 items-center gap-2">
           {onBackMobile && (
             <button
@@ -529,7 +563,7 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
             </div>
 
             {/* Liquid Glass Floating Composer */}
-            <div className="shrink-0 p-3 pt-1">
+            <div className="shrink-0 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] pt-1">
               <div className="liquid-glass flex items-end gap-2 rounded-2xl p-2 pl-3.5">
                 <textarea
                   rows={1}
