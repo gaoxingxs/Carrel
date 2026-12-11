@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   ChevronRight,
@@ -11,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import type { BoardAgent, DirectoryEntry } from "../core/types";
 import { useCarrelStore } from "../store/useCarrelStore";
 
@@ -69,7 +69,18 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
     promptBySession,
     selectSession,
     setSearchQuery,
-  } = useCarrelStore();
+  } = useCarrelStore(
+    useShallow((s) => ({
+      directory: s.directory,
+      boardAgents: s.boardAgents,
+      capabilities: s.capabilities,
+      selectedSessionId: s.selectedSessionId,
+      searchQuery: s.searchQuery,
+      promptBySession: s.promptBySession,
+      selectSession: s.selectSession,
+      setSearchQuery: s.setSearchQuery,
+    }))
+  );
 
   const projectNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -207,15 +218,14 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
             </button>
           )}
         </div>
-        <motion.button
+        <button
           type="button"
-          whileTap={{ scale: 0.94 }}
           onClick={() => onOpenNewSession()}
           title="新建会话"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--on-accent)] shadow-sm transition-opacity hover:opacity-90"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--on-accent)] shadow-sm transition hover:opacity-90 active:scale-95"
         >
           <Plus className="h-4 w-4" />
-        </motion.button>
+        </button>
       </div>
 
       {/* Scrollable list */}
@@ -223,58 +233,50 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
         {mode === "sessions" ? (
           <div className="space-y-4">
             {/* Needs Attention section */}
-            <AnimatePresence initial={false}>
-              {attentionList.length > 0 && (
-                <motion.section
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ type: "spring", stiffness: 360, damping: 30 }}
-                >
-                  <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wider text-[var(--amber)]">
-                    <AlertCircle className="h-3 w-3" />
-                    <span>Needs Attention · {attentionList.length}</span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {attentionList.map((s) => {
-                      const active = selectedSessionId === s.id;
-                      return (
-                        <motion.button
-                          key={s.id}
-                          layout
-                          whileTap={{ scale: 0.985 }}
-                          onClick={() => selectSession(s.id)}
-                          className={`group relative w-full overflow-hidden rounded-xl border p-2.5 text-left transition-colors ${
-                            active
-                              ? "border-[var(--border-strong)] bg-[var(--elevated-2)]"
-                              : "border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--elevated)]"
-                          }`}
-                        >
-                          <span className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-[var(--amber)]" />
-                          <div className="pl-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="truncate text-[13.5px] font-medium text-[var(--fg)]">
-                                {s.name}
-                              </span>
-                              <span className="font-mono-tabular shrink-0 text-[11px] text-[var(--faint)]">
-                                {formatRelative(s.updated)}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
-                              <span className="truncate">{s.project || "General"}</span>
-                              <span className="text-[var(--faint)]">·</span>
-                              <span className="font-mono-tabular text-[11px] text-[var(--amber)]">
-                                等待确认
-                              </span>
-                            </div>
+            {attentionList.length > 0 && (
+              <section>
+                <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wider text-[var(--amber)]">
+                  <AlertCircle className="h-3 w-3" />
+                  <span>Needs Attention · {attentionList.length}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {attentionList.map((s) => {
+                    const active = selectedSessionId === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => selectSession(s.id)}
+                        className={`group relative w-full overflow-hidden rounded-xl border p-2.5 text-left transition-colors active:scale-[0.985] ${
+                          active
+                            ? "border-[var(--border-strong)] bg-[var(--elevated-2)]"
+                            : "border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--elevated)]"
+                        }`}
+                      >
+                        <span className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-[var(--amber)]" />
+                        <div className="pl-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-[13.5px] font-medium text-[var(--fg)]">
+                              {s.name}
+                            </span>
+                            <span className="font-mono-tabular shrink-0 text-[11px] text-[var(--faint)]">
+                              {formatRelative(s.updated)}
+                            </span>
                           </div>
-                        </motion.button>
-                      );
-                    })}
-                  </div>
-                </motion.section>
-              )}
-            </AnimatePresence>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
+                            <span className="truncate">{s.project || "General"}</span>
+                            <span className="text-[var(--faint)]">·</span>
+                            <span className="font-mono-tabular text-[11px] text-[var(--amber)]">
+                              等待确认
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* Running & Recent */}
             <section>
@@ -295,25 +297,16 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
                 </div>
               ) : (
                 <div className="space-y-1">
-                  {regularList.map((s, idx) => {
+                  {regularList.map((s) => {
                     const active = selectedSessionId === s.id;
                     const running = isRunning(s.state);
                     const err = isError(s.state);
                     return (
-                      <motion.button
+                      <button
                         key={s.id}
-                        layout
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{
-                          delay: Math.min(idx * 0.02, 0.16),
-                          type: "spring",
-                          stiffness: 380,
-                          damping: 32,
-                        }}
-                        whileTap={{ scale: 0.985 }}
+                        type="button"
                         onClick={() => selectSession(s.id)}
-                        className={`w-full rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                        className={`w-full rounded-xl border px-3 py-2.5 text-left transition-colors active:scale-[0.985] ${
                           active
                             ? "border-[var(--border-strong)] bg-[var(--elevated-2)]"
                             : "border-transparent bg-transparent hover:border-[var(--border)] hover:bg-[var(--surface)]"
@@ -352,7 +345,7 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
                             {s.doing}
                           </p>
                         )}
-                      </motion.button>
+                      </button>
                     );
                   })}
                 </div>
@@ -367,12 +360,9 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
                 暂无项目目录
               </div>
             ) : (
-              projectsTree.map(({ project, checkouts, sessions }, idx) => (
-                <motion.div
+              projectsTree.map(({ project, checkouts, sessions }) => (
+                <div
                   key={project.id}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: Math.min(idx * 0.025, 0.16), type: "spring", stiffness: 360, damping: 30 }}
                   className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]"
                 >
                   <div className="flex items-center justify-between gap-2 px-3 py-2.5">
@@ -444,7 +434,7 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
                       ))}
                     </div>
                   )}
-                </motion.div>
+                </div>
               ))
             )}
           </div>

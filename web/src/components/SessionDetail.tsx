@@ -15,10 +15,13 @@ import {
   Wrench,
 } from "lucide-react";
 import { marked, Renderer } from "marked";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useTheme } from "../core/theme";
 import type { ChatItem, ChatToolCall } from "../core/types";
 import { subscribeTerminal, useCarrelStore } from "../store/useCarrelStore";
+
+const EMPTY_CHAT: ChatItem[] = [];
 
 const ALLOWED_MD_TAGS = new Set([
   "P",
@@ -169,7 +172,7 @@ function ToolCallRow({ tool }: { tool: ChatToolCall }) {
   );
 }
 
-function ChatBubble({ item }: { item: ChatItem }) {
+const ChatBubble = memo(function ChatBubble({ item }: { item: ChatItem }) {
   const html = useMemo(() => {
     if (!item.text) return "";
     const parsed = marked.parse(item.text, { async: false }) as string;
@@ -179,12 +182,7 @@ function ChatBubble({ item }: { item: ChatItem }) {
   const isUser = item.role === "user";
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ type: "spring", stiffness: 400, damping: 32 }}
-      className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
-    >
+    <div className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
       <div
         className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed md:max-w-[82%] ${
           isUser
@@ -214,9 +212,9 @@ function ChatBubble({ item }: { item: ChatItem }) {
           </div>
         )}
       </div>
-    </motion.div>
+    </div>
   );
-}
+});
 
 const XTERM_DARK_THEME = {
   background: "#09090b",
@@ -276,8 +274,17 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
+    if (term.textarea) {
+      term.textarea.setAttribute("autocomplete", "off");
+      term.textarea.setAttribute("autocorrect", "off");
+      term.textarea.setAttribute("autocapitalize", "off");
+      term.textarea.spellcheck = false;
+    }
     fit.fit();
-    resizeTerminal(sessionId, term.cols, term.rows);
+    let lastCols = term.cols;
+    let lastRows = term.rows;
+    let lastHeight = el.clientHeight;
+    resizeTerminal(sessionId, lastCols, lastRows);
 
     const dataDisp = term.onData((data) => {
       sendTerminalInput(sessionId, data);
@@ -287,17 +294,32 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
       term.write(chunk);
     });
 
-    const ro = new ResizeObserver(() => {
+    let raf = 0;
+    const syncSize = () => {
+      raf = 0;
       try {
+        const nextHeight = el.clientHeight;
         fit.fit();
-        resizeTerminal(sessionId, term.cols, term.rows);
+        if (term.cols !== lastCols || term.rows !== lastRows) {
+          lastCols = term.cols;
+          lastRows = term.rows;
+          resizeTerminal(sessionId, lastCols, lastRows);
+        }
+        if (nextHeight < lastHeight) {
+          term.scrollToBottom();
+        }
+        lastHeight = nextHeight;
       } catch {
         // ignore
       }
+    };
+    const ro = new ResizeObserver(() => {
+      if (!raf) raf = window.requestAnimationFrame(syncSize);
     });
     ro.observe(el);
 
     return () => {
+      if (raf) window.cancelAnimationFrame(raf);
       ro.disconnect();
       unsub();
       dataDisp.dispose();
@@ -329,7 +351,7 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
       style={{ background: theme === "light" ? XTERM_LIGHT_THEME.background : XTERM_DARK_THEME.background }}
     >
       <div ref={containerRef} className="min-h-0 flex-1 p-2" />
-      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] px-2.5 pb-[max(0.5rem,calc(env(safe-area-inset-bottom,0px)*0.6))] pt-2 md:hidden">
+      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] px-2.5 pb-[max(0.5rem,calc(var(--kb-safe-bottom)*0.6))] pt-2 md:hidden">
         {shortcuts.map((s) => (
           <button
             key={s.label}
@@ -357,13 +379,23 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
     setSelectedView,
     directory,
     boardAgents,
-    chatBySession,
-    promptBySession,
     inspectorOpen,
     sendChatMessage,
     answerPrompt,
     stopOrResumeSession,
-  } = useCarrelStore();
+  } = useCarrelStore(
+    useShallow((s) => ({
+      selectedSessionId: s.selectedSessionId,
+      selectedView: s.selectedView,
+      setSelectedView: s.setSelectedView,
+      directory: s.directory,
+      boardAgents: s.boardAgents,
+      inspectorOpen: s.inspectorOpen,
+      sendChatMessage: s.sendChatMessage,
+      answerPrompt: s.answerPrompt,
+      stopOrResumeSession: s.stopOrResumeSession,
+    }))
+  );
 
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -389,11 +421,16 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
     };
   }, [selectedSessionId, boardAgents, directory]);
 
-  const messages = selectedSessionId ? chatBySession[selectedSessionId] || [] : [];
-  const activePrompt = selectedSessionId
-    ? promptBySession[selectedSessionId] ||
-      (sessionMeta?.terminalId ? promptBySession[sessionMeta.terminalId] || null : null)
-    : null;
+  const messages = useCarrelStore((s) =>
+    selectedSessionId ? s.chatBySession[selectedSessionId] || EMPTY_CHAT : EMPTY_CHAT
+  );
+  const activePrompt = useCarrelStore((s) => {
+    if (!selectedSessionId) return null;
+    return (
+      s.promptBySession[selectedSessionId] ||
+      (sessionMeta?.terminalId ? s.promptBySession[sessionMeta.terminalId] || null : null)
+    );
+  });
 
   useEffect(() => {
     if (selectedView === "chat" && scrollRef.current) {
@@ -572,7 +609,7 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
             </div>
 
             {/* Liquid Glass Floating Composer */}
-            <div className="shrink-0 px-3 pb-[max(0.75rem,calc(env(safe-area-inset-bottom,0px)*0.6))] pt-1">
+            <div className="shrink-0 px-3 pb-[max(0.75rem,calc(var(--kb-safe-bottom)*0.6))] pt-1">
               <div className="liquid-glass flex items-end gap-2 rounded-2xl p-2 pl-3.5">
                 <textarea
                   rows={1}

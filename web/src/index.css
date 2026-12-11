@@ -116,13 +116,40 @@
 }
 
 html,
-body,
-#root {
+body {
   height: 100%;
   margin: 0;
+  overflow: hidden;
   background: var(--canvas);
   color: var(--fg);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+}
+
+:root {
+  --app-height: 100dvh;
+  --app-top: 0px;
+  --kb-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+:root[data-keyboard="open"] {
+  --kb-safe-bottom: 0px;
+}
+
+#root {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--app-top);
+  height: var(--app-height);
+  margin: 0;
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--fg);
+}
+
+/* Keep xterm's hidden IME textarea at 16px on mobile so focusing terminal never triggers iOS auto-zoom */
+.xterm .xterm-helper-textarea {
+  font-size: 16px !important;
 }
 
 .font-mono-tabular {
@@ -133,24 +160,24 @@ body,
 /* Apple Liquid Glass materials */
 .liquid-glass {
   background: var(--glass-bg);
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  backdrop-filter: blur(16px) saturate(155%);
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
   border: 1px solid var(--border-strong);
   box-shadow: var(--glass-rim), var(--glass-shadow);
 }
 
 .liquid-glass-subtle {
   background: var(--glass-bg-subtle);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
   border: 1px solid var(--border);
   box-shadow: var(--glass-rim-subtle);
 }
 
 .liquid-sheet {
   background: var(--glass-bg-strong);
-  backdrop-filter: blur(32px) saturate(180%);
-  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
   border-top: 1px solid var(--sheet-border);
   box-shadow: var(--sheet-shadow);
 }

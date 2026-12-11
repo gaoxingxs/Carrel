@@ -66,6 +66,7 @@ export interface ChatItem {
   thinking?: string;
   tools?: ChatToolCall[];
   time?: number;
+  optimistic?: boolean;
 }
 
 export interface PromptOption {

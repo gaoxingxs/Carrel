@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Drawer } from "vaul";
+import { useShallow } from "zustand/react/shallow";
 import { AddDeviceSheet } from "./components/AddDeviceSheet";
 import { DeviceSwitcherSheet } from "./components/DeviceSwitcherSheet";
 import { NewSessionSheet } from "./components/NewSessionSheet";
@@ -25,7 +26,7 @@ import { useCarrelStore } from "./store/useCarrelStore";
 
 export function App() {
   const {
-    devices,
+    hasDevices,
     hostName,
     connState,
     errorText,
@@ -40,7 +41,25 @@ export function App() {
     setMobileTab,
     setInspectorOpen,
     setInspectorTarget,
-  } = useCarrelStore();
+  } = useCarrelStore(
+    useShallow((s) => ({
+      hasDevices: s.devices.length > 0,
+      hostName: s.hostName,
+      connState: s.connState,
+      errorText: s.errorText,
+      mixedContentURL: s.mixedContentURL,
+      selectedSessionId: s.selectedSessionId,
+      mobileTab: s.mobileTab,
+      inspectorOpen: s.inspectorOpen,
+      toastText: s.toastText,
+      bootstrap: s.bootstrap,
+      retryConnect: s.retryConnect,
+      selectSession: s.selectSession,
+      setMobileTab: s.setMobileTab,
+      setInspectorOpen: s.setInspectorOpen,
+      setInspectorTarget: s.setInspectorTarget,
+    }))
+  );
 
   const { mode: themeMode, cycle: cycleTheme } = useTheme();
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -57,6 +76,40 @@ export function App() {
     const onChange = () => setIsDesktop(mq.matches);
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      const root = document.documentElement;
+      const h = Math.max(200, Math.round(vv.height));
+      const top = Math.max(0, Math.round(vv.offsetTop));
+      root.style.setProperty("--app-height", `${h}px`);
+      root.style.setProperty("--app-top", `${top}px`);
+      const keyboardOpen = window.innerHeight - vv.height > 100;
+      if (keyboardOpen) {
+        root.dataset.keyboard = "open";
+      } else {
+        delete root.dataset.keyboard;
+      }
+      if (top > 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    const schedule = () => {
+      if (!raf) raf = window.requestAnimationFrame(sync);
+    };
+    sync();
+    vv.addEventListener("resize", schedule);
+    vv.addEventListener("scroll", schedule);
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      vv.removeEventListener("resize", schedule);
+      vv.removeEventListener("scroll", schedule);
+    };
   }, []);
 
   useEffect(() => {
@@ -82,7 +135,7 @@ export function App() {
           ? "bg-[var(--red)]"
           : "bg-[var(--faint)]";
 
-  const hasDevice = devices.length > 0 || connState === "connecting" || connState === "connected";
+  const hasDevice = hasDevices || connState === "connecting" || connState === "connected";
 
   return (
     <MotionConfig reducedMotion="user">

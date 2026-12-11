@@ -643,12 +643,44 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
               if (!id) return;
               const items = parseChatMessages(msg.entries);
               const reset = Boolean(msg.reset);
-              set((st) => ({
-                chatBySession: {
-                  ...st.chatBySession,
-                  [id]: reset ? items : [...(st.chatBySession[id] || []), ...items],
-                },
-              }));
+              set((st) => {
+                if (reset) {
+                  return {
+                    chatBySession: {
+                      ...st.chatBySession,
+                      [id]: items,
+                    },
+                  };
+                }
+                const prev = st.chatBySession[id] || [];
+                const next = prev.slice();
+                for (const incoming of items) {
+                  if (incoming.role === "user") {
+                    const normIn = (incoming.text || "").trim();
+                    const optIdx = next.findIndex(
+                      (m) => m.optimistic && m.role === "user" && (m.text || "").trim() === normIn
+                    );
+                    if (optIdx !== -1) {
+                      next[optIdx] = incoming;
+                      continue;
+                    }
+                  }
+                  if (incoming.id) {
+                    const existIdx = next.findIndex((m) => m.id === incoming.id);
+                    if (existIdx !== -1) {
+                      next[existIdx] = incoming;
+                      continue;
+                    }
+                  }
+                  next.push(incoming);
+                }
+                return {
+                  chatBySession: {
+                    ...st.chatBySession,
+                    [id]: next,
+                  },
+                };
+              });
               return;
             }
 
@@ -1207,7 +1239,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
           ...st.chatBySession,
           [sessionId]: [
             ...(st.chatBySession[sessionId] || []),
-            { role: "user", text: trimmed, time: Date.now() },
+            { id: `opt-${token}`, role: "user", text: trimmed, time: Date.now(), optimistic: true },
           ],
         },
       }));
