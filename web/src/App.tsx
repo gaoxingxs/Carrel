@@ -1,6 +1,7 @@
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   AlertTriangle,
+  Bell,
   ChevronDown,
   ChevronLeft,
   ExternalLink,
@@ -19,6 +20,7 @@ import { useShallow } from "zustand/react/shallow";
 import { AddDeviceSheet } from "./components/AddDeviceSheet";
 import { DeviceSwitcherSheet } from "./components/DeviceSwitcherSheet";
 import { NewSessionSheet } from "./components/NewSessionSheet";
+import { PushSheet } from "./components/PushSheet";
 import { RemoteInspector } from "./components/RemoteInspector";
 import { SessionDetail } from "./components/SessionDetail";
 import { SessionList } from "./components/SessionList";
@@ -35,9 +37,11 @@ export function App() {
     selectedSessionId,
     mobileTab,
     inspectorOpen,
+    pushEnabled,
     toastText,
     bootstrap,
     retryConnect,
+    refreshPush,
     selectSession,
     setMobileTab,
     setInspectorOpen,
@@ -52,9 +56,11 @@ export function App() {
       selectedSessionId: s.selectedSessionId,
       mobileTab: s.mobileTab,
       inspectorOpen: s.inspectorOpen,
+      pushEnabled: s.pushState.enabled,
       toastText: s.toastText,
       bootstrap: s.bootstrap,
       retryConnect: s.retryConnect,
+      refreshPush: s.refreshPush,
       selectSession: s.selectSession,
       setMobileTab: s.setMobileTab,
       setInspectorOpen: s.setInspectorOpen,
@@ -66,6 +72,7 @@ export function App() {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [addDeviceOpen, setAddDeviceOpen] = useState(false);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
+  const [pushOpen, setPushOpen] = useState(false);
   const [newSessionProjectId, setNewSessionProjectId] = useState<string | undefined>(undefined);
   const [desktopSideTab, setDesktopSideTab] = useState<"sessions" | "projects">("sessions");
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -83,7 +90,7 @@ export function App() {
 
   // Mobile left-edge swipe back from session detail to session list.
   useEffect(() => {
-    if (isDesktop || !selectedSessionId || inspectorOpen || switcherOpen || addDeviceOpen || newSessionOpen) {
+    if (isDesktop || !selectedSessionId || inspectorOpen || switcherOpen || addDeviceOpen || newSessionOpen || pushOpen) {
       return;
     }
     const target = mobileDetailRef.current;
@@ -253,7 +260,7 @@ export function App() {
       target.removeEventListener("touchend", onTouchEnd);
       target.removeEventListener("touchcancel", cancelSwipe);
     };
-  }, [isDesktop, selectedSessionId, inspectorOpen, switcherOpen, addDeviceOpen, newSessionOpen, selectSession]);
+  }, [isDesktop, selectedSessionId, inspectorOpen, switcherOpen, addDeviceOpen, newSessionOpen, pushOpen, selectSession]);
 
   useEffect(() => {
     const vv = window.visualViewport;
@@ -360,6 +367,25 @@ export function App() {
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>重连</span>
+              </button>
+            )}
+            {hasDevice && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPushOpen(true);
+                  refreshPush();
+                }}
+                title="推送提醒"
+                aria-label="推送提醒"
+                aria-pressed={pushEnabled}
+                className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-colors ${
+                  pushEnabled
+                    ? "border-[var(--border-strong)] bg-[var(--accent)] text-[var(--on-accent)]"
+                    : "border-[var(--border)] bg-[var(--elevated)] text-[var(--muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5" />
               </button>
             )}
             <button
@@ -610,6 +636,7 @@ export function App() {
           onOpenChange={setNewSessionOpen}
           defaultProjectId={newSessionProjectId}
         />
+        <PushSheet open={pushOpen} onOpenChange={setPushOpen} />
 
         {/* Animated Liquid Glass Toast */}
         <AnimatePresence>

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -21,13 +22,26 @@ func TestPhoneAssetsCompressionAndValidation(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	plain := get("GET", "xterm.js", "", "")
-	packed := get("GET", "xterm.js", "gzip", "")
+	var bundleName string
+	for name, a := range phoneAssets() {
+		if strings.HasSuffix(name, ".js") && len(a.data) > 50_000 {
+			bundleName = name
+			break
+		}
+	}
+	if bundleName == "" {
+		t.Fatal("expected a compiled JS bundle in embedded web/dist")
+	}
+	if r := get("GET", "", "", ""); r.Code != http.StatusOK || !bytes.Contains(r.Body.Bytes(), []byte("<!doctype html>")) && !bytes.Contains(r.Body.Bytes(), []byte("<!DOCTYPE html>")) {
+		t.Fatalf("root index.html response: %d", r.Code)
+	}
+	plain := get("GET", bundleName, "", "")
+	packed := get("GET", bundleName, "gzip", "")
 	if plain.Code != 200 || packed.Code != 200 || packed.Header().Get("Content-Encoding") != "gzip" || packed.Header().Get("Vary") != "Accept-Encoding" {
 		t.Fatalf("asset response: %d %v", packed.Code, packed.Header())
 	}
 	if packed.Body.Len() >= plain.Body.Len()/2 {
-		t.Fatalf("terminal script not substantially compressed: %d -> %d", plain.Body.Len(), packed.Body.Len())
+		t.Fatalf("bundle not substantially compressed: %d -> %d", plain.Body.Len(), packed.Body.Len())
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(packed.Body.Bytes()))
 	if err != nil {
@@ -44,15 +58,15 @@ func TestPhoneAssetsCompressionAndValidation(t *testing.T) {
 		if etag == "" || response.Header().Get("Cache-Control") != "no-cache" {
 			t.Fatal("missing revalidation headers")
 		}
-		cached := get("GET", "xterm.js", coding, etag)
+		cached := get("GET", bundleName, coding, etag)
 		if cached.Code != http.StatusNotModified || cached.Body.Len() != 0 {
 			t.Fatal("unchanged asset was retransmitted", cached.Code)
 		}
-		stale := get("GET", "xterm.js", coding, `"previous-build"`)
+		stale := get("GET", bundleName, coding, `"previous-build"`)
 		if stale.Code != http.StatusOK || stale.Body.Len() == 0 {
 			t.Fatal("changed asset was not refreshed")
 		}
-		head := get("HEAD", "xterm.js", coding, "")
+		head := get("HEAD", bundleName, coding, "")
 		if head.Code != http.StatusOK || head.Body.Len() != 0 || head.Header().Get("ETag") != etag {
 			t.Fatal("invalid HEAD response")
 		}
@@ -61,17 +75,14 @@ func TestPhoneAssetsCompressionAndValidation(t *testing.T) {
 		t.Fatal("representations share a strong ETag")
 	}
 	for _, coding := range []string{"gzip;q=0", "br", "gzip;q=0, *;q=1", "gzip;q=invalid"} {
-		if r := get("GET", "xterm.js", coding, ""); r.Header().Get("Content-Encoding") != "" || !bytes.Equal(r.Body.Bytes(), plain.Body.Bytes()) {
+		if r := get("GET", bundleName, coding, ""); r.Header().Get("Content-Encoding") != "" || !bytes.Equal(r.Body.Bytes(), plain.Body.Bytes()) {
 			t.Fatal("ignored encoding negotiation", coding)
 		}
-	}
-	if r := get("GET", "xterm.js?retry=1", "gzip", ""); r.Code != http.StatusOK {
-		t.Fatal("lazy-load retry failed")
 	}
 	if r := get("GET", "_headers", "", ""); r.Code != http.StatusNotFound {
 		t.Fatalf("_headers should not be served by embedded server: %d", r.Code)
 	}
-	t.Logf("terminal module: %d -> %d bytes", plain.Body.Len(), packed.Body.Len())
+	t.Logf("web bundle %s: %d -> %d bytes", bundleName, plain.Body.Len(), packed.Body.Len())
 }
 
 func TestSameSiteAllowedOrigins(t *testing.T) {

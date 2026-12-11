@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	webassets "carrel/web"
 )
 
 type webAsset struct {
@@ -21,14 +23,14 @@ type webAsset struct {
 // encrypted session output never pass through this cache or compressor.
 var phoneAssets = sync.OnceValue(func() map[string]webAsset {
 	assets := make(map[string]webAsset)
-	_ = fs.WalkDir(webFiles, "web", func(name string, entry fs.DirEntry, err error) error {
+	_ = fs.WalkDir(webassets.Dist, "dist", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		if entry.Name() == "_headers" {
+		if entry.Name() == "_headers" || entry.Name() == ".gitkeep" {
 			return nil
 		}
-		data, err := webFiles.ReadFile(name)
+		data, err := webassets.Dist.ReadFile(name)
 		if err != nil {
 			return err
 		}
@@ -46,7 +48,7 @@ var phoneAssets = sync.OnceValue(func() map[string]webAsset {
 				}
 			}
 		}
-		assets[strings.TrimPrefix(name, "web/")] = a
+		assets[strings.TrimPrefix(name, "dist/")] = a
 		return nil
 	})
 	return assets

@@ -3,13 +3,10 @@ package remote
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -367,7 +364,17 @@ func TestHTTP(t *testing.T) {
 	if r := get("/", "", ""); r.StatusCode != 200 || !strings.Contains(r.Header.Get("Content-Security-Policy"), "script-src 'self'") || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("page: %d %v", r.StatusCode, r.Header)
 	}
-	for _, script := range []string{"/client.js", "/status.js"} {
+	scripts := []string{"/sw.js"}
+	for name := range phoneAssets() {
+		if strings.HasPrefix(name, "assets/") && strings.HasSuffix(name, ".js") {
+			scripts = append(scripts, "/"+name)
+			break
+		}
+	}
+	if len(scripts) < 2 {
+		t.Fatal("expected compiled JS assets in embedded web/dist")
+	}
+	for _, script := range scripts {
 		if r := get(script, "", ""); r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/javascript") {
 			t.Fatalf("script %s: %d %v", script, r.StatusCode, r.Header.Get("Content-Type"))
 		}
@@ -380,51 +387,5 @@ func TestHTTP(t *testing.T) {
 	}
 	if r := get("/ws", "", "http://evil.example"); r.StatusCode != 403 {
 		t.Fatalf("other site's socket: %d", r.StatusCode)
-	}
-}
-
-// TestPage runs the page's own client, under Node, against the server: the
-// handshake, pairing, the board, and the device coming back by its key.
-func TestPage(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
-	s, _ := start(t)
-	s.SetInfo(Info{Name: "desk"})
-	s.SetBoard(Board{Agents: []Agent{{ID: "t1", Name: "review", Agent: "Codex", Group: 0, State: "blocked", Kind: "permission"}}})
-	link := s.Link("http://" + s.Addr())
-	u, _ := url.Parse(link)
-	frag, _ := url.ParseQuery(u.Fragment)
-	if k, _ := base64.RawURLEncoding.DecodeString(frag.Get("k")); string(k) != string(s.PublicKey()) {
-		t.Fatalf("link %s", link)
-	}
-	cmd := exec.Command(node, "testdata/phone.mjs", "ws://"+s.Addr()+"/ws", frag.Get("k"), frag.Get("c"))
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("%v\n%s\n%s", err, out, stderr.String())
-	}
-	var got struct {
-		Welcome, Again welcome
-		Board          Board
-		Pong           bool
-		Wrong          string
-	}
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if got.Welcome.Name != "desk" || got.Welcome.Device == "" || got.Again.Device != got.Welcome.Device {
-		t.Fatalf("welcomes %+v %+v", got.Welcome, got.Again)
-	}
-	if len(got.Board.Agents) != 1 || got.Board.Agents[0].Kind != "permission" || !got.Pong {
-		t.Fatalf("board %+v pong %v", got.Board, got.Pong)
-	}
-	if got.Wrong != "handshake" {
-		t.Fatalf("another key: %q", got.Wrong)
-	}
-	if d := s.Devices(); len(d) != 1 || d[0].Label != "node" {
-		t.Fatalf("devices %+v", d)
 	}
 }

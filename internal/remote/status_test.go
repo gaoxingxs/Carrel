@@ -1,9 +1,6 @@
 package remote
 
-import (
-	"os/exec"
-	"testing"
-)
+import "testing"
 
 type seenHost struct {
 	*fakeHost
@@ -53,24 +50,4 @@ func TestSeenOnlyFromVisibleOpenDetail(t *testing.T) {
 	p.say(t, request{T: "close"})
 	p.say(t, request{T: "seen", ID: "other", StatusID: "3"})
 	check(2)
-}
-
-func TestPhoneStatusPresentation(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is unavailable")
-	}
-	if out, err := exec.Command(node, "testdata/status.mjs").CombinedOutput(); err != nil {
-		t.Fatalf("phone status: %v\n%s", err, out)
-	}
-}
-
-func TestPhoneDraftDelivery(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is unavailable")
-	}
-	if out, err := exec.Command(node, "testdata/submission.mjs").CombinedOutput(); err != nil {
-		t.Fatalf("phone draft: %v\n%s", err, out)
-	}
 }

@@ -2,21 +2,10 @@ package remote
 
 import (
 	"errors"
-	"os/exec"
 	"sync"
 	"testing"
 	"time"
 )
-
-func TestPhoneTerminalWriteOrder(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is unavailable")
-	}
-	if out, err := exec.Command(node, "testdata/terminal.mjs").CombinedOutput(); err != nil {
-		t.Fatalf("phone terminal ordering: %v\n%s", err, out)
-	}
-}
 
 type orderedSizeHost struct {
 	*fakeHost

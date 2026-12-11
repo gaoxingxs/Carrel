@@ -14,6 +14,7 @@ import {
   type ParsedFragment,
 } from "../core/devices";
 import { sha256Hex } from "../core/noise";
+import { PhonePush, type PushSnapshot } from "../core/push";
 import type {
   AgentPrompt,
   BoardAgent,
@@ -49,6 +50,7 @@ let activeTermToken = "";
 let activeTermRunId = "";
 
 let dirRevision = 0;
+let pushController: PhonePush | null = null;
 let dirPage: {
   token: string;
   revision: number | null;
@@ -158,6 +160,7 @@ interface CarrelStore {
   promptBySession: Record<string, AgentPrompt | null>;
   pendingSessionOp: Record<string, "stop" | "resume">;
   inspector: InspectorState;
+  pushState: PushSnapshot;
   toastText: string | null;
 
   bootstrap: () => void;
@@ -186,6 +189,10 @@ interface CarrelStore {
   resizeTerminal: (sessionId: string, cols: number, rows: number) => boolean;
   createSession: (projectId: string, checkoutId: string, agent: string, prompt: string) => boolean;
   stopOrResumeSession: (action: "stop" | "resume", sessionId: string, runId?: string) => boolean;
+  refreshPush: () => void;
+  enablePush: () => void;
+  disablePush: () => void;
+  testPush: () => void;
   showToast: (text: string) => void;
 }
 
@@ -241,6 +248,7 @@ function teardownLink() {
     activeLink = null;
   }
   resetProtocolState();
+  pushController?.disconnect();
 }
 
 function sendRpc(payload: Record<string, unknown>, timeoutMs = 15000): Promise<Record<string, unknown>> {
@@ -452,7 +460,28 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
   promptBySession: {},
   pendingSessionOp: {},
   inspector: emptyInspector(),
+  pushState: {
+    enabled: false,
+    status: "pushOffline",
+    canEnable: false,
+    canDisable: false,
+    canTest: false,
+    busy: false,
+  },
   toastText: null,
+
+  refreshPush() {
+    void pushController?.refresh();
+  },
+  enablePush() {
+    pushController?.enable();
+  },
+  disablePush() {
+    pushController?.disable();
+  },
+  testPush() {
+    pushController?.test();
+  },
 
   showToast(text) {
     set({ toastText: text });
@@ -480,6 +509,15 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
     document.addEventListener("visibilitychange", () => {
       if (activeLink) {
         activeLink.send({ t: "visible", on: !document.hidden });
+      }
+      if (!document.hidden) {
+        void pushController?.refresh();
+      }
+    });
+
+    navigator.serviceWorker?.addEventListener("message", (ev: MessageEvent) => {
+      if (ev.data?.type === "carrel-open" && typeof ev.data.hash === "string") {
+        get().handleFragment(ev.data.hash);
       }
     });
 
@@ -545,6 +583,22 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
 
     if (mixed) return;
 
+    pushController = new PhonePush({
+      env: {
+        secure: window.isSecureContext && location.protocol === "https:",
+        navigator,
+        Notification: window.Notification,
+        PushManager: window.PushManager,
+        matchMedia: (q) => window.matchMedia(q),
+        origin: location.origin,
+      },
+      send: (m) => (activeLink ? activeLink.send(m) : false),
+      changed: (snapshot) => set({ pushState: snapshot }),
+      storage: localStorage,
+      storageKey: "carrel.push." + (target.key || "none"),
+    });
+    void pushController.prepare();
+
     const existing = get().devices;
     if (existing.some((d) => d.id === target.id)) {
       saveActiveDeviceId(target.id);
@@ -564,6 +618,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
           signal: ac.signal,
           onMessage: (msg) => {
             if (gen !== connectionGen) return;
+            if (pushController?.receive(msg)) return;
             const t = String(msg.t || "");
             const tok = typeof msg.token === "string" ? msg.token : "";
             if (tok && pendingRpc.has(tok)) {
@@ -787,6 +842,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
             activeLink = null;
             clearTimers();
             resetProtocolState();
+            pushController?.disconnect();
             for (const [, op] of pendingOpBySeq) window.clearTimeout(op.timer);
             pendingOpBySeq.clear();
             set({ connState: "offline", pendingSessionOp: {} });
@@ -836,6 +892,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
         });
 
         link.send({ t: "visible", on: !document.hidden });
+        pushController?.connect(w);
         if (caps.includes("directory/1")) {
           requestDirectoryPage(link);
           directoryTimer = window.setInterval(() => {

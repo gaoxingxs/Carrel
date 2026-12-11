@@ -2,130 +2,15 @@ package remote
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"carrel/internal/agentapi"
-
-	"rsc.io/qr"
 )
-
-func TestPhoneDeviceDirectory(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is unavailable")
-	}
-	if out, err := exec.Command(node, "testdata/devices.mjs").CombinedOutput(); err != nil {
-		t.Fatalf("phone device directory: %v\n%s", err, out)
-	}
-}
-
-func TestPhoneNoiseLimits(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node unavailable")
-	}
-	if out, err := exec.Command(node, "testdata/noise-limits.mjs").CombinedOutput(); err != nil {
-		t.Fatalf("Noise limits: %v\n%s", err, out)
-	}
-}
-
-func TestPhoneSessionClient(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node unavailable")
-	}
-	var cases []any
-	for _, op := range []Operation{{Action: "create", Project: "p", Checkout: "c", Agent: "Shell"}, {Action: "stop", SessionID: "中文<>&\u2028\u2029", RunID: "run"}, {Action: "resume", SessionID: "s"}} {
-		cases = append(cases, []any{op, op.Digest()})
-	}
-	data, _ := json.Marshal(cases)
-	path := filepath.Join(t.TempDir(), "digests.json")
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command(node, "testdata/session-client.mjs", path).CombinedOutput(); err != nil {
-		t.Fatalf("session client: %v\n%s", err, out)
-	}
-}
-
-func TestPhoneNotificationRouting(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node unavailable")
-	}
-	if out, err := exec.Command(node, "testdata/notification.mjs").CombinedOutput(); err != nil {
-		t.Fatalf("notification routing: %v\n%s", err, out)
-	}
-}
-
-func TestPhonePushState(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node unavailable")
-	}
-	if out, err := exec.Command(node, "testdata/push.mjs").CombinedOutput(); err != nil {
-		t.Fatalf("%s: %v", out, err)
-	}
-}
-
-func TestPhoneViewState(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is unavailable")
-	}
-	if out, err := exec.Command(node, "testdata/view-state.mjs").CombinedOutput(); err != nil {
-		t.Fatalf("phone view state: %v\n%s", err, out)
-	}
-}
-
-func TestPhoneDeviceQR(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is unavailable")
-	}
-	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
-	var fixtures []map[string]any
-	for i, text := range []string{
-		"http://127.0.0.1:9763/#k=" + key + "&c=012345",
-		"javascript:alert(1)",
-		"http://127.0.0.1:9763/#k=" + key + "&c=bad",
-	} {
-		code, err := qr.Encode(text, qr.M)
-		if err != nil {
-			t.Fatal(err)
-		}
-		const scale, border = 4, 4
-		size := (code.Size + 2*border) * scale
-		pixels := make([]byte, size*size*4)
-		for y := range size {
-			for x := range size {
-				c := byte(255)
-				qx, qy := x/scale-border, y/scale-border
-				if qx >= 0 && qy >= 0 && qx < code.Size && qy < code.Size && code.Black(qx, qy) {
-					c = 0
-				}
-				at := 4 * (y*size + x)
-				pixels[at], pixels[at+1], pixels[at+2], pixels[at+3] = c, c, c, 255
-			}
-		}
-		fixtures = append(fixtures, map[string]any{"pixels": pixels, "size": size, "text": text, "valid": i == 0})
-	}
-	data, _ := json.Marshal(fixtures)
-	path := filepath.Join(t.TempDir(), "qr-pixels.json")
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command(node, "testdata/device-scan.mjs", path).CombinedOutput(); err != nil {
-		t.Fatalf("phone QR: %v\n%s", err, out)
-	}
-}
 
 type phoneBrowserHost struct{ *fakeHost }
 

@@ -2,7 +2,6 @@ package remote
 
 import (
 	"bytes"
-	"embed"
 	"net"
 	"net/http"
 	"net/netip"
@@ -13,9 +12,6 @@ import (
 	"strings"
 	"time"
 )
-
-//go:embed web
-var webFiles embed.FS
 
 // cgnat is the shared address space Tailscale gives its devices.
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
@@ -78,13 +74,15 @@ func HostOf(address string) string {
 }
 
 var contentTypes = map[string]string{
-	".html": "text/html; charset=utf-8",
-	".js":   "text/javascript; charset=utf-8",
-	".css":  "text/css; charset=utf-8",
-	".svg":  "image/svg+xml",
-	".png":  "image/png",
-	".map":  "application/json",
-	".json": "application/json",
+	".html":  "text/html; charset=utf-8",
+	".js":    "text/javascript; charset=utf-8",
+	".css":   "text/css; charset=utf-8",
+	".svg":   "image/svg+xml",
+	".png":   "image/png",
+	".ico":   "image/x-icon",
+	".woff2": "font/woff2",
+	".map":   "application/json",
+	".json":  "application/json",
 }
 
 func (s *Server) handler() http.Handler {
@@ -108,7 +106,7 @@ func (s *Server) handler() http.Handler {
 		// The page runs only its own scripts and talks only to this
 		// address; the fragment, with the key and the code, never leaves.
 		host := r.Host
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src 'self' ws://"+host+" wss://"+host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; connect-src 'self' ws://"+host+" wss://"+host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Cache-Control", "no-cache")

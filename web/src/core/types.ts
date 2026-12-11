@@ -7,6 +7,7 @@ export interface WelcomeMessage {
   role?: string;
   hostId?: string;
   serverEpoch?: string;
+  vapid?: string;
   capabilities?: string[];
   error?: string;
 }
