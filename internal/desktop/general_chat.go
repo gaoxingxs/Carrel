@@ -215,18 +215,23 @@ func (a *App) generalSessions() []workspace.Session {
 // foldingList so individual chat rows fold and unfold with native row animation.
 func (a *App) toggleGeneralChats() {
 	a.generalCollapsed = !a.generalCollapsed
+	a.generalScrollGen++
 	if !a.generalCollapsed {
 		a.scrollSidebarToBottom()
 	}
 }
 
 func (a *App) scrollSidebarToBottom() {
-	a.sideList.ScrollToEnd()
+	a.generalScrollGen++
+	gen := a.generalScrollGen
+	if a.sideList.view != nil {
+		a.sideList.ScrollToEnd()
+	}
 	// Follow the 180ms fold animation so newly expanded chat rows stay scrolled into view.
 	for _, delay := range []time.Duration{70 * time.Millisecond, foldDuration + 25*time.Millisecond} {
 		time.AfterFunc(delay, func() {
 			a.post(func() {
-				if !a.generalCollapsed {
+				if a.generalScrollGen == gen && !a.generalCollapsed && a.sideList.view != nil {
 					a.sideList.ScrollToEnd()
 				}
 			})
@@ -262,7 +267,7 @@ func (a *App) generalChatsHeading() {
 				})
 				ui.Box().Style(style.Grow(1))
 				modelShow(func() bool { return a.generalCollapsed && len(a.generalSessions()) > 0 }, func() {
-					a.projectActivity(workspace.GeneralProjectID)
+					modelDynamic(func() activity { return a.activity[workspace.GeneralProjectID] }, activityMarks)
 				})
 			})
 			title.OnClick(modelAction(func() {
@@ -297,7 +302,14 @@ func (a *App) generalChatsHeading() {
 
 func (a *App) generalChatItemRow(s workspace.Session) {
 	modelSection(func() any {
-		return []any{s, a.state.ActiveSession == s.ID, a.newChatShown(), a.tasks.Open, a.usage.Open, a.preview}
+		_, l := a.sessionTerminal(s.ID)
+		var status agentStatus
+		running := false
+		if l != nil {
+			status = l.Status
+			running = l.Running
+		}
+		return []any{s, a.sessionSelected(s.ID), running, status, a.newChatShown(), a.tasks.Open, a.usage.Open, a.preview}
 	}, func() {
 		a.sessionButton(s)
 	})

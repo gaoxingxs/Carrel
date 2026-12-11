@@ -20,6 +20,7 @@ func init() {
 		"Loading…":                                            "加载中…",
 		"Web shell URL":                                       "托管 Web 入口",
 		"Hosted web shell URL must use https://":              "托管 Web 入口必须使用 https:// 地址",
+		"Device connection is busy":                           "设备连接繁忙",
 	} {
 		zh[k] = v
 	}

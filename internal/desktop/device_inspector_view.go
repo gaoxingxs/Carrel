@@ -271,11 +271,12 @@ func (a *App) deviceInspectorChanges(v *deviceView) {
 					for _, ch := range ins.status.Changes {
 						c := ch
 						staged := c.Index != "" && c.Index != " " && c.Index != "?"
+						wantStaged := staged && (c.Worktree == " " || c.Worktree == "")
 						badge := strings.TrimSpace(c.Index + c.Worktree)
 						if badge == "" {
 							badge = "M"
 						}
-						selected := ins.diffPath == c.Path && ins.diffStaged == staged
+						selected := ins.diffPath == c.Path && ins.diffStaged == wantStaged
 						navButton("rgc:"+c.Path, c.Path, selected).Style(s.Height(26), s.Padding(0, 8), s.Gap(6)).Children(func() {
 							ui.Text(badge).Style(
 								s.Font(a.monoFont()),
@@ -288,7 +289,7 @@ func (a *App) deviceInspectorChanges(v *deviceView) {
 								s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 							).Tooltip(c.Path)
 						}).OnClick(modelAction(func() {
-							a.requestDeviceGitDiff(v, c.Path, staged && (c.Worktree == " " || c.Worktree == ""))
+							a.requestDeviceGitDiff(v, c.Path, wantStaged)
 						}))
 					}
 				})

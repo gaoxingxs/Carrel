@@ -181,17 +181,20 @@ func (v *deviceView) rebuildRows() {
 				if len(sessions) > sessionsShown {
 					if !v.showAll[k] {
 						shown := make([]remote.DirectoryEntry, 0, sessionsShown+2)
-						hiddenCount := 0
+						hidden := make([]remote.DirectoryEntry, 0, len(sessions))
 						for i, c := range sessions {
 							keep := i < sessionsShown || c.ID == v.session || c.State == "running" || c.State == "starting"
 							if keep {
 								shown = append(shown, c)
 							} else {
-								hiddenCount++
+								hidden = append(hidden, c)
 							}
 						}
-						if hiddenCount > 0 {
-							stack = append(stack, pending{row: deviceRow{kind: "more", count: hiddenCount, parent: k, depth: childDepth}})
+						for _, c := range slices.Backward(hidden) {
+							stack = append(stack, pending{row: makeRow(c, childDepth), hidden: true})
+						}
+						if len(hidden) > 0 {
+							stack = append(stack, pending{row: deviceRow{kind: "more", count: len(hidden), parent: k, depth: childDepth}})
 						}
 						for _, c := range slices.Backward(shown) {
 							stack = append(stack, pending{row: makeRow(c, childDepth)})
@@ -233,7 +236,7 @@ func (v *deviceView) rebuildRows() {
 
 func (a *App) devicePicker() {
 	d := &a.devices
-	modelSection(func() []remote.Target { return slices.Clone(d.targets) }, func() {
+	modelSection(func() any { return []any{d.choice, slices.Clone(d.targets)} }, func() {
 		values := []string{""}
 		for _, t := range d.targets {
 			values = append(values, t.ID)
@@ -587,7 +590,8 @@ func (a *App) deviceSidebar(v *deviceView) {
 		ui.Text("●").Style(themeStyle(func() s.Attr {
 			return s.FontSize(textMicro)
 		}), s.Dynamic(func() s.Attr {
-			switch v.state {
+			currentModel().appearance.Get()
+			switch modelValue(func() remote.ConnectionState { return v.state }).Get() {
 			case remote.ConnectionOnline:
 				return s.TextColor(green)
 			case remote.ConnectionConnecting:
@@ -853,10 +857,12 @@ func (a *App) deviceCenter(v *deviceView) {
 
 			type stageKey struct {
 				project, checkout, session string
+				entryKind, entryID         string
 				newChat                    bool
 			}
 			modelDynamic(func() stageKey {
-				return stageKey{v.project, v.checkout, v.session, v.newChatOpen}
+				e := v.selectedEntry()
+				return stageKey{v.project, v.checkout, v.session, e.Kind, e.ID, v.newChatOpen}
 			}, func(sk stageKey) {
 				entry := func() remote.DirectoryEntry { return v.selectedEntry() }
 				if sk.newChat || entry().ID == "" {
@@ -880,16 +886,18 @@ func (a *App) deviceCenter(v *deviceView) {
 						themeStyle(func() s.Attr { return s.FontSize(textHeading) }),
 						s.FontWeight(600), s.Grow(1), s.MinWidth(0), s.SingleLine(true),
 					)
-					ui.Box().Style(s.Height(20), s.Padding(0, 8), s.Radius(10), themeStyle(func() s.Attr {
-						if v.selectedEntry().State == "running" {
+					ui.Box().Style(s.Height(20), s.Padding(0, 8), s.Radius(10), s.Dynamic(func() s.Attr {
+						currentModel().appearance.Get()
+						if modelValue(func() bool { return v.selectedEntry().State == "running" }).Get() {
 							return s.Background(green.Alpha(.14))
 						}
 						return s.Background(fg.Alpha(.06))
 					}), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 						ui.Text(modelValue(func() string { return deviceSessionState(v.selectedEntry().State) })).Style(
 							themeStyle(func() s.Attr { return s.FontSize(textSmall) }),
-							themeStyle(func() s.Attr {
-								if v.selectedEntry().State == "running" {
+							s.Dynamic(func() s.Attr {
+								currentModel().appearance.Get()
+								if modelValue(func() bool { return v.selectedEntry().State == "running" }).Get() {
 									return s.TextColor(green)
 								}
 								return s.TextColor(muted)

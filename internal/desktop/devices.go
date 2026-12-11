@@ -197,6 +197,8 @@ func (a *App) readDevice(run *deviceRun, store *remote.Connections, target remot
 	if !a.postDevice(run, 0, func(v *deviceView) {
 		if pendingErr != nil {
 			v.operationErr = pendingErr.Error()
+		} else {
+			v.operationErr = ""
 		}
 		if pending != nil && v.operation == nil {
 			v.operation = &deviceOperation{request: *pending, state: "unknown"}

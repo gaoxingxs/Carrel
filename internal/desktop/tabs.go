@@ -192,9 +192,10 @@ func tabLook(key any, front, beside bool) ui.Element {
 // the one beside it is underlined.
 func tabMarks(front, beside bool) {
 	if front {
+		vibrant := ui.Current().Vibrancy()
 		ui.Box().Key("mark").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.Radius(radiusControl), themeStyle(func() style.Attr {
 			c := tabFront()
-			if backdropMode != "off" {
+			if vibrant.Get() {
 				if dark {
 					c = c.Alpha(.82)
 				} else {

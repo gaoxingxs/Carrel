@@ -20,6 +20,7 @@ type deviceInspectorState struct {
 	dirPath     string
 	dirToken    string
 	dirLoading  bool
+	dirLoaded   bool
 	dirErr      string
 	entries     []remote.FileEntry
 	filePath    string
@@ -30,6 +31,7 @@ type deviceInspectorState struct {
 
 	statusToken   string
 	statusLoading bool
+	statusLoaded  bool
 	statusErr     string
 	status        remote.GitStatus
 	diffPath      string
@@ -42,6 +44,7 @@ type deviceInspectorState struct {
 
 	graphToken    string
 	graphLoading  bool
+	graphLoaded   bool
 	graphErr      string
 	commits       []remote.GitCommit
 	commitHash    string
@@ -73,11 +76,11 @@ func (ins *deviceInspectorState) nextToken(prefix string) string {
 }
 
 func (ins *deviceInspectorState) resetData() {
-	ins.dirPath, ins.dirToken, ins.dirLoading, ins.dirErr, ins.entries = "", "", false, "", nil
+	ins.dirPath, ins.dirToken, ins.dirLoading, ins.dirLoaded, ins.dirErr, ins.entries = "", "", false, false, "", nil
 	ins.filePath, ins.fileToken, ins.fileLoading, ins.fileErr, ins.fileContent = "", "", false, "", nil
-	ins.statusToken, ins.statusLoading, ins.statusErr, ins.status = "", false, "", remote.GitStatus{}
+	ins.statusToken, ins.statusLoading, ins.statusLoaded, ins.statusErr, ins.status = "", false, false, "", remote.GitStatus{}
 	ins.diffPath, ins.diffStaged, ins.diffToken, ins.diffLoading, ins.diffErr, ins.diffText, ins.diffTruncated = "", false, "", false, "", "", false
-	ins.graphToken, ins.graphLoading, ins.graphErr, ins.commits = "", false, "", nil
+	ins.graphToken, ins.graphLoading, ins.graphLoaded, ins.graphErr, ins.commits = "", false, false, "", nil
 	ins.commitHash, ins.commitToken, ins.commitLoading, ins.commitErr, ins.commitDetail = "", "", false, "", nil
 }
 
@@ -124,21 +127,21 @@ func (a *App) syncDeviceInspector(v *deviceView, force bool) {
 		if !slices.Contains(v.capabilities, remote.CapabilityFiles) {
 			return
 		}
-		if force || changed || (len(ins.entries) == 0 && !ins.dirLoading && ins.dirErr == "") {
+		if force || changed || (!ins.dirLoaded && !ins.dirLoading && ins.dirErr == "") {
 			a.requestDeviceFilesList(v, ins.dirPath)
 		}
 	case "changes":
 		if !slices.Contains(v.capabilities, remote.CapabilityGit) {
 			return
 		}
-		if force || changed || (!ins.statusLoading && ins.status.Branch == "" && len(ins.status.Changes) == 0 && ins.statusErr == "") {
+		if force || changed || (!ins.statusLoaded && !ins.statusLoading && ins.statusErr == "") {
 			a.requestDeviceGitStatus(v)
 		}
 	case "graph":
 		if !slices.Contains(v.capabilities, remote.CapabilityGit) {
 			return
 		}
-		if force || changed || (!ins.graphLoading && len(ins.commits) == 0 && ins.graphErr == "") {
+		if force || changed || (!ins.graphLoaded && !ins.graphLoading && ins.graphErr == "") {
 			a.requestDeviceGitGraph(v)
 		}
 	}
@@ -158,7 +161,7 @@ func (a *App) requestDeviceFilesList(v *deviceView, relPath string) {
 	ins.filePath, ins.fileToken, ins.fileLoading, ins.fileErr, ins.fileContent = "", "", false, "", nil
 	tok := ins.nextToken("flist")
 	ins.dirToken, ins.dirLoading, ins.dirErr = tok, true, ""
-	a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
+	if !a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
 		T:        "files-list",
 		Token:    tok,
 		Project:  proj,
@@ -168,7 +171,9 @@ func (a *App) requestDeviceFilesList(v *deviceView, relPath string) {
 		if err != nil && ins.dirToken == tok {
 			ins.dirLoading, ins.dirErr = false, err.Error()
 		}
-	})
+	}) {
+		ins.dirToken, ins.dirLoading, ins.dirErr = "", false, T("Device connection is busy")
+	}
 }
 
 func (a *App) requestDeviceFileRead(v *deviceView, relPath string) {
@@ -182,7 +187,7 @@ func (a *App) requestDeviceFileRead(v *deviceView, relPath string) {
 	ins := &v.inspector
 	tok := ins.nextToken("fread")
 	ins.filePath, ins.fileToken, ins.fileLoading, ins.fileErr, ins.fileContent = relPath, tok, true, "", nil
-	a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
+	if !a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
 		T:        "files-read",
 		Token:    tok,
 		Project:  proj,
@@ -192,7 +197,9 @@ func (a *App) requestDeviceFileRead(v *deviceView, relPath string) {
 		if err != nil && ins.fileToken == tok {
 			ins.fileLoading, ins.fileErr = false, err.Error()
 		}
-	})
+	}) {
+		ins.fileToken, ins.fileLoading, ins.fileErr = "", false, T("Device connection is busy")
+	}
 }
 
 func (a *App) requestDeviceGitStatus(v *deviceView) {
@@ -207,7 +214,7 @@ func (a *App) requestDeviceGitStatus(v *deviceView) {
 	ins.targetProject, ins.targetCheckout = proj, checkout
 	tok := ins.nextToken("gstat")
 	ins.statusToken, ins.statusLoading, ins.statusErr = tok, true, ""
-	a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
+	if !a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
 		T:        "git-status",
 		Token:    tok,
 		Project:  proj,
@@ -216,7 +223,9 @@ func (a *App) requestDeviceGitStatus(v *deviceView) {
 		if err != nil && ins.statusToken == tok {
 			ins.statusLoading, ins.statusErr = false, err.Error()
 		}
-	})
+	}) {
+		ins.statusToken, ins.statusLoading, ins.statusErr = "", false, T("Device connection is busy")
+	}
 }
 
 func (a *App) requestDeviceGitDiff(v *deviceView, relPath string, staged bool) {
@@ -230,7 +239,7 @@ func (a *App) requestDeviceGitDiff(v *deviceView, relPath string, staged bool) {
 	ins := &v.inspector
 	tok := ins.nextToken("gdiff")
 	ins.diffPath, ins.diffStaged, ins.diffToken, ins.diffLoading, ins.diffErr, ins.diffText, ins.diffTruncated = relPath, staged, tok, true, "", "", false
-	a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
+	if !a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
 		T:        "git-diff",
 		Token:    tok,
 		Project:  proj,
@@ -241,7 +250,9 @@ func (a *App) requestDeviceGitDiff(v *deviceView, relPath string, staged bool) {
 		if err != nil && ins.diffToken == tok {
 			ins.diffLoading, ins.diffErr = false, err.Error()
 		}
-	})
+	}) {
+		ins.diffToken, ins.diffLoading, ins.diffErr = "", false, T("Device connection is busy")
+	}
 }
 
 func (a *App) requestDeviceGitGraph(v *deviceView) {
@@ -256,7 +267,7 @@ func (a *App) requestDeviceGitGraph(v *deviceView) {
 	ins.targetProject, ins.targetCheckout = proj, checkout
 	tok := ins.nextToken("ggraph")
 	ins.graphToken, ins.graphLoading, ins.graphErr = tok, true, ""
-	a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
+	if !a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
 		T:        "git-graph",
 		Token:    tok,
 		Project:  proj,
@@ -266,7 +277,9 @@ func (a *App) requestDeviceGitGraph(v *deviceView) {
 		if err != nil && ins.graphToken == tok {
 			ins.graphLoading, ins.graphErr = false, err.Error()
 		}
-	})
+	}) {
+		ins.graphToken, ins.graphLoading, ins.graphErr = "", false, T("Device connection is busy")
+	}
 }
 
 func (a *App) requestDeviceGitCommit(v *deviceView, hash string) {
@@ -280,7 +293,7 @@ func (a *App) requestDeviceGitCommit(v *deviceView, hash string) {
 	ins := &v.inspector
 	tok := ins.nextToken("gcommit")
 	ins.commitHash, ins.commitToken, ins.commitLoading, ins.commitErr, ins.commitDetail = hash, tok, true, "", nil
-	a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
+	if !a.queueDevice(v, a.devices.run.ctx, []remote.Request{{
 		T:        "git-commit",
 		Token:    tok,
 		Project:  proj,
@@ -290,7 +303,9 @@ func (a *App) requestDeviceGitCommit(v *deviceView, hash string) {
 		if err != nil && ins.commitToken == tok {
 			ins.commitLoading, ins.commitErr = false, err.Error()
 		}
-	})
+	}) {
+		ins.commitToken, ins.commitLoading, ins.commitErr = "", false, T("Device connection is busy")
+	}
 }
 
 func (a *App) deviceInspectorMessage(v *deviceView, data json.RawMessage) {
@@ -305,7 +320,7 @@ func (a *App) deviceInspectorMessage(v *deviceView, data json.RawMessage) {
 		if json.Unmarshal(data, &r) != nil || r.HostID != v.target.ID || r.Epoch != v.epoch || r.Token != ins.dirToken {
 			return
 		}
-		ins.dirLoading, ins.dirErr, ins.entries = false, r.Error, r.Entries
+		ins.dirLoading, ins.dirLoaded, ins.dirErr, ins.entries = false, true, r.Error, r.Entries
 	case "files-read":
 		var r remote.FilesReadResponse
 		if json.Unmarshal(data, &r) != nil || r.HostID != v.target.ID || r.Epoch != v.epoch || r.Token != ins.fileToken {
@@ -321,7 +336,7 @@ func (a *App) deviceInspectorMessage(v *deviceView, data json.RawMessage) {
 		if json.Unmarshal(data, &r) != nil || r.HostID != v.target.ID || r.Epoch != v.epoch || r.Token != ins.statusToken {
 			return
 		}
-		ins.statusLoading, ins.statusErr, ins.status = false, r.Error, r.GitStatus
+		ins.statusLoading, ins.statusLoaded, ins.statusErr, ins.status = false, true, r.Error, r.GitStatus
 	case "git-diff":
 		var r remote.GitDiffResponse
 		if json.Unmarshal(data, &r) != nil || r.HostID != v.target.ID || r.Epoch != v.epoch || r.Token != ins.diffToken {
@@ -333,7 +348,7 @@ func (a *App) deviceInspectorMessage(v *deviceView, data json.RawMessage) {
 		if json.Unmarshal(data, &r) != nil || r.HostID != v.target.ID || r.Epoch != v.epoch || r.Token != ins.graphToken {
 			return
 		}
-		ins.graphLoading, ins.graphErr, ins.commits = false, r.Error, r.Commits
+		ins.graphLoading, ins.graphLoaded, ins.graphErr, ins.commits = false, true, r.Error, r.Commits
 	case "git-commit":
 		var r remote.GitCommitResponse
 		if json.Unmarshal(data, &r) != nil || r.HostID != v.target.ID || r.Epoch != v.epoch || r.Token != ins.commitToken {

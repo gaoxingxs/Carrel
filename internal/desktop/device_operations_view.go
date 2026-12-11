@@ -205,16 +205,37 @@ func (a *App) deviceTargetView(v *deviceView, e remote.DirectoryEntry) {
 				}))
 				return
 			}
-			modelSection(func() any { return []any{v.createCheckout, v.createAgent, slices.Clone(v.entries)} }, func() {
-				var choices []string
-				labels := map[string]string{}
+			type targetCheckoutSnap struct {
+				id, label string
+				missing   bool
+				launch    string
+			}
+			targetCheckouts := func() ([]remote.DirectoryEntry, []targetCheckoutSnap) {
 				var checkouts []remote.DirectoryEntry
+				var snaps []targetCheckoutSnap
 				for _, entry := range v.entries {
 					if entry.Kind == "checkout" && (e.Kind == "checkout" && entry.ID == e.ID || e.Kind == "project" && entry.Project == e.ID) {
 						checkouts = append(checkouts, entry)
-						choices = append(choices, entry.ID)
-						labels[entry.ID] = cmp.Or(entry.Branch, entry.Name, entry.ID)
+						snaps = append(snaps, targetCheckoutSnap{
+							id:      entry.ID,
+							label:   cmp.Or(entry.Branch, entry.Name, entry.ID),
+							missing: entry.Missing,
+							launch:  strings.Join(entry.Launch, "\x00"),
+						})
 					}
+				}
+				return checkouts, snaps
+			}
+			modelSection(func() any {
+				_, snaps := targetCheckouts()
+				return []any{v.createCheckout, v.createAgent, snaps}
+			}, func() {
+				checkouts, _ := targetCheckouts()
+				var choices []string
+				labels := map[string]string{}
+				for _, entry := range checkouts {
+					choices = append(choices, entry.ID)
+					labels[entry.ID] = cmp.Or(entry.Branch, entry.Name, entry.ID)
 				}
 				if !slices.ContainsFunc(checkouts, func(c remote.DirectoryEntry) bool { return c.ID == v.createCheckout }) {
 					v.createCheckout = ""
@@ -312,18 +333,20 @@ func (a *App) deviceNewChatView(v *deviceView) {
 				}), s.FontWeight(700), s.SingleLine(true))
 			})
 
-			modelSection(func() any {
-				return []any{v.createProject, v.createCheckout, v.newChatAgent, strings.TrimSpace(v.createPrompt) != "", slices.Clone(v.entries), slices.Clone(v.capabilities)}
-			}, func() {
-				// Build checkout choices across all non-General projects plus General ("No project").
-				type targetChoice struct {
-					id       string
-					label    string
-					project  string
-					checkout string
-					missing  bool
-					launch   []string
-				}
+			type targetChoice struct {
+				id       string
+				label    string
+				project  string
+				checkout string
+				missing  bool
+				launch   []string
+			}
+			type targetChoiceSnap struct {
+				id, label, project, checkout string
+				missing                      bool
+				launch                       string
+			}
+			buildChoices := func() ([]targetChoice, []targetChoiceSnap) {
 				projectNames := map[string]string{}
 				for _, e := range v.entries {
 					if e.Kind == "project" {
@@ -356,6 +379,25 @@ func (a *App) deviceNewChatView(v *deviceView) {
 						launch:   e.Launch,
 					})
 				}
+				snaps := make([]targetChoiceSnap, len(choices))
+				for i, c := range choices {
+					snaps[i] = targetChoiceSnap{
+						id:       c.id,
+						label:    c.label,
+						project:  c.project,
+						checkout: c.checkout,
+						missing:  c.missing,
+						launch:   strings.Join(c.launch, "\x00"),
+					}
+				}
+				return choices, snaps
+			}
+
+			modelSection(func() any {
+				_, snaps := buildChoices()
+				return []any{v.createProject, v.createCheckout, v.newChatAgent, snaps, slices.Clone(v.capabilities)}
+			}, func() {
+				choices, _ := buildChoices()
 
 				selectedID := v.createCheckout
 				if selectedID == "" && v.createProject != "" {
@@ -488,27 +530,28 @@ func (a *App) deviceNewChatView(v *deviceView) {
 						selectOptions(sel, pick, ids, func(id string) string { return labels[id] })
 
 						ui.Spacer()
-						hasPrompt := strings.TrimSpace(v.createPrompt) != ""
-						startLabel := T("Start session")
-						startIcon := "arrow"
-						if hasPrompt {
-							startLabel = T("Send")
-							startIcon = "send"
-						}
-						btn := ui.ButtonBase().Key("remote-new-chat-start").Label(startLabel).Disabled(modelValue(func() bool {
-							return !can() || cur.missing || v.newChatAgent == ""
-						})).Tooltip(modelValue(func() string { return a.deviceOperateBlockReason(v) })).Style(
-							s.Height(30), s.Padding(0, 12, 0, 14), s.Gap(6), s.Radius(15),
-							themeStyle(func() s.Attr { return s.Background(accent) }),
-							themeStyle(func() s.Attr { return s.TextColor(onAccent) }),
-							themeStyle(func() s.Attr { return s.Hover(s.Background(accentHover)) }),
-							themeStyle(func() s.Attr { return s.Pressed(s.Background(accentPressed)) }),
-							fade,
-						)
-						btn.Children(func() {
-							ui.Text(startLabel).Style(themeStyle(func() s.Attr { return s.FontSize(textSmall) }), s.FontWeight(500), s.SingleLine(true))
-							icon(startIcon).Style(s.Width(13), s.Height(13))
-						}).OnClick(modelAction(submit))
+						modelDynamic(func() bool { return strings.TrimSpace(v.createPrompt) != "" }, func(hasPrompt bool) {
+							startLabel := T("Start session")
+							startIcon := "arrow"
+							if hasPrompt {
+								startLabel = T("Send")
+								startIcon = "send"
+							}
+							btn := ui.ButtonBase().Key("remote-new-chat-start").Label(startLabel).Disabled(modelValue(func() bool {
+								return !can() || cur.missing || v.newChatAgent == ""
+							})).Tooltip(modelValue(func() string { return a.deviceOperateBlockReason(v) })).Style(
+								s.Height(30), s.Padding(0, 12, 0, 14), s.Gap(6), s.Radius(15),
+								themeStyle(func() s.Attr { return s.Background(accent) }),
+								themeStyle(func() s.Attr { return s.TextColor(onAccent) }),
+								themeStyle(func() s.Attr { return s.Hover(s.Background(accentHover)) }),
+								themeStyle(func() s.Attr { return s.Pressed(s.Background(accentPressed)) }),
+								fade,
+							)
+							btn.Children(func() {
+								ui.Text(startLabel).Style(themeStyle(func() s.Attr { return s.FontSize(textSmall) }), s.FontWeight(500), s.SingleLine(true))
+								icon(startIcon).Style(s.Width(13), s.Height(13))
+							}).OnClick(modelAction(submit))
+						})
 					})
 				})
 

@@ -553,7 +553,7 @@ func (h phoneHost) stopSessionObserved(ctx context.Context, op remote.Operation,
 				return result, observed.err
 			}
 			r.pid, r.started = observed.pid, observed.started
-			if r.pid <= 0 {
+			if r.pid <= 0 || runtime.GOOS == "windows" && r.started.IsZero() {
 				select {
 				case <-ctx.Done():
 					return result, ctx.Err()

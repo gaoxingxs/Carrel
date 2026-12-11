@@ -158,9 +158,10 @@ const gutter, paneGap = 8, 7
 // card is a panel lying on the ground: rounded, edged with a translucent
 // hairline, its content kept clear of the corners.
 func card(e ui.Element, ground *style.Color) ui.Element {
+	vibrant := ui.Current().Vibrancy()
 	e.Style(themeStyle(func() style.Attr {
 		c := *ground
-		if backdropMode != "off" && (ground == &bgCenter || ground == &bgSide) {
+		if vibrant.Get() && (ground == &bgCenter || ground == &bgSide) {
 			if dark {
 				c = c.Alpha(.78)
 			} else {

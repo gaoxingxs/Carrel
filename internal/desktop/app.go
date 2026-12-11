@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -163,54 +164,55 @@ type App struct {
 	coreStarting           int
 	coreRetiring           map[string]bool
 
-	state           workspace.State
-	lifecycle       map[string]bool // stable records currently starting/resuming
-	store           *workspace.Store
-	win             *mygo.Window
-	theme           *ui.Theme
-	systemDark      bool
-	lastBackdrop    mygo.Vibrancy
-	backdropSet     bool
-	ctx             context.Context
-	cancel          context.CancelFunc
-	closing         atomic.Bool
-	updates         chan func()
-	updateScheduled atomic.Bool
-	saves           chan workspace.State
-	saved           chan struct{}
-	historyJobs     chan historyWrite
-	historyPending  map[string][]byte
-	historyVersion  map[string]uint64
-	live            map[string]*liveSession
-	terminals       []workspace.Session
-	catalogRecords  []agents.Record
-	catalogLoaded   bool
-	discoveryRoots  *agents.Roots
-	catalogRefresh  chan struct{}
-	core            *hc.Client
-	coreFinished    map[string]hc.Terminal
-	ending          []*terminal.Terminal // local terminals closed but maybe not yet ended
-	coreVersion     string
-	coreRunning     bool     // connecting, connected or reconnecting
-	legacyKeys      []string // labelLegacy values of the terminals AgentDesk left for this workspace
-	coreErr         string   // why the last connection failed
-	install         coreInstall
-	coreServer      coreServer
-	installerArgv   []string // the installer; nil is the official one
-	agentsFound     map[string]bool
-	pathRefreshed   time.Time
-	focused         bool
-	badge           int
-	alertFn         func(id, title, body string) // nil in tests
-	phoneAlertFn    func(remote.Alert)           // test observer; production uses the remote server
-	alertDelay      time.Duration
-	alerting        map[string]bool
-	splitID         string // the terminal beside the one in front
-	splitPercent    float32
-	changeScope     string // "" the working tree, "session" the agent's own changes
-	review          sessionChanges
-	reviewRequest   uint64
-	reviewCancel    context.CancelFunc
+	state            workspace.State
+	lifecycle        map[string]bool // stable records currently starting/resuming
+	store            *workspace.Store
+	win              *mygo.Window
+	theme            *ui.Theme
+	systemDark       bool
+	lastBackdrop     mygo.Vibrancy
+	backdropSet      bool
+	generalScrollGen uint64
+	ctx              context.Context
+	cancel           context.CancelFunc
+	closing          atomic.Bool
+	updates          chan func()
+	updateScheduled  atomic.Bool
+	saves            chan workspace.State
+	saved            chan struct{}
+	historyJobs      chan historyWrite
+	historyPending   map[string][]byte
+	historyVersion   map[string]uint64
+	live             map[string]*liveSession
+	terminals        []workspace.Session
+	catalogRecords   []agents.Record
+	catalogLoaded    bool
+	discoveryRoots   *agents.Roots
+	catalogRefresh   chan struct{}
+	core             *hc.Client
+	coreFinished     map[string]hc.Terminal
+	ending           []*terminal.Terminal // local terminals closed but maybe not yet ended
+	coreVersion      string
+	coreRunning      bool     // connecting, connected or reconnecting
+	legacyKeys       []string // labelLegacy values of the terminals AgentDesk left for this workspace
+	coreErr          string   // why the last connection failed
+	install          coreInstall
+	coreServer       coreServer
+	installerArgv    []string // the installer; nil is the official one
+	agentsFound      map[string]bool
+	pathRefreshed    time.Time
+	focused          bool
+	badge            int
+	alertFn          func(id, title, body string) // nil in tests
+	phoneAlertFn     func(remote.Alert)           // test observer; production uses the remote server
+	alertDelay       time.Duration
+	alerting         map[string]bool
+	splitID          string // the terminal beside the one in front
+	splitPercent     float32
+	changeScope      string // "" the working tree, "session" the agent's own changes
+	review           sessionChanges
+	reviewRequest    uint64
+	reviewCancel     context.CancelFunc
 	// changeFolds are the folders folded in the change trees, by scope and
 	// path; foldsChanged counts their changes, for the trees kept.
 	changeFolds  map[string]bool
@@ -546,12 +548,17 @@ func Run(data, legacy, project, smoke string) error {
 		// show no flash of the other theme.
 		mygo.Theme.SetSource(themeSource(a.state.Theme))
 		startDark := a.state.Theme == "dark" || a.state.Theme == "" && mygo.Theme.IsDark()
-		ground := "#e8e8ec"
-		if startDark {
-			ground = "#09090b"
-		}
 		startVibrancy := backdropVibrancy(a.state.Backdrop)
-		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Carrel", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: ground, Vibrancy: startVibrancy, StateKey: "workspace", Content: ui.View(a.view)})
+		initVibrancy := startVibrancy
+		if runtime.GOOS == "windows" && initVibrancy == mygo.VibrancyNone {
+			// WS_EX_NOREDIRECTIONBITMAP is immutable after window creation on Windows.
+			// Initialize with a material and immediately switch off so runtime toggling works.
+			initVibrancy = mygo.VibrancyTabbed
+		}
+		a.win = mygo.NewWindow(mygo.WindowOptions{Title: "Carrel", Width: 1440, Height: 900, MinWidth: 1000, MinHeight: 640, TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: titleBarHeight, BackgroundColor: "light-dark(#e8e8ec, #09090b)", Vibrancy: initVibrancy, StateKey: "workspace", Content: ui.View(a.view)})
+		if initVibrancy != startVibrancy {
+			a.win.SetVibrancy(startVibrancy)
+		}
 		a.lastBackdrop, a.backdropSet = startVibrancy, true
 		a.syncAppIcon(startDark)
 		a.win.OnClose(a.beforeClose)

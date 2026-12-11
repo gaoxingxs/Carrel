@@ -147,27 +147,29 @@ func sharpenBitmapForSize(img *image.RGBA, size int) {
 	src := make([]uint8, len(img.Pix))
 	copy(src, img.Pix)
 	stride := img.Stride
-	clamp := func(v float64) uint8 {
+	clamp := func(v, maxVal float64) uint8 {
 		if v <= 0 {
 			return 0
 		}
-		if v >= 255 {
-			return 255
+		if v >= maxVal {
+			return uint8(maxVal)
 		}
 		return uint8(math.Round(v))
 	}
 	for y := 1; y < h-1; y++ {
 		for x := 1; x < w-1; x++ {
 			off := y*stride + x*4
-			if src[off+3] == 0 {
+			alpha := src[off+3]
+			if alpha == 0 {
 				continue
 			}
+			maxCh := float64(alpha)
 			for c := 0; c < 3; c++ {
 				center := float64(src[off+c])
 				blur := (float64(src[off-stride-4+c]) + 2*float64(src[off-stride+c]) + float64(src[off-stride+4+c]) +
 					2*float64(src[off-4+c]) + 4*center + 2*float64(src[off+4+c]) +
 					float64(src[off+stride-4+c]) + 2*float64(src[off+stride+c]) + float64(src[off+stride+4+c])) / 16.0
-				img.Pix[off+c] = clamp(center + amount*(center-blur))
+				img.Pix[off+c] = clamp(center+amount*(center-blur), maxCh)
 			}
 		}
 	}
