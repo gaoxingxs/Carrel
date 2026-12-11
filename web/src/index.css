@@ -118,11 +118,18 @@
 html,
 body {
   height: 100%;
+  width: 100%;
   margin: 0;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--canvas);
   color: var(--fg);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+}
+
+body {
+  position: fixed;
+  inset: 0;
 }
 
 :root {

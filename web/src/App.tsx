@@ -82,21 +82,30 @@ export function App() {
     const vv = window.visualViewport;
     if (!vv) return;
     let raf = 0;
+    let lastH = -1;
+    let lastTop = -1;
+    let lastKb = false;
     const sync = () => {
       raf = 0;
       const root = document.documentElement;
       const h = Math.max(200, Math.round(vv.height));
       const top = Math.max(0, Math.round(vv.offsetTop));
-      root.style.setProperty("--app-height", `${h}px`);
-      root.style.setProperty("--app-top", `${top}px`);
-      const keyboardOpen = window.innerHeight - vv.height > 100;
-      if (keyboardOpen) {
-        root.dataset.keyboard = "open";
-      } else {
-        delete root.dataset.keyboard;
+      if (Math.abs(h - lastH) >= 2) {
+        lastH = h;
+        root.style.setProperty("--app-height", `${h}px`);
       }
-      if (top > 0) {
-        window.scrollTo(0, 0);
+      if (Math.abs(top - lastTop) >= 2) {
+        lastTop = top;
+        root.style.setProperty("--app-top", `${top}px`);
+      }
+      const keyboardOpen = window.innerHeight - vv.height > 100;
+      if (keyboardOpen !== lastKb) {
+        lastKb = keyboardOpen;
+        if (keyboardOpen) {
+          root.dataset.keyboard = "open";
+        } else {
+          delete root.dataset.keyboard;
+        }
       }
     };
     const schedule = () => {

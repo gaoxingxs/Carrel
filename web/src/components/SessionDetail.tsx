@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   FolderGit2,
+  Loader2,
   MessageSquare,
   Play,
   Square,
@@ -17,6 +18,7 @@ import {
 import { marked, Renderer } from "marked";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { attachTerminalTouchScroll } from "../core/terminalTouchScroll";
 import { useTheme } from "../core/theme";
 import type { ChatItem, ChatToolCall } from "../core/types";
 import { subscribeTerminal, useCarrelStore } from "../store/useCarrelStore";
@@ -283,8 +285,11 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
     fit.fit();
     let lastCols = term.cols;
     let lastRows = term.rows;
+    let lastWidth = el.clientWidth;
     let lastHeight = el.clientHeight;
     resizeTerminal(sessionId, lastCols, lastRows);
+
+    const detachTouchScroll = attachTerminalTouchScroll(term, el);
 
     const dataDisp = term.onData((data) => {
       sendTerminalInput(sessionId, data);
@@ -295,9 +300,10 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
     });
 
     let raf = 0;
-    const syncSize = () => {
-      raf = 0;
+    let heightTimer: number | null = null;
+    const applyFit = () => {
       try {
+        const nextWidth = el.clientWidth;
         const nextHeight = el.clientHeight;
         fit.fit();
         if (term.cols !== lastCols || term.rows !== lastRows) {
@@ -308,19 +314,42 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
         if (nextHeight < lastHeight) {
           term.scrollToBottom();
         }
+        lastWidth = nextWidth;
         lastHeight = nextHeight;
       } catch {
         // ignore
       }
     };
     const ro = new ResizeObserver(() => {
-      if (!raf) raf = window.requestAnimationFrame(syncSize);
+      const widthChanged = Math.abs(el.clientWidth - lastWidth) > 2;
+      if (widthChanged) {
+        if (heightTimer !== null) {
+          window.clearTimeout(heightTimer);
+          heightTimer = null;
+        }
+        if (!raf) {
+          raf = window.requestAnimationFrame(() => {
+            raf = 0;
+            applyFit();
+          });
+        }
+        return;
+      }
+      // Height-only changes (e.g. mobile soft keyboard sliding open/closed):
+      // debounce slightly so the terminal does not thrash/jitter mid-animation.
+      if (heightTimer !== null) window.clearTimeout(heightTimer);
+      heightTimer = window.setTimeout(() => {
+        heightTimer = null;
+        applyFit();
+      }, 120);
     });
     ro.observe(el);
 
     return () => {
       if (raf) window.cancelAnimationFrame(raf);
+      if (heightTimer !== null) window.clearTimeout(heightTimer);
       ro.disconnect();
+      detachTouchScroll();
       unsub();
       dataDisp.dispose();
       term.dispose();
@@ -431,6 +460,9 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
       (sessionMeta?.terminalId ? s.promptBySession[sessionMeta.terminalId] || null : null)
     );
   });
+  const pendingOp = useCarrelStore((s) =>
+    selectedSessionId ? s.pendingSessionOp[selectedSessionId] : undefined
+  );
 
   useEffect(() => {
     if (selectedView === "chat" && scrollRef.current) {
@@ -527,6 +559,7 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
+            disabled={Boolean(pendingOp)}
             onClick={() =>
               stopOrResumeSession(
                 sessionMeta.running ? "stop" : "resume",
@@ -534,10 +567,21 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
                 sessionMeta.runId
               )
             }
-            title={sessionMeta.running ? "停止" : "继续"}
-            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--elevated)] text-[var(--fg)] transition-colors hover:border-[var(--border-strong)]"
+            title={
+              pendingOp === "stop"
+                ? "正在停止…"
+                : pendingOp === "resume"
+                  ? "正在恢复…"
+                  : sessionMeta.running
+                    ? "停止"
+                    : "继续"
+            }
+            aria-busy={Boolean(pendingOp)}
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--elevated)] text-[var(--fg)] transition-colors hover:border-[var(--border-strong)] disabled:opacity-60"
           >
-            {sessionMeta.running ? (
+            {pendingOp ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : sessionMeta.running ? (
               <Square className="h-3.5 w-3.5 fill-current" />
             ) : (
               <Play className="h-3.5 w-3.5 fill-current" />

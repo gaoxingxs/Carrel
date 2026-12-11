@@ -59,6 +59,7 @@ let dirPage: {
 
 const terminalListeners = new Map<string, Set<TerminalListener>>();
 const pendingRpc = new Map<string, { resolve: (msg: Record<string, unknown>) => void; reject: (err: Error) => void }>();
+const pendingOpBySeq = new Map<number, { sessionId: string; action: "stop" | "resume"; timer: number }>();
 
 export function subscribeTerminal(sessionId: string, fn: TerminalListener): () => void {
   let set = terminalListeners.get(sessionId);
@@ -154,6 +155,7 @@ interface CarrelStore {
 
   chatBySession: Record<string, ChatItem[]>;
   promptBySession: Record<string, AgentPrompt | null>;
+  pendingSessionOp: Record<string, "stop" | "resume">;
   inspector: InspectorState;
   toastText: string | null;
 
@@ -224,6 +226,10 @@ function teardownLink() {
     p.reject(new Error("连接已重置"));
   }
   pendingRpc.clear();
+  for (const [, op] of pendingOpBySeq) {
+    window.clearTimeout(op.timer);
+  }
+  pendingOpBySeq.clear();
   if (activeLink) {
     try {
       activeLink.send({ t: "close" });
@@ -442,6 +448,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
 
   chatBySession: {},
   promptBySession: {},
+  pendingSessionOp: {},
   inspector: emptyInspector(),
   toastText: null,
 
@@ -527,6 +534,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
       selectedSessionId: null,
       chatBySession: {},
       promptBySession: {},
+      pendingSessionOp: {},
       capabilities: [],
       role: "",
       inspector: emptyInspector(),
@@ -738,8 +746,26 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
                 opWaterReady = true;
                 return;
               }
-              if (msg.state === "succeeded" && typeof msg.sessionId === "string" && msg.sessionId) {
-                get().selectSession(msg.sessionId);
+              const seq = typeof msg.sequence === "number" ? msg.sequence : null;
+              const done = msg.state === "succeeded" || msg.state === "failed";
+              if (done && seq !== null) {
+                const pending = pendingOpBySeq.get(seq);
+                if (pending) {
+                  window.clearTimeout(pending.timer);
+                  pendingOpBySeq.delete(seq);
+                  set((st) => {
+                    if (!st.pendingSessionOp[pending.sessionId]) return st;
+                    const next = { ...st.pendingSessionOp };
+                    delete next[pending.sessionId];
+                    return { pendingSessionOp: next };
+                  });
+                }
+              }
+              if (msg.state === "succeeded") {
+                if (activeLink) requestDirectoryPage(activeLink);
+                if (typeof msg.sessionId === "string" && msg.sessionId) {
+                  get().selectSession(msg.sessionId);
+                }
               } else if (msg.state === "failed" && typeof msg.error === "string" && msg.error) {
                 get().showToast(`操作失败：${msg.error}`);
               }
@@ -755,7 +781,9 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
             activeLink = null;
             clearTimers();
             resetProtocolState();
-            set({ connState: "offline" });
+            for (const [, op] of pendingOpBySeq) window.clearTimeout(op.timer);
+            pendingOpBySeq.clear();
+            set({ connState: "offline", pendingSessionOp: {} });
             const delay = Math.min(12000, 1200 * Math.pow(1.6, attempt++));
             reconnectTimer = window.setTimeout(() => openOnce(null), delay);
           },
@@ -1335,6 +1363,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
 
   stopOrResumeSession(action, sessionId, runId) {
     if (!activeLink) return false;
+    if (get().pendingSessionOp[sessionId]) return false;
     if (!opWaterReady) {
       get().showToast("正在同步设备操作序号，请稍后再试");
       return false;
@@ -1345,7 +1374,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
       sessionId,
       runId: runId || undefined,
     };
-    return activeLink.send({
+    const ok = activeLink.send({
       t: "operate",
       hostId: activeHostId,
       serverEpoch: activeServerEpoch,
@@ -1353,5 +1382,21 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
       digest: operationDigest(operation),
       operation,
     });
+    if (ok) {
+      const timer = window.setTimeout(() => {
+        pendingOpBySeq.delete(sequence);
+        set((st) => {
+          if (!st.pendingSessionOp[sessionId]) return st;
+          const next = { ...st.pendingSessionOp };
+          delete next[sessionId];
+          return { pendingSessionOp: next };
+        });
+      }, 15000);
+      pendingOpBySeq.set(sequence, { sessionId, action, timer });
+      set((st) => ({
+        pendingSessionOp: { ...st.pendingSessionOp, [sessionId]: action },
+      }));
+    }
+    return ok;
   },
 }));
