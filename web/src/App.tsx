@@ -208,20 +208,22 @@ export function App() {
       const committed = dx >= triggerDx || (g.vx >= 0.45 && dx >= 32);
       if (committed) {
         if (!reducedMotion() && typeof target.animate === "function") {
-          anim = target.animate(
+          const slideOut = target.animate(
             [
               { transform: `translate3d(${dx}px, 0, 0)` },
               { transform: `translate3d(${window.innerWidth}px, 0, 0)` },
             ],
             { duration: 170, easing: "cubic-bezier(.32, .72, 0, 1)", fill: "forwards" }
           );
-          anim.onfinish = () => {
+          anim = slideOut;
+          slideOut.onfinish = () => {
             anim = null;
+            slideOut.cancel();
             resetTarget();
             selectSession(null);
           };
-          anim.oncancel = () => {
-            anim = null;
+          slideOut.oncancel = () => {
+            if (anim === slideOut) anim = null;
             resetTarget();
           };
         } else {
@@ -543,7 +545,7 @@ export function App() {
           /* MOBILE SINGLE-PANE (< 768px) */
           <div className="relative flex min-h-0 flex-1 flex-col">
             {selectedSessionId ? (
-              <>
+              <div key="mobile-detail-pane" className="relative flex min-h-0 flex-1 flex-col">
                 <div
                   ref={edgeBackRef}
                   aria-hidden="true"
@@ -559,9 +561,9 @@ export function App() {
                     onToggleInspector={() => setInspectorOpen(true)}
                   />
                 </div>
-              </>
+              </div>
             ) : (
-              <>
+              <div key="mobile-list-pane" className="relative flex min-h-0 flex-1 flex-col">
                 <div className="min-h-0 flex-1">
                   <SessionList
                     mode={mobileTab}
@@ -606,7 +608,7 @@ export function App() {
                     })}
                   </div>
                 </div>
-              </>
+              </div>
             )}
 
             {/* Mobile Vaul Remote Inspector Drawer */}
