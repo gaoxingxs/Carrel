@@ -2,6 +2,7 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   AlertTriangle,
   ChevronDown,
+  ChevronLeft,
   ExternalLink,
   FolderGit2,
   Laptop,
@@ -12,7 +13,7 @@ import {
   Sun,
   Terminal,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Drawer } from "vaul";
 import { useShallow } from "zustand/react/shallow";
 import { AddDeviceSheet } from "./components/AddDeviceSheet";
@@ -70,6 +71,8 @@ export function App() {
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true
   );
+  const mobileDetailRef = useRef<HTMLDivElement | null>(null);
+  const edgeBackRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 768px)");
@@ -77,6 +80,180 @@ export function App() {
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
+
+  // Mobile left-edge swipe back from session detail to session list.
+  useEffect(() => {
+    if (isDesktop || !selectedSessionId || inspectorOpen || switcherOpen || addDeviceOpen || newSessionOpen) {
+      return;
+    }
+    const target = mobileDetailRef.current;
+    const indicator = edgeBackRef.current;
+    if (!target || !indicator) return;
+
+    const EDGE_WIDTH = 36;
+    const SLOP = 10;
+    const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+    let swipe: {
+      id: number;
+      startX: number;
+      startY: number;
+      lastX: number;
+      lastTime: number;
+      vx: number;
+      locked: boolean;
+    } | null = null;
+    let anim: Animation | null = null;
+
+    const hideIndicator = () => {
+      indicator.style.display = "none";
+      indicator.style.opacity = "";
+      indicator.style.transform = "";
+      indicator.dataset.ready = "false";
+    };
+
+    const resetTarget = () => {
+      target.style.transform = "";
+      target.style.boxShadow = "";
+      target.style.willChange = "";
+    };
+
+    const cancelSwipe = () => {
+      if (!swipe) return;
+      swipe = null;
+      hideIndicator();
+      resetTarget();
+    };
+
+    const onTouchStart = (ev: TouchEvent) => {
+      if (anim) {
+        anim.cancel();
+        anim = null;
+      }
+      swipe = null;
+      if (ev.touches.length !== 1) return;
+      if (window.getSelection?.()?.toString()) return;
+      const t = ev.touches[0];
+      if (t.clientX > EDGE_WIDTH) return;
+      const now = typeof ev.timeStamp === "number" && ev.timeStamp > 0 ? ev.timeStamp : performance.now();
+      swipe = {
+        id: t.identifier,
+        startX: t.clientX,
+        startY: t.clientY,
+        lastX: t.clientX,
+        lastTime: now,
+        vx: 0,
+        locked: false,
+      };
+    };
+
+    const onTouchMove = (ev: TouchEvent) => {
+      if (!swipe) return;
+      if (ev.touches.length !== 1) {
+        cancelSwipe();
+        return;
+      }
+      const t = ev.touches[0];
+      if (t.identifier !== swipe.id) return;
+      const dx = t.clientX - swipe.startX;
+      const dy = t.clientY - swipe.startY;
+      if (!swipe.locked) {
+        if (Math.abs(dy) >= SLOP && Math.abs(dy) >= Math.abs(dx)) {
+          swipe = null;
+          return;
+        }
+        if (dx < SLOP || dx <= Math.abs(dy) * 1.25) return;
+        if (!ev.cancelable) {
+          swipe = null;
+          return;
+        }
+        swipe.locked = true;
+        const top = Math.max(80, Math.min(window.innerHeight - 80, swipe.startY));
+        indicator.style.top = `${top}px`;
+        indicator.style.display = "flex";
+        target.style.boxShadow = "-8px 0 28px rgba(0, 0, 0, 0.28)";
+        target.style.willChange = "transform";
+      }
+      if (ev.cancelable) ev.preventDefault();
+      const clampedDx = Math.max(0, dx);
+      const now = typeof ev.timeStamp === "number" && ev.timeStamp > 0 ? ev.timeStamp : performance.now();
+      const dt = now - swipe.lastTime;
+      if (dt >= 4) {
+        swipe.vx = (t.clientX - swipe.lastX) / dt;
+        swipe.lastX = t.clientX;
+        swipe.lastTime = now;
+      }
+      const triggerDx = Math.min(88, window.innerWidth * 0.28);
+      const progress = Math.min(1, clampedDx / triggerDx);
+      indicator.dataset.ready = progress >= 1 ? "true" : "false";
+      indicator.style.opacity = String(Math.min(1, progress * 1.25));
+      indicator.style.transform = `translate3d(${Math.min(clampedDx * 0.45, 42)}px, -50%, 0) scale(${0.82 + 0.18 * progress})`;
+      target.style.transform = `translate3d(${clampedDx}px, 0, 0)`;
+    };
+
+    const onTouchEnd = (ev: TouchEvent) => {
+      const g = swipe;
+      swipe = null;
+      if (!g || !g.locked) return;
+      hideIndicator();
+      const changed = Array.from(ev.changedTouches || []).find((x) => x.identifier === g.id);
+      const dx = Math.max(0, (changed ? changed.clientX : g.lastX) - g.startX);
+      const triggerDx = Math.min(88, window.innerWidth * 0.28);
+      const committed = dx >= triggerDx || (g.vx >= 0.45 && dx >= 32);
+      if (committed) {
+        if (!reducedMotion() && typeof target.animate === "function") {
+          anim = target.animate(
+            [
+              { transform: `translate3d(${dx}px, 0, 0)` },
+              { transform: `translate3d(${window.innerWidth}px, 0, 0)` },
+            ],
+            { duration: 170, easing: "cubic-bezier(.32, .72, 0, 1)", fill: "forwards" }
+          );
+          anim.onfinish = () => {
+            anim = null;
+            resetTarget();
+            selectSession(null);
+          };
+          anim.oncancel = () => {
+            anim = null;
+            resetTarget();
+          };
+        } else {
+          resetTarget();
+          selectSession(null);
+        }
+        return;
+      }
+      if (dx > 0 && !reducedMotion() && typeof target.animate === "function") {
+        anim = target.animate(
+          [
+            { transform: `translate3d(${dx}px, 0, 0)` },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { duration: 200, easing: "cubic-bezier(.32, .72, 0, 1)" }
+        );
+        anim.onfinish = anim.oncancel = () => {
+          anim = null;
+          resetTarget();
+        };
+      } else {
+        resetTarget();
+      }
+    };
+
+    target.addEventListener("touchstart", onTouchStart, { passive: true });
+    target.addEventListener("touchmove", onTouchMove, { passive: false });
+    target.addEventListener("touchend", onTouchEnd, { passive: true });
+    target.addEventListener("touchcancel", cancelSwipe, { passive: true });
+    return () => {
+      if (anim) anim.cancel();
+      hideIndicator();
+      resetTarget();
+      target.removeEventListener("touchstart", onTouchStart);
+      target.removeEventListener("touchmove", onTouchMove);
+      target.removeEventListener("touchend", onTouchEnd);
+      target.removeEventListener("touchcancel", cancelSwipe);
+    };
+  }, [isDesktop, selectedSessionId, inspectorOpen, switcherOpen, addDeviceOpen, newSessionOpen, selectSession]);
 
   useEffect(() => {
     const vv = window.visualViewport;
@@ -340,10 +517,23 @@ export function App() {
           /* MOBILE SINGLE-PANE (< 768px) */
           <div className="relative flex min-h-0 flex-1 flex-col">
             {selectedSessionId ? (
-              <SessionDetail
-                onBackMobile={() => selectSession(null)}
-                onToggleInspector={() => setInspectorOpen(true)}
-              />
+              <>
+                <div
+                  ref={edgeBackRef}
+                  aria-hidden="true"
+                  data-ready="false"
+                  style={{ display: "none" }}
+                  className="pointer-events-none fixed -left-[34px] top-1/2 z-40 h-9 w-9 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--surface)]/90 text-[var(--fg)] shadow-lg backdrop-blur-md transition-colors data-[ready=true]:border-transparent data-[ready=true]:bg-[var(--accent)] data-[ready=true]:text-[var(--on-accent)]"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </div>
+                <div ref={mobileDetailRef} className="flex min-h-0 flex-1 flex-col bg-[var(--canvas)]">
+                  <SessionDetail
+                    onBackMobile={() => selectSession(null)}
+                    onToggleInspector={() => setInspectorOpen(true)}
+                  />
+                </div>
+              </>
             ) : (
               <>
                 <div className="min-h-0 flex-1">

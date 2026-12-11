@@ -146,6 +146,7 @@ interface CarrelStore {
   mixedContentURL: string | null;
 
   directory: DirectoryEntry[];
+  directoryLoaded: boolean;
   boardAgents: BoardAgent[];
   selectedSessionId: string | null;
   selectedView: "chat" | "terminal";
@@ -439,6 +440,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
   mixedContentURL: null,
 
   directory: [],
+  directoryLoaded: false,
   boardAgents: [],
   selectedSessionId: null,
   selectedView: "chat",
@@ -530,6 +532,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
         ? `${target.endpoint}/#k=${target.key}${pairingCode ? `&c=${pairingCode}` : ""}`
         : null,
       directory: [],
+      directoryLoaded: false,
       boardAgents: [],
       selectedSessionId: null,
       chatBySession: {},
@@ -572,7 +575,10 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
 
             if (t === "board") {
               const agents = Array.isArray(msg.agents) ? (msg.agents as BoardAgent[]) : [];
-              set({ boardAgents: agents });
+              set((st) => ({
+                boardAgents: agents,
+                directoryLoaded: st.directoryLoaded || !st.capabilities.includes("directory/1"),
+              }));
               return;
             }
 
@@ -641,7 +647,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
                     nextInsp.checkoutId = "";
                   }
                 }
-                return { directory: merged, selectedSessionId: nextSel, inspector: nextInsp };
+                return { directory: merged, directoryLoaded: true, selectedSessionId: nextSel, inspector: nextInsp };
               });
               return;
             }
