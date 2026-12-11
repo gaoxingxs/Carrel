@@ -236,7 +236,7 @@ func (v *deviceView) rebuildRows() {
 
 func (a *App) devicePicker() {
 	d := &a.devices
-	modelSection(func() any { return []any{d.choice, slices.Clone(d.targets)} }, func() {
+	modelSection(func() []remote.Target { return slices.Clone(d.targets) }, func() {
 		values := []string{""}
 		for _, t := range d.targets {
 			values = append(values, t.ID)
@@ -291,7 +291,7 @@ func (a *App) devicePicker() {
 					}), fade).Children(content).
 					Tooltip(modelValue(func() string { return name(d.selected) })).
 					OnChange(modelAction(func() { a.selectDevice(d.choice) }))
-				selectOptions(sel, d.choice, values, name)
+				selectOptionsFunc(sel, func() string { return d.choice }, values, name)
 			}
 			iconButton("add-device", "plus", T("Add device")).Disabled(modelValue(func() bool {
 				return !d.loaded || d.store == nil || d.busy
@@ -590,8 +590,10 @@ func (a *App) deviceSidebar(v *deviceView) {
 		ui.Text("●").Style(themeStyle(func() s.Attr {
 			return s.FontSize(textMicro)
 		}), s.Dynamic(func() s.Attr {
-			currentModel().appearance.Get()
-			switch modelValue(func() remote.ConnectionState { return v.state }).Get() {
+			m := currentModel()
+			m.appearance.Get()
+			m.version.Get()
+			switch v.state {
 			case remote.ConnectionOnline:
 				return s.TextColor(green)
 			case remote.ConnectionConnecting:
@@ -887,8 +889,10 @@ func (a *App) deviceCenter(v *deviceView) {
 						s.FontWeight(600), s.Grow(1), s.MinWidth(0), s.SingleLine(true),
 					)
 					ui.Box().Style(s.Height(20), s.Padding(0, 8), s.Radius(10), s.Dynamic(func() s.Attr {
-						currentModel().appearance.Get()
-						if modelValue(func() bool { return v.selectedEntry().State == "running" }).Get() {
+						m := currentModel()
+						m.appearance.Get()
+						m.version.Get()
+						if v.selectedEntry().State == "running" {
 							return s.Background(green.Alpha(.14))
 						}
 						return s.Background(fg.Alpha(.06))
@@ -896,8 +900,10 @@ func (a *App) deviceCenter(v *deviceView) {
 						ui.Text(modelValue(func() string { return deviceSessionState(v.selectedEntry().State) })).Style(
 							themeStyle(func() s.Attr { return s.FontSize(textSmall) }),
 							s.Dynamic(func() s.Attr {
-								currentModel().appearance.Get()
-								if modelValue(func() bool { return v.selectedEntry().State == "running" }).Get() {
+								m := currentModel()
+								m.appearance.Get()
+								m.version.Get()
+								if v.selectedEntry().State == "running" {
 									return s.TextColor(green)
 								}
 								return s.TextColor(muted)

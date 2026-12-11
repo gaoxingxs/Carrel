@@ -214,7 +214,12 @@ func dropdownOf(key string, selected *string, values []string, name func(string)
 }
 
 func selectOptions(sel *ui.SelectParts[string], selected string, values []string, name func(string) string) {
+	selectOptionsFunc(sel, func() string { return selected }, values, name)
+}
+
+func selectOptionsFunc(sel *ui.SelectParts[string], selected func() string, values []string, name func(string) string) {
 	sel.Popup(func(panel ui.Element) {
+		current := selected()
 		popoverLook(panel).Style(style.Margin(4, 0, 0, 0))
 		ui.ScrollView().Key("options").Style(style.MaxHeight(280)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(1)).Children(func() {
@@ -231,7 +236,7 @@ func selectOptions(sel *ui.SelectParts[string], selected string, values []string
 						ui.Text(name(opt)).Style(themeStyle(func() style.Attr {
 							return style.FontSize(textBody)
 						}), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
-						if opt == selected {
+						if opt == current {
 							icon("check").Style(style.Width(14), style.Height(14), themeStyle(func() style.Attr {
 								return style.TextColor(accentInk)
 							}))

@@ -26,10 +26,11 @@ type appearanceKey struct {
 	dark     bool
 	palette  string
 	backdrop string
+	vibrant  bool
 	size     float32
 }
 
-func appearance() appearanceKey { return appearanceKey{dark, paletteID, backdropMode, textBase} }
+func appearance() appearanceKey { return appearanceKey{dark, paletteID, backdropMode, vibrancyActive, textBase} }
 
 var windowModels = map[*ui.Context]*viewModel{}
 

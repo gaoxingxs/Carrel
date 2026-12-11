@@ -27,6 +27,13 @@ func (a *App) view() {
 	a.drainUpdates()
 	a.prepareView()
 	vibrant := c.Vibrancy()
+	vibrancyActive = vibrant.Get()
+	ui.Watch(vibrant.Get, func(on, prev bool) {
+		if on != prev {
+			vibrancyActive = on
+			model.appearance.Set(appearance())
+		}
+	})
 	c.Root().Style(style.Dynamic(func() style.Attr {
 		if vibrant.Get() {
 			return style.Background(style.Transparent)
@@ -155,13 +162,16 @@ const titleBarHeight = 42
 // split panes where the unseen resize handle sits.
 const gutter, paneGap = 8, 7
 
+// vibrancyActive mirrors ui.Current().Vibrancy() via a single root watch in
+// a.view() so rebuilt child cards/tabs do not accumulate signal subscriptions.
+var vibrancyActive bool
+
 // card is a panel lying on the ground: rounded, edged with a translucent
 // hairline, its content kept clear of the corners.
 func card(e ui.Element, ground *style.Color) ui.Element {
-	vibrant := ui.Current().Vibrancy()
 	e.Style(themeStyle(func() style.Attr {
 		c := *ground
-		if vibrant.Get() && (ground == &bgCenter || ground == &bgSide) {
+		if vibrancyActive && (ground == &bgCenter || ground == &bgSide) {
 			if dark {
 				c = c.Alpha(.78)
 			} else {
