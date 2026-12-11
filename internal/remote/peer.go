@@ -52,6 +52,7 @@ type peer struct {
 	role         string
 	visible      atomic.Bool
 	questionBusy atomic.Bool
+	inspectorSem chan struct{}
 	roleChanged  chan struct{}
 	// views are what the phone looks at besides the board; the reader
 	// goroutine alone changes them.
@@ -70,7 +71,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 	ws.SetReadLimit(inMax)
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &peer{s: s, ws: ws, out: make(chan []byte, queueSize), ctx: ctx, cancel: cancel, roleChanged: make(chan struct{}), views: views{typed: make(chan struct{}, 1)}}
+	p := &peer{s: s, ws: ws, out: make(chan []byte, queueSize), ctx: ctx, cancel: cancel, inspectorSem: make(chan struct{}, 4), roleChanged: make(chan struct{}), views: views{typed: make(chan struct{}, 1)}}
 	s.mu.Lock()
 	p.epoch = s.epoch
 	s.mu.Unlock()

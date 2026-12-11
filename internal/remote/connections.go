@@ -50,7 +50,7 @@ func NormalizeEndpoint(raw string) (string, error) {
 		return "", errors.New("use the device's http:// or https:// address without credentials or extra paths")
 	}
 	host, port := strings.ToLower(u.Hostname()), u.Port()
-	if strings.ContainsAny(host, "\\\t\r\n #?%") || strings.HasSuffix(u.Host, ":") {
+	if strings.ContainsAny(host, "\\\t\r\n #?%*") || strings.HasSuffix(u.Host, ":") {
 		return "", errors.New("invalid device address")
 	}
 	if port != "" {
@@ -86,7 +86,7 @@ func ParsePairingLink(raw string) (Pairing, error) {
 	if err != nil || len(key) != 32 || len(code) != 6 || strings.IndexFunc(code, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
 		return Pairing{}, errors.New("invalid pairing key or code")
 	}
-	if _, ok := fragment["e"]; ok && len(fragment["e"]) != 1 {
+	if vals, ok := fragment["e"]; ok && (len(vals) != 1 || strings.TrimSpace(vals[0]) == "") {
 		return Pairing{}, errors.New("invalid pairing endpoint")
 	}
 	rawEndpoint := fragment.Get("e")

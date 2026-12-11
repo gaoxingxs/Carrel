@@ -144,7 +144,7 @@ func (s *Server) sameSite(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	if s.allowedHost(u.Host) {
+	if (u.Scheme == "http" || u.Scheme == "https") && s.allowedHost(u.Host) {
 		return true
 	}
 	norm, err := NormalizeEndpoint(origin)

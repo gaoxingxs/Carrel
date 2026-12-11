@@ -112,9 +112,11 @@ function isLoopbackHTTP(endpoint) {
 function canSwitchInPlace(target) {
   if (!target?.endpoint) return false;
   if (target.endpoint === location.origin) return true;
+  // An embedded desktop server sends a single-origin CSP (connect-src 'self' ws(s)://<host>),
+  // so only a hosted shell (whose origin is not a paired desktop endpoint) can switch cross-origin in place.
+  if (devices?.entries?.some(e => e.endpoint === location.origin)) return false;
   if (location.protocol === "https:") return target.endpoint.startsWith("https://") || isLoopbackHTTP(target.endpoint);
-  // Hosted local dev HTTP shell or matching origin can connect directly; an
-  // embedded desktop HTTP page only switches in place for same-origin targets.
+  // Hosted local dev HTTP shell or matching origin can connect directly.
   return isLoopbackHTTP(location.origin) && (target.endpoint.startsWith("https://") || isLoopbackHTTP(target.endpoint));
 }
 
@@ -154,6 +156,9 @@ function leaveDevice() {
 }
 
 function switchDeviceInPlace(target, pairingCode = null) {
+  if (devices?.entries?.some(e => e.endpoint === target.endpoint && e.key !== target.key)) {
+    throw new Error("deviceIdentityChanged");
+  }
   if (!saveView()) throw new Error("deviceStateFailed");
   leaveDevice();
   board = null;

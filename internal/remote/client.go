@@ -270,6 +270,10 @@ func (c *Client) Send(ctx context.Context, generation uint64, r Request) error {
 		capability = CapabilityOperations
 	case "question", "answer-question":
 		capability = CapabilityQuestions
+	case "files-list", "files-read":
+		capability = CapabilityFiles
+	case "git-status", "git-diff", "git-graph", "git-commit":
+		capability = CapabilityGit
 	}
 	if capability != "" && !slices.Contains(l.welcome.Capabilities, capability) {
 		return ErrUnsupportedCapability

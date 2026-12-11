@@ -61,11 +61,12 @@ type GitCommit struct {
 }
 
 type GitCommitDetail struct {
-	Hash    string      `json:"hash"`
-	Message string      `json:"message,omitempty"`
-	Email   string      `json:"email,omitempty"`
-	Files   []GitChange `json:"files,omitempty"`
-	Diff    string      `json:"diff,omitempty"`
+	Hash      string      `json:"hash"`
+	Message   string      `json:"message,omitempty"`
+	Email     string      `json:"email,omitempty"`
+	Files     []GitChange `json:"files,omitempty"`
+	Diff      string      `json:"diff,omitempty"`
+	Truncated bool        `json:"truncated,omitempty"`
 }
 
 // GitHost serves read-only Git status, diff, graph, and commit details for an
@@ -145,7 +146,22 @@ func (p *peer) handleFiles(r request, host Host) {
 	}
 	hostID := HostIdentity(p.s.key.Public)
 	epoch := p.epoch
+	if p.inspectorSem != nil {
+		select {
+		case p.inspectorSem <- struct{}{}:
+		default:
+			if r.T == "files-read" {
+				p.deliver(p.ctx, FilesReadResponse{T: "files-read", Token: r.Token, HostID: hostID, Epoch: epoch, FileContent: FileContent{Path: r.Path}, Error: "busy"})
+			} else {
+				p.deliver(p.ctx, FilesListResponse{T: "files-list", Token: r.Token, HostID: hostID, Epoch: epoch, Path: r.Path, Error: "busy"})
+			}
+			return
+		}
+	}
 	go func() {
+		if p.inspectorSem != nil {
+			defer func() { <-p.inspectorSem }()
+		}
 		ctx, cancel := context.WithTimeout(p.ctx, 10*time.Second)
 		defer cancel()
 		switch r.T {
@@ -189,7 +205,27 @@ func (p *peer) handleGit(r request, host Host) {
 	}
 	hostID := HostIdentity(p.s.key.Public)
 	epoch := p.epoch
+	if p.inspectorSem != nil {
+		select {
+		case p.inspectorSem <- struct{}{}:
+		default:
+			switch r.T {
+			case "git-status":
+				p.deliver(p.ctx, GitStatusResponse{T: "git-status", Token: r.Token, HostID: hostID, Epoch: epoch, Error: "busy"})
+			case "git-diff":
+				p.deliver(p.ctx, GitDiffResponse{T: "git-diff", Token: r.Token, HostID: hostID, Epoch: epoch, Path: r.Path, Staged: r.Staged, Error: "busy"})
+			case "git-graph":
+				p.deliver(p.ctx, GitGraphResponse{T: "git-graph", Token: r.Token, HostID: hostID, Epoch: epoch, Error: "busy"})
+			case "git-commit":
+				p.deliver(p.ctx, GitCommitResponse{T: "git-commit", Token: r.Token, HostID: hostID, Epoch: epoch, GitCommitDetail: GitCommitDetail{Hash: r.Hash}, Error: "busy"})
+			}
+			return
+		}
+	}
 	go func() {
+		if p.inspectorSem != nil {
+			defer func() { <-p.inspectorSem }()
+		}
 		ctx, cancel := context.WithTimeout(p.ctx, 15*time.Second)
 		defer cancel()
 		switch r.T {

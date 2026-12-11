@@ -72,8 +72,11 @@ self.addEventListener("fetch", (event) => {
     } catch {
       const cached = await caches.match(req);
       if (cached) return cached;
-      if (req.mode === "navigate") return caches.match("/index.html");
-      throw new Error("offline");
+      if (req.mode === "navigate") {
+        const fallback = await caches.match("/index.html");
+        if (fallback) return fallback;
+      }
+      return Response.error();
     }
   })());
 });

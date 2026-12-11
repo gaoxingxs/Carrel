@@ -54,6 +54,10 @@ func Run(ctx context.Context, root string, args ...string) (string, error) {
 	return runEnv(ctx, root, nil, args...)
 }
 
+func RunTruncated(ctx context.Context, root string, limit int, args ...string) (string, bool, error) {
+	return runOutput(ctx, 12*time.Second, root, nil, nil, limit, true, args...)
+}
+
 func runEnv(ctx context.Context, root string, env []string, args ...string) (string, error) {
 	return runTimed(ctx, 12*time.Second, root, env, args...)
 }
