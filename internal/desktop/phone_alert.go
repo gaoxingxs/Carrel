@@ -118,7 +118,13 @@ func (a *App) dismissPhoneAlert(id string, l *liveSession) {
 // FP describes the question, not its moving selection/cursor state. The first
 // observation decorates an existing status; a different question is a new event.
 func (a *App) phoneObservedQuestion(id string, l *liveSession, q *remote.Question, prompt *remote.Prompt) {
-	if q == nil {
+	fp := ""
+	if q != nil {
+		fp = q.FP
+	} else if prompt != nil {
+		fp = prompt.FP
+	}
+	if fp == "" {
 		if l.screenMisses >= 2 {
 			l.phoneFingerprint = ""
 			l.phonePrompt = nil
@@ -126,11 +132,11 @@ func (a *App) phoneObservedQuestion(id string, l *liveSession, q *remote.Questio
 		return
 	}
 	previous := l.phoneFingerprint
-	l.phoneFingerprint, l.phonePrompt = q.FP, prompt
+	l.phoneFingerprint, l.phonePrompt = fp, prompt
 	if l.phonePending != nil {
 		l.phonePending.Prompt = prompt
 	}
-	if previous != "" && previous != q.FP && phoneAttention(l.phoneStatus.State) {
+	if previous != "" && previous != fp && phoneAttention(l.phoneStatus.State) {
 		a.queuePhoneAlert(id, l)
 	}
 }

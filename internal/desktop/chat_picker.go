@@ -109,7 +109,13 @@ func parseChatQuestion(text string) *remote.Question {
 	if q := parseChatPicker(text); q != nil {
 		return q
 	}
-	return remote.ParseQuestion(text)
+	if q := remote.ParseQuestion(text); q != nil {
+		return q
+	}
+	if p := remote.ParsePrompt(text); p != nil {
+		return p.ToQuestion()
+	}
+	return nil
 }
 
 // Toolbar actions leave the message and attachments intact. They use the same

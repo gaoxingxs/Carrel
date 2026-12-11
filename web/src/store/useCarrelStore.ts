@@ -62,6 +62,7 @@ let dirPage: {
 const terminalListeners = new Map<string, Set<TerminalListener>>();
 const pendingRpc = new Map<string, { resolve: (msg: Record<string, unknown>) => void; reject: (err: Error) => void }>();
 const pendingOpBySeq = new Map<number, { sessionId: string; action: "stop" | "resume"; timer: number }>();
+const askedPromptBySession = new Map<string, string>();
 
 export function subscribeTerminal(sessionId: string, fn: TerminalListener): () => void {
   let set = terminalListeners.get(sessionId);
@@ -221,6 +222,7 @@ function resetProtocolState() {
   activeTermRunId = "";
   dirRevision = 0;
   dirPage = null;
+  askedPromptBySession.clear();
 }
 
 function teardownLink() {
@@ -355,6 +357,58 @@ function sessionMeta(directory: DirectoryEntry[], boardAgents: BoardAgent[], ses
     terminalId: entry?.terminalId || board?.terminalId || "",
     entry,
   };
+}
+
+function syncBoardPrompts(agents: BoardAgent[], directory: DirectoryEntry[], capabilities: string[]) {
+  if (!activeLink) return;
+  const need = new Set<string>();
+  const useStream = capabilities.includes("terminal-stream/1");
+  for (const a of agents) {
+    if (a.group !== 0) continue;
+    const entry = directory.find(
+      (d) =>
+        d.kind === "session" &&
+        (d.id === a.id ||
+          d.terminalId === a.id ||
+          (a.terminalId && d.terminalId === a.terminalId) ||
+          (a.runId && d.runId === a.runId))
+    );
+    const id = entry?.id || a.id;
+    const runId = entry?.runId || a.runId || "";
+    const terminalId = entry?.terminalId || a.terminalId || a.id;
+    need.add(id);
+    if (terminalId) need.add(terminalId);
+    const key = `${a.state || ""}|${a.kind || ""}|${a.since || 0}|${runId}`;
+    if (askedPromptBySession.get(id) === key) continue;
+    if (useStream) {
+      if (!runId) continue;
+      askedPromptBySession.set(id, key);
+      activeLink.send({
+        t: "prompt",
+        id,
+        runId,
+        hostId: activeHostId,
+        serverEpoch: activeServerEpoch,
+      });
+    } else {
+      askedPromptBySession.set(id, key);
+      activeLink.send({ t: "prompt", id: terminalId });
+    }
+  }
+  for (const id of Array.from(askedPromptBySession.keys())) {
+    if (!need.has(id)) askedPromptBySession.delete(id);
+  }
+  useCarrelStore.setState((st) => {
+    let changed = false;
+    const next: Record<string, AgentPrompt | null> = { ...st.promptBySession };
+    for (const [id, pr] of Object.entries(next)) {
+      if (pr && !need.has(id)) {
+        next[id] = null;
+        changed = true;
+      }
+    }
+    return changed ? { promptBySession: next } : st;
+  });
 }
 
 function openTerminalForSession(link: CarrelLink, sessionId: string, runId: string, terminalId: string, capabilities: string[]) {
@@ -634,6 +688,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
                 boardAgents: agents,
                 directoryLoaded: st.directoryLoaded || !st.capabilities.includes("directory/1"),
               }));
+              syncBoardPrompts(agents, get().directory, get().capabilities);
               return;
             }
 
@@ -704,6 +759,7 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
                 }
                 return { directory: merged, directoryLoaded: true, selectedSessionId: nextSel, inspector: nextInsp };
               });
+              syncBoardPrompts(get().boardAgents, get().directory, get().capabilities);
               return;
             }
 
@@ -758,6 +814,12 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
               if (!id) return;
               const pr = msg.prompt as Record<string, unknown> | null | undefined;
               const opts = pr && Array.isArray(pr.options) ? pr.options : [];
+              const question =
+                pr && typeof pr.question === "string" && pr.question
+                  ? pr.question
+                  : pr && typeof pr.title === "string"
+                    ? pr.title
+                    : undefined;
               set((st) => ({
                 promptBySession: {
                   ...st.promptBySession,
@@ -766,11 +828,24 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
                       ? {
                           id,
                           fp: String(pr.fp || ""),
-                          title: typeof pr.title === "string" ? pr.title : undefined,
+                          title: question,
                           body: typeof pr.body === "string" ? pr.body : undefined,
                           options: opts as AgentPrompt["options"],
                         }
                       : null,
+                },
+              }));
+              return;
+            }
+
+            if (t === "answered") {
+              const id = String(msg.id || "");
+              if (!id) return;
+              askedPromptBySession.delete(id);
+              set((st) => ({
+                promptBySession: {
+                  ...st.promptBySession,
+                  [id]: null,
                 },
               }));
               return;
@@ -1355,7 +1430,12 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
       : { t: "answer", id: meta.terminalId || sessionId, fp, key };
     const ok = activeLink.send(payload);
     if (ok) {
-      set((st) => ({ promptBySession: { ...st.promptBySession, [sessionId]: null } }));
+      askedPromptBySession.delete(sessionId);
+      set((st) => {
+        const next = { ...st.promptBySession, [sessionId]: null };
+        if (meta.terminalId) next[meta.terminalId] = null;
+        return { promptBySession: next };
+      });
     }
     return ok;
   },

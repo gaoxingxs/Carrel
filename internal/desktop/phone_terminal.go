@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -20,11 +19,11 @@ func (h phoneHost) AnswerPromptRun(ctx context.Context, id, run, key, fp string,
 		if l == nil {
 			return ended()
 		}
-		pr := remote.ParsePrompt(l.Term.Text())
-		if pr == nil || pr.FP != fp || !slices.ContainsFunc(pr.Options, func(o remote.Option) bool { return o.Key == key }) {
+		keys, _ := remote.AnswerBytes(l.Term.Text(), key, fp)
+		if len(keys) == 0 {
 			return errors.New("question_changed")
 		}
-		l.Term.Send([]byte(key))
+		l.Term.Send(keys)
 		l.lastInput = time.Now()
 		return nil
 	})

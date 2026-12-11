@@ -477,10 +477,16 @@ func (a *App) monitorProcesses() {
 				if counts[target.ID] >= 2 && current.PID > 0 && target.Term != nil {
 					text := target.Term.Text()
 					question := remote.ParseQuestion(text)
-					prompt := remote.ParsePrompt(text)
-					observation := questionObservation{agent: current, gen: target.Gen, present: question != nil}
+					prompt := remote.ParseAnyPrompt(text)
+					if question == nil && prompt != nil {
+						question = prompt.ToQuestion()
+					}
+					present := question != nil || prompt != nil
+					observation := questionObservation{agent: current, gen: target.Gen, present: present}
 					if question != nil {
 						observation.fingerprint = question.FP
+					} else if prompt != nil {
+						observation.fingerprint = prompt.FP
 					}
 					last, exists := questions[target.ID]
 					if observation.present && exists && last.agent == current && last.gen == target.Gen && last.present && last.fingerprint == observation.fingerprint {
@@ -496,7 +502,7 @@ func (a *App) monitorProcesses() {
 					a.post(func() {
 						l := a.live[target.ID]
 						if l != nil && l.Running && !l.Lost && l.Term == target.Term && l.gen == target.Gen && l.Detected == current {
-							a.observeQuestion(target.ID, l, question != nil)
+							a.observeQuestion(target.ID, l, present)
 							a.phoneObservedQuestion(target.ID, l, question, prompt)
 						}
 					})

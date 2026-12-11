@@ -439,11 +439,26 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
         (d?.runId && a.runId === d.runId)
     );
     const state = (d?.state || b?.state || b?.status || "").toLowerCase();
+    const boardState = (b?.state || "").toLowerCase();
+    const blocked =
+      b?.group === 0 ||
+      boardState === "blocked" ||
+      boardState === "waiting" ||
+      boardState === "prompt" ||
+      boardState === "attention" ||
+      boardState === "needs_input" ||
+      state === "blocked" ||
+      state === "waiting" ||
+      state === "prompt" ||
+      state === "attention" ||
+      state === "needs_input";
     return {
       id: selectedSessionId,
       name: d?.name || b?.title || b?.name || selectedSessionId,
       agent: d?.agent || b?.agent || "agent",
       state,
+      blocked,
+      statusText: b?.status || b?.doing || "",
       runId: d?.runId || b?.runId,
       terminalId: d?.terminalId || b?.terminalId,
       running: state === "running" || state === "busy" || state === "working" || state === "active",
@@ -617,8 +632,9 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
 
               {/* Interactive Agent Prompt */}
               <AnimatePresence>
-                {activePrompt && (
+                {activePrompt ? (
                   <motion.div
+                    key="prompt-options"
                     initial={{ opacity: 0, y: 8, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 6, scale: 0.98 }}
@@ -648,7 +664,33 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
                       ))}
                     </div>
                   </motion.div>
-                )}
+                ) : sessionMeta.blocked ? (
+                  <motion.div
+                    key="prompt-fallback"
+                    initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    className="liquid-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl border-l-2 border-l-[var(--amber)] p-3.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-semibold text-[var(--fg)]">
+                        {sessionMeta.statusText || "Agent 正在等待审批或确认"}
+                      </div>
+                      <p className="mt-0.5 text-[12px] text-[var(--muted)]">
+                        切换到终端视图以查看完整交互并确认操作
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedView("terminal")}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--on-accent)] transition hover:opacity-90 active:scale-95"
+                    >
+                      <TerminalIcon className="h-3.5 w-3.5" />
+                      <span>打开终端</span>
+                    </button>
+                  </motion.div>
+                ) : null}
               </AnimatePresence>
             </div>
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"carrel/internal/agents"
@@ -701,7 +700,7 @@ func (p *peer) sendPrompt(host Host, id string, requests ...request) {
 	text, err := host.Screen(wireID)
 	var pr *Prompt
 	if err == nil {
-		pr = ParsePrompt(text)
+		pr = ParseAnyPrompt(text)
 	}
 	p.deliver(p.ctx, map[string]any{"t": "prompt", "id": id, "prompt": pr})
 }
@@ -736,16 +735,17 @@ func (p *peer) answer(host Host, r request) {
 		}
 	}
 	text, err := host.Screen(wireID)
+	var keys []byte
 	var pr *Prompt
 	if err == nil {
-		pr = ParsePrompt(text)
+		keys, pr = AnswerBytes(text, r.Key, r.FP)
 	}
-	if pr == nil || pr.FP != r.FP || !slices.ContainsFunc(pr.Options, func(o Option) bool { return o.Key == r.Key }) {
+	if len(keys) == 0 {
 		p.deliver(p.ctx, map[string]any{"t": "error", "id": r.ID, "code": "changed"})
 		p.deliver(p.ctx, map[string]any{"t": "prompt", "id": r.ID, "prompt": pr})
 		return
 	}
-	r.T, r.Data = "input", r.Key
+	r.T, r.Data = "input", string(keys)
 	if err := p.typeRequest(p.ctx, host, r); err != nil {
 		p.deliver(p.ctx, map[string]string{"t": "error", "id": r.ID, "error": err.Error()})
 		return

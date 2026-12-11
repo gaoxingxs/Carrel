@@ -52,4 +52,24 @@ func TestParsePrompt(t *testing.T) {
 			t.Errorf("%s: %+v", name, p)
 		}
 	}
+
+	// Pointed numbered approval without trailing Enter hint converts to Question
+	// so desktop Chat can render and answer it directly.
+	if qFromPrompt := p.ToQuestion(); qFromPrompt == nil || qFromPrompt.Selected != 0 || len(qFromPrompt.Options) != 3 || string(qFromPrompt.Keys("2")) != "\x1b[B\r" {
+		t.Fatalf("ToQuestion: %+v", qFromPrompt)
+	}
+
+	// ParseAnyPrompt & AnswerBytes fall back to structured ParseQuestion menus
+	// (e.g. radio/arrow menus without numeric prefixes).
+	radio := "Allow running command?\n❯ ◉ Yes\n  ◯ No\nEnter to select · Esc to cancel"
+	rp := ParseAnyPrompt(radio)
+	if rp == nil || rp.Question != "Allow running command?" || len(rp.Options) != 2 {
+		t.Fatalf("ParseAnyPrompt radio: %+v", rp)
+	}
+	if keys, _ := AnswerBytes(radio, "2", rp.FP); string(keys) != "\x1b[B\r" {
+		t.Fatalf("AnswerBytes radio: %q", keys)
+	}
+	if keys, _ := AnswerBytes(claude, "2", p.FP); string(keys) != "2" {
+		t.Fatalf("AnswerBytes numbered: %q", keys)
+	}
 }
