@@ -53,7 +53,7 @@ Or deploy to Cloudflare Pages from the command line:
 ./scripts/deploy-pages.sh carrel-web
 ```
 
-Paste the deployed `https://<project>.pages.dev` URL into **Settings → Device access → Hosted web shell URL**—Carrel automatically allowlists its `/ws` origin and generates multi-device pairing links and QR codes.
+Paste the deployed `https://<project>.<subdomain>.workers.dev` (one-click deploy) or `https://<project>.pages.dev` (CLI deploy) URL into **Settings → Device access → Hosted web shell URL**—Carrel automatically allowlists its `/ws` origin and generates multi-device pairing links and QR codes.
 
 ## Keyboard Shortcuts
 

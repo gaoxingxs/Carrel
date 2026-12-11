@@ -53,7 +53,7 @@
 ./scripts/deploy-pages.sh carrel-web
 ```
 
-部署完成后，将输出的 `https://<项目名>.pages.dev` 填入「设置 → 设备访问 → 托管 Web 入口」，桌面端会自动将其加入 `/ws` Origin 白名单并生成多设备配对链接。
+部署完成后，将输出的 `https://<项目名>.<子域>.workers.dev`（一键部署）或 `https://<项目名>.pages.dev`（命令行部署）填入「设置 → 设备访问 → 托管 Web 入口」，桌面端会自动将其加入 `/ws` Origin 白名单并生成多设备配对链接。
 
 ## 快捷键
 

@@ -27,7 +27,7 @@ func (a *App) view() {
 	a.drainUpdates()
 	a.prepareView()
 	vibrant := c.Vibrancy()
-	vibrancyActive = vibrant.Get()
+	vibrancyActive = vibrant.Peek()
 	ui.Watch(vibrant.Get, func(on, prev bool) {
 		if on != prev {
 			vibrancyActive = on
