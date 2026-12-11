@@ -98,7 +98,7 @@ export function NewSessionSheet({ open, onOpenChange, defaultProjectId }: Props)
                 <select
                   value={projectId}
                   onChange={(e) => setProjectId(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 text-[13px] text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                  className="h-10 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 text-[16px] text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none md:text-[13px]"
                 >
                   {projects.map((p) => (
                     <option key={p.id} value={p.id} className="bg-[var(--surface)] text-[var(--fg)]">
@@ -114,7 +114,7 @@ export function NewSessionSheet({ open, onOpenChange, defaultProjectId }: Props)
                 <select
                   value={agent}
                   onChange={(e) => setAgent(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 text-[13px] text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                  className="h-10 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 text-[16px] text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none md:text-[13px]"
                 >
                   {launchable.length === 0 ? (
                     <option value="" className="bg-[var(--surface)] text-[var(--fg)]">
@@ -139,7 +139,7 @@ export function NewSessionSheet({ open, onOpenChange, defaultProjectId }: Props)
                 <select
                   value={checkoutId}
                   onChange={(e) => setCheckoutId(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 text-[13px] text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                  className="h-10 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 text-[16px] text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none md:text-[13px]"
                 >
                   {checkouts.map((c) => (
                     <option key={c.id} value={c.id} className="bg-[var(--surface)] text-[var(--fg)]">
@@ -159,7 +159,7 @@ export function NewSessionSheet({ open, onOpenChange, defaultProjectId }: Props)
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder="输入要交给 Agent 执行的任务…"
-                className="w-full resize-none rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] p-3 text-[13.5px] text-[var(--fg)] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:outline-none"
+                className="w-full resize-none rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] p-3 text-[16px] text-[var(--fg)] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:outline-none md:text-[13.5px]"
               />
             </div>
 

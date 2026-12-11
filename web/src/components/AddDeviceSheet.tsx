@@ -296,7 +296,7 @@ export function AddDeviceSheet({ open, onOpenChange }: Props) {
                 onChange={(e) => setLinkInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && submit()}
                 placeholder="https://.../#e=...&k=...&c=123456"
-                className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] px-3.5 text-[13px] text-[var(--fg)] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:outline-none font-mono-tabular"
+                className="h-11 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] px-3.5 text-[16px] text-[var(--fg)] placeholder:text-[var(--faint)] focus:border-[var(--accent)] focus:outline-none font-mono-tabular md:text-[13px]"
               />
             </div>
 

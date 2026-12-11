@@ -176,7 +176,7 @@ export function SessionList({ mode, onOpenNewSession, onInspectProject }: Props)
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={mode === "sessions" ? "搜索会话或项目..." : "搜索项目或分支..."}
-            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1.5 pl-8 pr-7 text-[13px] text-[var(--fg)] placeholder:text-[var(--faint)] focus:border-[var(--border-strong)] focus:outline-none"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1.5 pl-8 pr-7 text-[16px] text-[var(--fg)] placeholder:text-[var(--faint)] focus:border-[var(--border-strong)] focus:outline-none md:text-[13px]"
           />
           {searchQuery && (
             <button

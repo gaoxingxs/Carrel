@@ -329,7 +329,7 @@ function TerminalPane({ sessionId }: { sessionId: string }) {
       style={{ background: theme === "light" ? XTERM_LIGHT_THEME.background : XTERM_DARK_THEME.background }}
     >
       <div ref={containerRef} className="min-h-0 flex-1 p-2" />
-      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] px-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] pt-2 md:hidden">
+      <div className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] px-2.5 pb-[max(0.5rem,calc(env(safe-area-inset-bottom,0px)*0.6))] pt-2 md:hidden">
         {shortcuts.map((s) => (
           <button
             key={s.label}
@@ -563,7 +563,7 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
             </div>
 
             {/* Liquid Glass Floating Composer */}
-            <div className="shrink-0 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] pt-1">
+            <div className="shrink-0 px-3 pb-[max(0.75rem,calc(env(safe-area-inset-bottom,0px)*0.6))] pt-1">
               <div className="liquid-glass flex items-end gap-2 rounded-2xl p-2 pl-3.5">
                 <textarea
                   rows={1}
@@ -576,7 +576,7 @@ export function SessionDetail({ onBackMobile, onToggleInspector }: Props) {
                     }
                   }}
                   placeholder="发送消息给 Agent... (Enter 发送，Shift+Enter 换行)"
-                  className="max-h-32 min-h-[34px] flex-1 resize-none bg-transparent py-1.5 text-[13.5px] text-[var(--fg)] placeholder:text-[var(--faint)] focus:outline-none"
+                  className="max-h-32 min-h-[34px] flex-1 resize-none bg-transparent py-1.5 text-[16px] text-[var(--fg)] placeholder:text-[var(--faint)] focus:outline-none md:text-[13.5px]"
                 />
                 <motion.button
                   type="button"

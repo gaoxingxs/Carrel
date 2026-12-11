@@ -293,7 +293,7 @@ export function App() {
                 </div>
 
                 {/* Floating Liquid Glass Bottom Tabbar */}
-                <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] z-30 flex justify-center px-6">
+                <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.875rem,calc(env(safe-area-inset-bottom,0px)*0.7))] z-30 flex justify-center px-6">
                   <div className="liquid-glass pointer-events-auto flex items-center gap-1 rounded-full p-1">
                     {(
                       [
@@ -367,7 +367,7 @@ export function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.95 }}
               transition={{ type: "spring", stiffness: 440, damping: 32 }}
-              className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5rem)] left-1/2 z-50 -translate-x-1/2 md:bottom-6"
+              className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)*0.7+4.5rem)] left-1/2 z-50 -translate-x-1/2 md:bottom-6"
             >
               <div className="liquid-glass rounded-full px-4 py-2 text-[12.5px] font-medium text-[var(--fg)]">
                 {toastText}
