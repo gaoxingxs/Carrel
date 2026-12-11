@@ -184,9 +184,12 @@ export function RemoteInspector() {
               <>
                 <div className="space-y-0.5">
                   {inspector.gitStatus.changes.map((c) => {
-                    const staged = c.section === "staged";
-                    const active = inspector.diffPath === c.path && inspector.diffStaged === staged;
-                    const badge = c.staged || c.worktree || "M";
+                    const idx = (c.index || "").trim();
+                    const wt = (c.worktree || "").trim();
+                    const hasStaged = idx !== "" && idx !== "?";
+                    const wantStaged = hasStaged && wt === "";
+                    const active = inspector.diffPath === c.path && inspector.diffStaged === wantStaged;
+                    const badge = wt || idx || "M";
                     const badgeColor =
                       badge === "A" || badge === "?"
                         ? "text-emerald-400"
@@ -195,9 +198,9 @@ export function RemoteInspector() {
                           : "text-amber-400";
                     return (
                       <button
-                        key={`${c.section}-${c.path}`}
+                        key={`${idx}-${wt}-${c.path}`}
                         type="button"
-                        onClick={() => void loadGitDiff(c.path, staged)}
+                        onClick={() => void loadGitDiff(c.path, wantStaged)}
                         className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition ${
                           active ? "bg-white/10 text-white" : "text-zinc-300 hover:bg-white/[0.05]"
                         }`}
@@ -236,11 +239,12 @@ export function RemoteInspector() {
               返回提交列表
             </button>
             <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-              <div className="text-[13px] font-medium text-white">{inspector.commitDetail.subject}</div>
+              <div className="whitespace-pre-wrap text-[13px] font-medium text-white">
+                {inspector.commitDetail.message || inspector.commitDetail.hash}
+              </div>
               <div className="mt-1 flex items-center gap-2 text-[11.5px] text-zinc-400 font-mono-tabular">
-                <span>{inspector.commitDetail.short}</span>
-                {inspector.commitDetail.author && <span>· {inspector.commitDetail.author}</span>}
-                {inspector.commitDetail.date && <span>· {inspector.commitDetail.date}</span>}
+                <span>{inspector.commitDetail.hash.slice(0, 7)}</span>
+                {inspector.commitDetail.email && <span>· {inspector.commitDetail.email}</span>}
               </div>
             </div>
             <DiffViewer diff={inspector.commitDetail.diff || ""} />

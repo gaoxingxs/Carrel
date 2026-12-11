@@ -14,14 +14,108 @@ import {
   Terminal as TerminalIcon,
   Wrench,
 } from "lucide-react";
-import { marked } from "marked";
+import { marked, Renderer } from "marked";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatItem, ChatToolCall } from "../core/types";
 import { subscribeTerminal, useCarrelStore } from "../store/useCarrelStore";
 
+const ALLOWED_MD_TAGS = new Set([
+  "P",
+  "BR",
+  "STRONG",
+  "B",
+  "EM",
+  "I",
+  "DEL",
+  "S",
+  "CODE",
+  "PRE",
+  "BLOCKQUOTE",
+  "UL",
+  "OL",
+  "LI",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "HR",
+  "A",
+  "TABLE",
+  "THEAD",
+  "TBODY",
+  "TR",
+  "TH",
+  "TD",
+  "SPAN",
+]);
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sanitizeMarkdownHtml(rawHtml: string): string {
+  const doc = new DOMParser().parseFromString(rawHtml, "text/html");
+  const cleanNode = (node: Node): void => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === Node.TEXT_NODE) continue;
+      if (child.nodeType !== Node.ELEMENT_NODE) {
+        child.remove();
+        continue;
+      }
+      const el = child as HTMLElement;
+      const tag = el.tagName.toUpperCase();
+      if (!ALLOWED_MD_TAGS.has(tag)) {
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "IFRAME" || tag === "OBJECT" || tag === "EMBED") {
+          el.remove();
+        } else {
+          const text = doc.createTextNode(el.textContent || "");
+          el.replaceWith(text);
+        }
+        continue;
+      }
+      for (const attr of Array.from(el.attributes)) {
+        const name = attr.name.toLowerCase();
+        if (tag === "A" && name === "href") {
+          const val = attr.value.trim();
+          if (!/^https?:\/\//i.test(val) && !/^mailto:/i.test(val)) {
+            el.removeAttribute(attr.name);
+          } else {
+            el.setAttribute("target", "_blank");
+            el.setAttribute("rel", "noopener noreferrer");
+          }
+        } else if ((tag === "CODE" || tag === "PRE") && name === "class") {
+          // Keep language-* class only
+          const safeClass = attr.value
+            .split(/\s+/)
+            .filter((c) => /^language-[a-z0-9_+-]+$/i.test(c))
+            .join(" ");
+          if (safeClass) el.setAttribute("class", safeClass);
+          else el.removeAttribute("class");
+        } else {
+          el.removeAttribute(attr.name);
+        }
+      }
+      cleanNode(el);
+    }
+  };
+  cleanNode(doc.body);
+  return doc.body.innerHTML;
+}
+
+const safeRenderer = new Renderer();
+safeRenderer.html = ({ text }) => escapeHtml(text);
+
 marked.setOptions({
   breaks: true,
   gfm: true,
+  renderer: safeRenderer,
 });
 
 function ToolCallRow({ tool }: { tool: ChatToolCall }) {
@@ -77,7 +171,8 @@ function ToolCallRow({ tool }: { tool: ChatToolCall }) {
 function ChatBubble({ item }: { item: ChatItem }) {
   const html = useMemo(() => {
     if (!item.text) return "";
-    return marked.parse(item.text, { async: false }) as string;
+    const parsed = marked.parse(item.text, { async: false }) as string;
+    return sanitizeMarkdownHtml(parsed);
   }, [item.text]);
 
   const isUser = item.role === "user";

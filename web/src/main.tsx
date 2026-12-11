@@ -12,9 +12,13 @@ if ("serviceWorker" in navigator) {
   });
 
   navigator.serviceWorker.addEventListener("message", (event) => {
-    const data = event.data as { type?: string; sessionId?: string } | null;
-    if (data?.type === "carrel-open" && data.sessionId) {
-      useCarrelStore.getState().selectSession(data.sessionId);
+    const data = event.data as { type?: string; hash?: string; sessionId?: string } | null;
+    if (data?.type === "carrel-open") {
+      if (typeof data.hash === "string" && data.hash) {
+        useCarrelStore.getState().handleFragment(data.hash);
+      } else if (data.sessionId) {
+        useCarrelStore.getState().selectSession(data.sessionId);
+      }
     }
   });
 }

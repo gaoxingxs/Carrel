@@ -28,26 +28,33 @@ function hkdf(ck: Uint8Array, ikm: Uint8Array): [Uint8Array, Uint8Array] {
   return [one, hmac(sha256, temp, concat(one, Uint8Array.of(2)))];
 }
 
+const MAX_NONCE = 0xffffffffffffffffn;
+
 export class Cipher {
   private key: Uint8Array;
-  private n = 0;
+  private n = 0n;
 
   constructor(key: Uint8Array) {
     this.key = key;
   }
 
-  private nonce(): Uint8Array {
+  private nonce(n: bigint): Uint8Array {
+    if (n >= MAX_NONCE) throw new Error("Noise nonce overflow");
     const b = new Uint8Array(12);
-    new DataView(b.buffer).setBigUint64(4, BigInt(this.n++), true);
+    new DataView(b.buffer).setBigUint64(4, n, true);
     return b;
   }
 
   seal(ad: Uint8Array, plain: Uint8Array): Uint8Array {
-    return chacha20poly1305(this.key, this.nonce(), ad).encrypt(plain);
+    const out = chacha20poly1305(this.key, this.nonce(this.n), ad).encrypt(plain);
+    this.n += 1n;
+    return out;
   }
 
   open(ad: Uint8Array, sealed: Uint8Array): Uint8Array {
-    return chacha20poly1305(this.key, this.nonce(), ad).decrypt(sealed);
+    const out = chacha20poly1305(this.key, this.nonce(this.n), ad).decrypt(sealed);
+    this.n += 1n;
+    return out;
   }
 }
 
@@ -109,17 +116,24 @@ export function initiate(
   const s = st.encryptAndHash(own.public);
   st.mixKey(x25519.getSharedSecret(own.secret, remote));
   const sealed = st.encryptAndHash(payload);
+  let finished = false;
   return {
     message: concat(e.public, s, sealed),
     finish(answer: Uint8Array) {
-      if (answer.length < 48) throw new Error("short answer");
-      const re = answer.subarray(0, 32);
-      st.mixHash(re);
-      st.mixKey(x25519.getSharedSecret(e.secret, re));
-      st.mixKey(x25519.getSharedSecret(own.secret, re));
-      const reply = st.decryptAndHash(answer.subarray(32));
-      const [send, receive] = st.split();
-      return { payload: reply, send, receive };
+      if (finished) throw new Error("handshake already finished");
+      finished = true;
+      try {
+        if (answer.length < 48) throw new Error("short answer");
+        const re = answer.subarray(0, 32);
+        st.mixHash(re);
+        st.mixKey(x25519.getSharedSecret(e.secret, re));
+        st.mixKey(x25519.getSharedSecret(own.secret, re));
+        const reply = st.decryptAndHash(answer.subarray(32));
+        const [send, receive] = st.split();
+        return { payload: reply, send, receive };
+      } finally {
+        e.secret.fill(0);
+      }
     },
   };
 }

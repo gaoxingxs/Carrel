@@ -22,7 +22,7 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res && res.ok && res.type === "basic") {
+        if (res && res.ok && res.type === "basic" && !url.pathname.startsWith("/assets/")) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
         }
@@ -31,8 +31,11 @@ self.addEventListener("fetch", (event) => {
       .catch(async () => {
         const cached = await caches.match(req);
         if (cached) return cached;
-        if (req.mode === "navigate") return caches.match("/index.html");
-        throw new Error("offline");
+        if (req.mode === "navigate") {
+          const fallback = await caches.match("/index.html");
+          if (fallback) return fallback;
+        }
+        return Response.error();
       })
   );
 });

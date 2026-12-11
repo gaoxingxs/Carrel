@@ -5,12 +5,15 @@ import {
   isLoopbackHTTP,
   loadActiveDeviceId,
   loadDevices,
+  parseFragmentString,
   parseInitialFragment,
   parsePairingLink,
   saveActiveDeviceId,
   saveDevices,
   type DeviceEntry,
+  type ParsedFragment,
 } from "../core/devices";
+import { sha256Hex } from "../core/noise";
 import type {
   AgentPrompt,
   BoardAgent,
@@ -24,13 +27,36 @@ import type {
   GitStatusData,
 } from "../core/types";
 
-type TerminalListener = (chunk: string) => void;
+type TerminalListener = (chunk: string | Uint8Array) => void;
+
+const textEncoder = new TextEncoder();
 
 let activeLink: CarrelLink | null = null;
+let connectAbort: AbortController | null = null;
 let connectionGen = 0;
 let reconnectTimer: number | null = null;
 let pingTimer: number | null = null;
+let directoryTimer: number | null = null;
 let reqCounter = 0;
+let bootstrapped = false;
+
+let activeHostId = "";
+let activeServerEpoch = "";
+let opHighWater = 0;
+let opWaterReady = false;
+let activeTermSession = "";
+let activeTermToken = "";
+let activeTermRunId = "";
+
+let dirRevision = 0;
+let dirPage: {
+  token: string;
+  revision: number | null;
+  reset: boolean;
+  entries: DirectoryEntry[];
+  cursors: Set<string>;
+} | null = null;
+
 const terminalListeners = new Map<string, Set<TerminalListener>>();
 const pendingRpc = new Map<string, { resolve: (msg: Record<string, unknown>) => void; reject: (err: Error) => void }>();
 
@@ -45,6 +71,31 @@ export function subscribeTerminal(sessionId: string, fn: TerminalListener): () =
     set?.delete(fn);
     if (set && set.size === 0) terminalListeners.delete(sessionId);
   };
+}
+
+function nextToken(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${++reqCounter}`;
+}
+
+function decodeBase64Bytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function operationDigest(op: Record<string, unknown>): string {
+  const ordered: Record<string, unknown> = {};
+  for (const key of ["action", "sessionId", "runId", "project", "checkout", "agent", "prompt", "scope"]) {
+    if (key === "action" || op[key] !== undefined && op[key] !== "") {
+      ordered[key] = op[key];
+    }
+  }
+  const json = JSON.stringify(ordered).replace(
+    /[<>&\u2028\u2029]/g,
+    (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")
+  );
+  return sha256Hex(textEncoder.encode(json));
 }
 
 export interface InspectorState {
@@ -107,6 +158,7 @@ interface CarrelStore {
   toastText: string | null;
 
   bootstrap: () => void;
+  handleFragment: (hash: string) => void;
   connectDevice: (target: DeviceEntry, pairingCode?: string | null) => void;
   pairFromLink: (rawLink: string) => void;
   removeDevice: (id: string) => void;
@@ -143,10 +195,31 @@ function clearTimers() {
     window.clearInterval(pingTimer);
     pingTimer = null;
   }
+  if (directoryTimer !== null) {
+    window.clearInterval(directoryTimer);
+    directoryTimer = null;
+  }
+}
+
+function resetProtocolState() {
+  activeHostId = "";
+  activeServerEpoch = "";
+  opHighWater = 0;
+  opWaterReady = false;
+  activeTermSession = "";
+  activeTermToken = "";
+  activeTermRunId = "";
+  dirRevision = 0;
+  dirPage = null;
 }
 
 function teardownLink() {
+  connectionGen++;
   clearTimers();
+  if (connectAbort) {
+    connectAbort.abort();
+    connectAbort = null;
+  }
   for (const [, p] of pendingRpc) {
     p.reject(new Error("连接已重置"));
   }
@@ -160,6 +233,7 @@ function teardownLink() {
     }
     activeLink = null;
   }
+  resetProtocolState();
 }
 
 function sendRpc(payload: Record<string, unknown>, timeoutMs = 15000): Promise<Record<string, unknown>> {
@@ -168,12 +242,12 @@ function sendRpc(payload: Record<string, unknown>, timeoutMs = 15000): Promise<R
       reject(new Error("设备未连接"));
       return;
     }
-    const reqId = `w-${++reqCounter}`;
+    const token = nextToken("rpc");
     const timer = window.setTimeout(() => {
-      pendingRpc.delete(reqId);
+      pendingRpc.delete(token);
       reject(new Error("请求超时"));
     }, timeoutMs);
-    pendingRpc.set(reqId, {
+    pendingRpc.set(token, {
       resolve: (msg) => {
         window.clearTimeout(timer);
         resolve(msg);
@@ -183,9 +257,9 @@ function sendRpc(payload: Record<string, unknown>, timeoutMs = 15000): Promise<R
         reject(err);
       },
     });
-    if (!activeLink.send({ ...payload, reqId })) {
+    if (!activeLink.send({ ...payload, token, hostId: activeHostId, serverEpoch: activeServerEpoch })) {
       window.clearTimeout(timer);
-      pendingRpc.delete(reqId);
+      pendingRpc.delete(token);
       reject(new Error("发送失败"));
     }
   });
@@ -197,9 +271,24 @@ function parseChatMessages(raw: unknown): ChatItem[] {
   for (const m of raw) {
     if (!m || typeof m !== "object") continue;
     const obj = m as Record<string, unknown>;
-    const roleStr = String(obj.role || obj.kind || "assistant");
+    const kind = String(obj.kind || obj.role || "agent");
+    if (kind === "tool") {
+      const toolName = String(obj.tool || obj.name || "tool");
+      const detail = typeof obj.text === "string" ? obj.text : "";
+      const prev = items[items.length - 1];
+      if (prev && prev.role === "assistant" && !prev.text) {
+        prev.tools = [...(prev.tools || []), { name: toolName, input: detail || undefined }];
+      } else {
+        items.push({
+          role: "assistant",
+          tools: [{ name: toolName, input: detail || undefined }],
+          time: typeof obj.at === "number" ? obj.at : typeof obj.time === "number" ? obj.time : undefined,
+        });
+      }
+      continue;
+    }
     const role: ChatItem["role"] =
-      roleStr === "user" ? "user" : roleStr === "tool" ? "tool" : roleStr === "system" ? "system" : "assistant";
+      kind === "user" ? "user" : kind === "error" || kind === "system" ? "system" : "assistant";
     const toolsRaw = Array.isArray(obj.tools) ? obj.tools : [];
     const tools = toolsRaw.map((t) => {
       const tr = (t || {}) as Record<string, unknown>;
@@ -217,13 +306,114 @@ function parseChatMessages(raw: unknown): ChatItem[] {
       text: typeof obj.text === "string" ? obj.text : typeof obj.content === "string" ? obj.content : "",
       thinking: typeof obj.thinking === "string" ? obj.thinking : undefined,
       tools: tools.length ? tools : undefined,
-      time: typeof obj.time === "number" ? obj.time : undefined,
+      time: typeof obj.at === "number" ? obj.at : typeof obj.time === "number" ? obj.time : undefined,
     });
   }
   return items;
 }
 
+function requestDirectoryPage(link: CarrelLink) {
+  if (dirPage) return;
+  const token = nextToken("dir");
+  dirPage = { token, revision: null, reset: false, entries: [], cursors: new Set() };
+  link.send({
+    t: "directory",
+    token,
+    hostId: activeHostId,
+    serverEpoch: activeServerEpoch,
+    since: dirRevision,
+  });
+}
+
 let toastTimer: number | null = null;
+
+function sessionMeta(directory: DirectoryEntry[], boardAgents: BoardAgent[], sessionId: string) {
+  const entry = directory.find((e) => e.kind === "session" && e.id === sessionId);
+  const board = boardAgents.find((b) => b.id === sessionId);
+  return {
+    runId: entry?.runId || board?.runId || "",
+    terminalId: entry?.terminalId || board?.terminalId || "",
+    entry,
+  };
+}
+
+function openTerminalForSession(link: CarrelLink, sessionId: string, runId: string, terminalId: string, capabilities: string[]) {
+  if (activeTermSession && activeTermToken) {
+    link.send({
+      t: "unterm",
+      id: activeTermSession,
+      token: activeTermToken,
+      runId: activeTermRunId,
+      hostId: activeHostId,
+      serverEpoch: activeServerEpoch,
+    });
+  }
+  const token = nextToken("term");
+  activeTermSession = sessionId;
+  activeTermToken = token;
+  activeTermRunId = runId;
+  if (capabilities.includes("terminal-stream/1")) {
+    if (!runId) return;
+    link.send({
+      t: "term",
+      id: sessionId,
+      token,
+      runId,
+      hostId: activeHostId,
+      serverEpoch: activeServerEpoch,
+    });
+  } else {
+    link.send({ t: "term", id: terminalId || sessionId });
+  }
+}
+
+function closeTerminalIfActive(link: CarrelLink | null) {
+  if (!link || !activeTermSession || !activeTermToken) return;
+  link.send({
+    t: "unterm",
+    id: activeTermSession,
+    token: activeTermToken,
+    runId: activeTermRunId,
+    hostId: activeHostId,
+    serverEpoch: activeServerEpoch,
+  });
+  activeTermSession = "";
+  activeTermToken = "";
+  activeTermRunId = "";
+}
+
+function applyParsedFragment(frag: ParsedFragment, store: CarrelStore) {
+  const saved = loadDevices();
+  if (frag.key) {
+    const endpoint = frag.endpoint || location.origin;
+    const id = deviceIdentity(frag.key);
+    const conflict = saved.find((d) => d.endpoint === endpoint && d.id !== id);
+    if (conflict) {
+      store.showToast("该设备地址已绑定不同公钥，请先移除旧设备再重新配对");
+      return;
+    }
+    const existing = saved.find((d) => d.id === id);
+    const target: DeviceEntry = existing
+      ? { ...existing, endpoint }
+      : { id, endpoint, key: frag.key, name: new URL(endpoint).host, lastUsed: Date.now() };
+    store.connectDevice(target, frag.code);
+    if (frag.sessionId) store.selectSession(frag.sessionId);
+    return;
+  }
+
+  if (frag.hostId) {
+    const byHost = saved.find((d) => d.id === frag.hostId);
+    if (byHost && byHost.id !== store.activeDeviceId) {
+      store.connectDevice(byHost);
+    }
+  }
+  if (frag.sessionId) {
+    store.selectSession(frag.sessionId);
+    if (frag.answerKey && frag.answerFP) {
+      store.answerPrompt(frag.sessionId, frag.answerFP, frag.answerKey);
+    }
+  }
+}
 
 export const useCarrelStore = create<CarrelStore>((set, get) => ({
   devices: loadDevices(),
@@ -256,30 +446,36 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
     toastTimer = window.setTimeout(() => set({ toastText: null }), 3200);
   },
 
+  handleFragment(hash) {
+    if (!hash) return;
+    const frag = parseFragmentString(hash);
+    applyParsedFragment(frag, get());
+  },
+
   bootstrap() {
+    if (bootstrapped) return;
+    bootstrapped = true;
+
+    window.addEventListener("hashchange", () => {
+      const hash = location.hash;
+      if (!hash) return;
+      history.replaceState(history.state, "", location.pathname + location.search);
+      get().handleFragment(hash);
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (activeLink) {
+        activeLink.send({ t: "visible", on: !document.hidden });
+      }
+    });
+
     const frag = parseInitialFragment();
     const saved = loadDevices();
     set({ devices: saved });
 
-    if (frag.key) {
-      const endpoint = frag.endpoint || location.origin;
-      const id = deviceIdentity(frag.key);
-      const existing = saved.find((d) => d.id === id);
-      const target: DeviceEntry = existing
-        ? { ...existing, endpoint }
-        : { id, endpoint, key: frag.key, name: new URL(endpoint).host, lastUsed: Date.now() };
-      get().connectDevice(target, frag.code);
-      if (frag.sessionId) set({ selectedSessionId: frag.sessionId });
+    if (frag.key || frag.hostId) {
+      applyParsedFragment(frag, get());
       return;
-    }
-
-    if (frag.hostId) {
-      const byHost = saved.find((d) => d.id === frag.hostId);
-      if (byHost) {
-        get().connectDevice(byHost);
-        if (frag.sessionId) set({ selectedSessionId: frag.sessionId });
-        return;
-      }
     }
 
     const activeId = loadActiveDeviceId();
@@ -290,12 +486,23 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
 
     if (chosen) {
       get().connectDevice(chosen);
+      if (frag.sessionId) set({ selectedSessionId: frag.sessionId });
     }
   },
 
   connectDevice(target, pairingCode = null) {
+    // TOFU pinning: reject if endpoint is already bound to a different host key
+    const conflict = get().devices.find((d) => d.endpoint === target.endpoint && d.id !== target.id);
+    if (conflict) {
+      set({
+        connState: "error",
+        errorText: "该设备地址已绑定不同公钥，请先在设备列表中移除旧记录再重新配对。",
+      });
+      return;
+    }
+
     teardownLink();
-    const gen = ++connectionGen;
+    const gen = connectionGen;
 
     const mixed =
       location.protocol === "https:" && target.endpoint.startsWith("http://") && !isLoopbackHTTP(target.endpoint);
@@ -331,18 +538,21 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
     const openOnce = async (codeOnce: string | null) => {
       if (gen !== connectionGen) return;
       set({ connState: "connecting", errorText: "" });
+      const ac = new AbortController();
+      connectAbort = ac;
       try {
         const link = await connectNoiseWS({
           endpoint: target.endpoint,
           serverKey: target.key,
           code: codeOnce,
+          signal: ac.signal,
           onMessage: (msg) => {
             if (gen !== connectionGen) return;
             const t = String(msg.t || "");
-            const reqId = typeof msg.reqId === "string" ? msg.reqId : "";
-            if (reqId && pendingRpc.has(reqId)) {
-              const p = pendingRpc.get(reqId)!;
-              pendingRpc.delete(reqId);
+            const tok = typeof msg.token === "string" ? msg.token : "";
+            if (tok && pendingRpc.has(tok)) {
+              const p = pendingRpc.get(tok)!;
+              pendingRpc.delete(tok);
               p.resolve(msg);
               return;
             }
@@ -352,66 +562,159 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
               set({ boardAgents: agents });
               return;
             }
+
             if (t === "directory") {
-              const entries = Array.isArray(msg.entries) ? (msg.entries as DirectoryEntry[]) : [];
+              if (!dirPage || tok !== dirPage.token) return;
+              if (msg.error) {
+                dirPage = null;
+                dirRevision = 0;
+                return;
+              }
+              const pageEntries = Array.isArray(msg.entries) ? (msg.entries as DirectoryEntry[]) : [];
+              const rev = typeof msg.revision === "number" ? msg.revision : 0;
+              const reset = Boolean(msg.reset);
+              const next = typeof msg.next === "string" ? msg.next : "";
+              if (dirPage.revision !== null && (dirPage.revision !== rev || dirPage.reset !== reset)) {
+                dirPage = null;
+                return;
+              }
+              if (next && dirPage.cursors.has(next)) {
+                dirPage = null;
+                return;
+              }
+              dirPage.revision = rev;
+              dirPage.reset = reset;
+              dirPage.entries.push(...pageEntries);
+              if (next) {
+                dirPage.cursors.add(next);
+                activeLink?.send({
+                  t: "directory",
+                  token: dirPage.token,
+                  hostId: activeHostId,
+                  serverEpoch: activeServerEpoch,
+                  since: dirRevision,
+                  revision: rev,
+                  cursor: next,
+                });
+                return;
+              }
+              const finished = dirPage;
+              dirPage = null;
+              dirRevision = rev;
+              const removed = Array.isArray(msg.removed) ? (msg.removed as DirectoryEntry[]) : [];
+              const bindings = Array.isArray(msg.bindings)
+                ? (msg.bindings as Array<{ from?: string; to?: string }>)
+                : [];
               set((st) => {
+                const keyOf = (e: DirectoryEntry) => `${e.kind}:${e.id}`;
+                const map = new Map((finished.reset ? [] : st.directory).map((e) => [keyOf(e), e]));
+                for (const r of removed) map.delete(keyOf(r));
+                for (const e of finished.entries) map.set(keyOf(e), e);
+                const merged = Array.from(map.values());
+                let nextSel = st.selectedSessionId;
+                for (const b of bindings) {
+                  if (b.from && b.to && nextSel === b.from) {
+                    nextSel = b.to;
+                  }
+                }
                 const nextInsp = { ...st.inspector };
                 if (!nextInsp.projectId) {
-                  const firstProj = entries.find((e) => e.kind === "project" && e.id !== "general");
+                  const firstProj = merged.find((e) => e.kind === "project" && e.id !== "general");
                   if (firstProj) {
                     nextInsp.projectId = firstProj.id;
                     nextInsp.checkoutId = "";
                   }
                 }
-                return { directory: entries, inspector: nextInsp };
+                return { directory: merged, selectedSessionId: nextSel, inspector: nextInsp };
               });
               return;
             }
-            if (t === "chat" || t === "conversation") {
-              const id = String(msg.id || msg.sessionId || "");
-              if (!id) return;
-              const items = parseChatMessages(msg.messages || msg.items);
-              set((st) => ({
-                chatBySession: { ...st.chatBySession, [id]: items },
-              }));
-              return;
-            }
-            if (t === "prompt") {
+
+            if (t === "chat") {
               const id = String(msg.id || "");
               if (!id) return;
-              const opts = Array.isArray(msg.options) ? msg.options : [];
+              const items = parseChatMessages(msg.entries);
+              const reset = Boolean(msg.reset);
               set((st) => ({
-                promptBySession: {
-                  ...st.promptBySession,
-                  [id]: opts.length
-                    ? {
-                        id,
-                        fp: String(msg.fp || ""),
-                        title: typeof msg.title === "string" ? msg.title : undefined,
-                        body: typeof msg.body === "string" ? msg.body : undefined,
-                        options: opts as AgentPrompt["options"],
-                      }
-                    : null,
+                chatBySession: {
+                  ...st.chatBySession,
+                  [id]: reset ? items : [...(st.chatBySession[id] || []), ...items],
                 },
               }));
               return;
             }
-            if (t === "term" || t === "terminal" || t === "screen") {
-              const id = String(msg.id || msg.sessionId || "");
-              const data = typeof msg.data === "string" ? msg.data : typeof msg.text === "string" ? msg.text : "";
+
+            if (t === "prompt") {
+              const id = String(msg.id || "");
+              if (!id) return;
+              const pr = msg.prompt as Record<string, unknown> | null | undefined;
+              const opts = pr && Array.isArray(pr.options) ? pr.options : [];
+              set((st) => ({
+                promptBySession: {
+                  ...st.promptBySession,
+                  [id]:
+                    pr && opts.length
+                      ? {
+                          id,
+                          fp: String(pr.fp || ""),
+                          title: typeof pr.title === "string" ? pr.title : undefined,
+                          body: typeof pr.body === "string" ? pr.body : undefined,
+                          options: opts as AgentPrompt["options"],
+                        }
+                      : null,
+                },
+              }));
+              return;
+            }
+
+            if (t === "out") {
+              const id = String(msg.id || "");
+              const b64 = typeof msg.data === "string" ? msg.data : "";
+              if (id && b64) {
+                try {
+                  const bytes = decodeBase64Bytes(b64);
+                  terminalListeners.get(id)?.forEach((fn) => fn(bytes));
+                } catch {
+                  // ignore malformed base64
+                }
+              }
+              return;
+            }
+
+            if (t === "screen") {
+              const id = String(msg.id || "");
+              const data = typeof msg.data === "string" ? msg.data : "";
               if (id && data) {
                 terminalListeners.get(id)?.forEach((fn) => fn(data));
               }
               return;
             }
-            if (t === "operation" && msg.status === "succeeded" && typeof msg.sessionId === "string") {
-              get().selectSession(msg.sessionId);
+
+            if (t === "operation") {
+              if (typeof msg.highWater === "number" && msg.highWater >= opHighWater) {
+                opHighWater = msg.highWater;
+              }
+              if (msg.state === "watermark") {
+                opWaterReady = true;
+                return;
+              }
+              if (msg.state === "succeeded" && typeof msg.sessionId === "string" && msg.sessionId) {
+                get().selectSession(msg.sessionId);
+              } else if (msg.state === "failed" && typeof msg.error === "string" && msg.error) {
+                get().showToast(`操作失败：${msg.error}`);
+              }
+              return;
+            }
+
+            if (t === "submission" && msg.state === "failed" && typeof msg.error === "string" && msg.error) {
+              get().showToast(`发送失败：${msg.error}`);
             }
           },
           onClose: () => {
             if (gen !== connectionGen) return;
             activeLink = null;
             clearTimers();
+            resetProtocolState();
             set({ connState: "offline" });
             const delay = Math.min(12000, 1200 * Math.pow(1.6, attempt++));
             reconnectTimer = window.setTimeout(() => openOnce(null), delay);
@@ -422,10 +725,18 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
           link.close();
           return;
         }
+        connectAbort = null;
         activeLink = link;
         attempt = 0;
 
         const w = link.welcome;
+        activeHostId = w.hostId || target.id;
+        activeServerEpoch = w.serverEpoch || "";
+        opHighWater = 0;
+        opWaterReady = false;
+        dirRevision = 0;
+        dirPage = null;
+
         const confirmedName = w.name || target.name || new URL(target.endpoint).host;
         const updatedEntry: DeviceEntry = {
           id: target.id,
@@ -434,29 +745,51 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
           name: confirmedName,
           lastUsed: Date.now(),
         };
-        const list = get().devices.filter((d) => d.id !== target.id);
+        const list = get().devices.filter((d) => d.id !== target.id && d.endpoint !== target.endpoint);
         const nextDevices = [updatedEntry, ...list];
         saveDevices(nextDevices);
         saveActiveDeviceId(updatedEntry.id);
 
+        const caps = w.capabilities || [];
         set({
           devices: nextDevices,
           activeDeviceId: updatedEntry.id,
           hostName: confirmedName,
           role: w.role || "",
-          capabilities: w.capabilities || [],
+          capabilities: caps,
           connState: "connected",
           errorText: "",
         });
 
         link.send({ t: "visible", on: !document.hidden });
-        if (w.capabilities?.includes("directory/1")) {
-          link.send({ t: "directory" });
+        if (caps.includes("directory/1")) {
+          requestDirectoryPage(link);
+          directoryTimer = window.setInterval(() => {
+            if (activeLink) requestDirectoryPage(activeLink);
+          }, 2500);
+        }
+        if (caps.includes("operations/1")) {
+          link.send({
+            t: "receipt",
+            hostId: activeHostId,
+            serverEpoch: activeServerEpoch,
+            sequence: 0,
+          });
         }
         const sel = get().selectedSessionId;
         if (sel) {
-          link.send({ t: "open", id: sel });
-          link.send({ t: "chat", id: sel });
+          const meta = sessionMeta(get().directory, get().boardAgents, sel);
+          link.send({
+            t: "open",
+            id: sel,
+            token: nextToken("chat"),
+            hostId: activeHostId,
+            serverEpoch: activeServerEpoch,
+            runId: meta.runId || undefined,
+          });
+          if (get().selectedView === "terminal") {
+            openTerminalForSession(link, sel, meta.runId, meta.terminalId, caps);
+          }
         }
 
         pingTimer = window.setInterval(() => {
@@ -464,7 +797,8 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
         }, 20000);
       } catch (err: unknown) {
         if (gen !== connectionGen) return;
-        const e = err as Error & { code?: string; closeCode?: number };
+        const e = err as Error & { code?: string; closeCode?: number; aborted?: boolean };
+        if (e.aborted) return;
         if (e.code) {
           const msgMap: Record<string, string> = {
             not_paired: "设备尚未配对或已被桌面端移除，请重新扫码配对",
@@ -507,6 +841,8 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
           activeKey: null,
           hostName: "Carrel",
           connState: "idle",
+          errorText: "",
+          mixedContentURL: null,
           directory: [],
           boardAgents: [],
           selectedSessionId: null,
@@ -528,23 +864,58 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
   },
 
   selectSession(id) {
+    closeTerminalIfActive(activeLink);
     set({ selectedSessionId: id });
     if (!id || !activeLink) return;
-    activeLink.send({ t: "open", id });
-    activeLink.send({ t: "chat", id });
-    activeLink.send({ t: "prompt", id });
-    const entry = get().directory.find((e) => e.kind === "session" && e.id === id);
-    if (entry?.project && entry.project !== "general") {
-      get().setInspectorTarget(entry.project, entry.checkout || "");
+    const { directory, boardAgents, capabilities, selectedView } = get();
+    const meta = sessionMeta(directory, boardAgents, id);
+    activeLink.send({
+      t: "open",
+      id,
+      token: nextToken("chat"),
+      hostId: activeHostId,
+      serverEpoch: activeServerEpoch,
+      runId: meta.runId || undefined,
+    });
+    if (capabilities.includes("terminal-stream/1")) {
+      if (meta.runId) {
+        activeLink.send({
+          t: "prompt",
+          id,
+          runId: meta.runId,
+          hostId: activeHostId,
+          serverEpoch: activeServerEpoch,
+        });
+      }
+    } else {
+      activeLink.send({ t: "prompt", id: meta.terminalId || id });
+    }
+    if (selectedView === "terminal") {
+      openTerminalForSession(activeLink, id, meta.runId, meta.terminalId, capabilities);
+    }
+    if (meta.entry?.project && meta.entry.project !== "general") {
+      get().setInspectorTarget(meta.entry.project, meta.entry.checkout || "");
     }
   },
 
   setSelectedView(v) {
     set({ selectedView: v });
     const id = get().selectedSessionId;
-    if (id && activeLink) {
-      if (v === "terminal") activeLink.send({ t: "terminal-open", id });
-      else activeLink.send({ t: "chat", id });
+    if (!id || !activeLink) return;
+    const { directory, boardAgents, capabilities } = get();
+    const meta = sessionMeta(directory, boardAgents, id);
+    if (v === "terminal") {
+      openTerminalForSession(activeLink, id, meta.runId, meta.terminalId, capabilities);
+    } else {
+      closeTerminalIfActive(activeLink);
+      activeLink.send({
+        t: "open",
+        id,
+        token: nextToken("chat"),
+        hostId: activeHostId,
+        serverEpoch: activeServerEpoch,
+        runId: meta.runId || undefined,
+      });
     }
   },
 
@@ -598,16 +969,19 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
       set((st) => ({ inspector: { ...st.inspector, error: "当前桌面端暂不支持远程文件浏览 (files/1)" } }));
       return;
     }
-    if (!inspector.projectId) return;
+    const { projectId, checkoutId } = inspector;
+    if (!projectId) return;
     set((st) => ({ inspector: { ...st.inspector, loading: true, error: "", dirPath, filePreview: null } }));
     try {
       const res = await sendRpc({
         t: "files-list",
-        project: inspector.projectId,
-        checkout: inspector.checkoutId,
+        project: projectId,
+        checkout: checkoutId,
         path: dirPath,
       });
       if (res.error) throw new Error(String(res.error));
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId || cur.dirPath !== dirPath) return;
       set((st) => ({
         inspector: {
           ...st.inspector,
@@ -617,22 +991,26 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
         },
       }));
     } catch (err) {
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId || cur.dirPath !== dirPath) return;
       set((st) => ({ inspector: { ...st.inspector, loading: false, error: (err as Error).message } }));
     }
   },
 
   async readFile(path) {
-    const { inspector } = get();
-    if (!inspector.projectId) return;
+    const { projectId, checkoutId } = get().inspector;
+    if (!projectId) return;
     set((st) => ({ inspector: { ...st.inspector, loading: true, error: "" } }));
     try {
       const res = await sendRpc({
         t: "files-read",
-        project: inspector.projectId,
-        checkout: inspector.checkoutId,
+        project: projectId,
+        checkout: checkoutId,
         path,
       });
       if (res.error) throw new Error(String(res.error));
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId) return;
       set((st) => ({
         inspector: {
           ...st.inspector,
@@ -647,6 +1025,8 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
         },
       }));
     } catch (err) {
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId) return;
       set((st) => ({ inspector: { ...st.inspector, loading: false, error: (err as Error).message } }));
     }
   },
@@ -661,39 +1041,54 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
       set((st) => ({ inspector: { ...st.inspector, error: "当前桌面端暂不支持远程 Git 检查 (git/1)" } }));
       return;
     }
-    if (!inspector.projectId) return;
+    const { projectId, checkoutId } = inspector;
+    if (!projectId) return;
     set((st) => ({ inspector: { ...st.inspector, loading: true, error: "" } }));
     try {
       const res = await sendRpc({
         t: "git-status",
-        project: inspector.projectId,
-        checkout: inspector.checkoutId,
+        project: projectId,
+        checkout: checkoutId,
       });
       if (res.error) throw new Error(String(res.error));
-      const status = (res.status || res) as GitStatusData;
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId) return;
+      const status: GitStatusData = {
+        branch: typeof res.branch === "string" ? res.branch : undefined,
+        changes: Array.isArray(res.changes) ? (res.changes as GitStatusData["changes"]) : [],
+      };
       set((st) => ({ inspector: { ...st.inspector, loading: false, gitStatus: status } }));
       const first = status.changes?.[0];
       if (first && !get().inspector.diffPath) {
-        void get().loadGitDiff(first.path, first.section === "staged");
+        const idx = (first.index || "").trim();
+        const wt = (first.worktree || "").trim();
+        const wantStaged = idx !== "" && idx !== "?" && wt === "";
+        void get().loadGitDiff(first.path, wantStaged);
       }
     } catch (err) {
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId) return;
       set((st) => ({ inspector: { ...st.inspector, loading: false, error: (err as Error).message } }));
     }
   },
 
   async loadGitDiff(path, staged) {
-    const { inspector } = get();
-    if (!inspector.projectId) return;
+    const { projectId, checkoutId } = get().inspector;
+    if (!projectId) return;
     set((st) => ({ inspector: { ...st.inspector, diffPath: path, diffStaged: staged, loading: true, error: "" } }));
     try {
       const res = await sendRpc({
         t: "git-diff",
-        project: inspector.projectId,
-        checkout: inspector.checkoutId,
+        project: projectId,
+        checkout: checkoutId,
         path,
         staged,
       });
       if (res.error) throw new Error(String(res.error));
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId || cur.diffPath !== path || cur.diffStaged !== staged) {
+        return;
+      }
       set((st) => ({
         inspector: {
           ...st.inspector,
@@ -702,6 +1097,8 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
         },
       }));
     } catch (err) {
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId || cur.diffPath !== path) return;
       set((st) => ({ inspector: { ...st.inspector, loading: false, error: (err as Error).message } }));
     }
   },
@@ -712,15 +1109,18 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
       set((st) => ({ inspector: { ...st.inspector, error: "当前桌面端暂不支持远程 Git 检查 (git/1)" } }));
       return;
     }
-    if (!inspector.projectId) return;
+    const { projectId, checkoutId } = inspector;
+    if (!projectId) return;
     set((st) => ({ inspector: { ...st.inspector, loading: true, error: "", commitDetail: null } }));
     try {
       const res = await sendRpc({
         t: "git-graph",
-        project: inspector.projectId,
-        checkout: inspector.checkoutId,
+        project: projectId,
+        checkout: checkoutId,
       });
       if (res.error) throw new Error(String(res.error));
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId) return;
       set((st) => ({
         inspector: {
           ...st.inspector,
@@ -729,44 +1129,77 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
         },
       }));
     } catch (err) {
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId) return;
       set((st) => ({ inspector: { ...st.inspector, loading: false, error: (err as Error).message } }));
     }
   },
 
   async loadGitCommit(hash) {
-    const { inspector } = get();
-    if (!inspector.projectId) return;
+    const { projectId, checkoutId } = get().inspector;
+    if (!projectId) return;
     set((st) => ({ inspector: { ...st.inspector, loading: true, error: "" } }));
     try {
       const res = await sendRpc({
         t: "git-commit",
-        project: inspector.projectId,
-        checkout: inspector.checkoutId,
+        project: projectId,
+        checkout: checkoutId,
         hash,
       });
       if (res.error) throw new Error(String(res.error));
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId) return;
+      const detail: GitCommitDetail = {
+        hash: String(res.hash || hash),
+        message: typeof res.message === "string" ? res.message : undefined,
+        email: typeof res.email === "string" ? res.email : undefined,
+        files: Array.isArray(res.files) ? (res.files as GitCommitDetail["files"]) : undefined,
+        diff: typeof res.diff === "string" ? res.diff : undefined,
+        truncated: Boolean(res.truncated),
+      };
       set((st) => ({
         inspector: {
           ...st.inspector,
           loading: false,
-          commitDetail: (res.commit || res) as GitCommitDetail,
+          commitDetail: detail,
         },
       }));
     } catch (err) {
+      const cur = get().inspector;
+      if (cur.projectId !== projectId || cur.checkoutId !== checkoutId) return;
       set((st) => ({ inspector: { ...st.inspector, loading: false, error: (err as Error).message } }));
     }
   },
 
   sendChatMessage(sessionId, text) {
-    if (!activeLink || !text.trim()) return false;
-    const ok = activeLink.send({ t: "send", id: sessionId, text: text.trim() });
+    const trimmed = text.trim();
+    if (!activeLink || !trimmed) return false;
+    const { directory, boardAgents, capabilities } = get();
+    const meta = sessionMeta(directory, boardAgents, sessionId);
+    const token = nextToken("sub");
+    const payload: Record<string, unknown> = {
+      t: "submit",
+      id: sessionId,
+      data: trimmed,
+      token,
+    };
+    if (capabilities.includes("chat-stream/1")) {
+      if (!meta.runId) {
+        get().showToast("当前会话未在运行，请先恢复会话");
+        return false;
+      }
+      payload.hostId = activeHostId;
+      payload.serverEpoch = activeServerEpoch;
+      payload.runId = meta.runId;
+    }
+    const ok = activeLink.send(payload);
     if (ok) {
       set((st) => ({
         chatBySession: {
           ...st.chatBySession,
           [sessionId]: [
             ...(st.chatBySession[sessionId] || []),
-            { role: "user", text: text.trim(), time: Date.now() },
+            { role: "user", text: trimmed, time: Date.now() },
           ],
         },
       }));
@@ -776,7 +1209,20 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
 
   answerPrompt(sessionId, fp, key) {
     if (!activeLink) return false;
-    const ok = activeLink.send({ t: "answer", id: sessionId, fp, key });
+    const { directory, boardAgents, capabilities } = get();
+    const meta = sessionMeta(directory, boardAgents, sessionId);
+    const payload: Record<string, unknown> = capabilities.includes("terminal-stream/1")
+      ? {
+          t: "answer",
+          id: sessionId,
+          fp,
+          key,
+          runId: meta.runId,
+          hostId: activeHostId,
+          serverEpoch: activeServerEpoch,
+        }
+      : { t: "answer", id: meta.terminalId || sessionId, fp, key };
+    const ok = activeLink.send(payload);
     if (ok) {
       set((st) => ({ promptBySession: { ...st.promptBySession, [sessionId]: null } }));
     }
@@ -785,35 +1231,87 @@ export const useCarrelStore = create<CarrelStore>((set, get) => ({
 
   sendTerminalInput(sessionId, data) {
     if (!activeLink) return false;
-    return activeLink.send({ t: "input", id: sessionId, data });
+    const { directory, boardAgents, capabilities } = get();
+    const meta = sessionMeta(directory, boardAgents, sessionId);
+    if (capabilities.includes("terminal-stream/1")) {
+      const runId = activeTermSession === sessionId ? activeTermRunId : meta.runId;
+      if (!runId) return false;
+      return activeLink.send({
+        t: "input",
+        id: sessionId,
+        data,
+        token: activeTermSession === sessionId ? activeTermToken : undefined,
+        runId,
+        hostId: activeHostId,
+        serverEpoch: activeServerEpoch,
+      });
+    }
+    return activeLink.send({ t: "input", id: meta.terminalId || sessionId, data });
   },
 
   resizeTerminal(sessionId, cols, rows) {
-    if (!activeLink) return false;
-    return activeLink.send({ t: "resize", id: sessionId, cols, rows });
+    if (!activeLink || cols <= 0 || rows <= 0) return false;
+    const { directory, boardAgents, capabilities } = get();
+    const meta = sessionMeta(directory, boardAgents, sessionId);
+    if (capabilities.includes("terminal-stream/1")) {
+      if (activeTermSession !== sessionId || !activeTermToken || !activeTermRunId) return false;
+      return activeLink.send({
+        t: "resize",
+        id: sessionId,
+        cols,
+        rows,
+        token: activeTermToken,
+        runId: activeTermRunId,
+        hostId: activeHostId,
+        serverEpoch: activeServerEpoch,
+      });
+    }
+    return activeLink.send({ t: "resize", id: meta.terminalId || sessionId, cols, rows });
   },
 
   createSession(projectId, checkoutId, agent, prompt) {
     if (!activeLink) return false;
-    return activeLink.send({
-      t: "operate",
-      opId: `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    if (!opWaterReady) {
+      get().showToast("正在同步设备操作序号，请稍后再试");
+      return false;
+    }
+    const sequence = ++opHighWater;
+    const operation: Record<string, unknown> = {
       action: "create",
       project: projectId,
-      checkout: checkoutId,
+      checkout: checkoutId || undefined,
       agent,
       prompt: prompt.trim() || undefined,
+    };
+    return activeLink.send({
+      t: "operate",
+      hostId: activeHostId,
+      serverEpoch: activeServerEpoch,
+      sequence,
+      digest: operationDigest(operation),
+      operation,
     });
   },
 
   stopOrResumeSession(action, sessionId, runId) {
     if (!activeLink) return false;
-    return activeLink.send({
-      t: "operate",
-      opId: `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    if (!opWaterReady) {
+      get().showToast("正在同步设备操作序号，请稍后再试");
+      return false;
+    }
+    const sequence = ++opHighWater;
+    const operation: Record<string, unknown> = {
       action,
       sessionId,
-      runId,
+      runId: runId || undefined,
+    };
+    return activeLink.send({
+      t: "operate",
+      hostId: activeHostId,
+      serverEpoch: activeServerEpoch,
+      sequence,
+      digest: operationDigest(operation),
+      operation,
     });
   },
 }));

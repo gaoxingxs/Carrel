@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Drawer } from "vaul";
 import { Camera, Image as ImageIcon, Link2, X } from "lucide-react";
 import jsQR from "jsqr";
@@ -17,12 +17,26 @@ export function AddDeviceSheet({ open, onOpenChange }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     setScanning(false);
   };
+
+  useEffect(() => {
+    if (!open) {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      setScanning(false);
+    }
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    };
+  }, [open]);
 
   const handleClose = (next: boolean) => {
     if (!next) {
@@ -39,6 +53,10 @@ export function AddDeviceSheet({ open, onOpenChange }: Props) {
         video: { facingMode: "environment" },
         audio: false,
       });
+      if (!openRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       setScanning(true);
       requestAnimationFrame(() => {
@@ -73,8 +91,9 @@ export function AddDeviceSheet({ open, onOpenChange }: Props) {
 
   const handleImageFile = async (file: File) => {
     setErr("");
+    let bmp: ImageBitmap | null = null;
     try {
-      const bmp = await createImageBitmap(file);
+      bmp = await createImageBitmap(file);
       const canvas = document.createElement("canvas");
       canvas.width = bmp.width;
       canvas.height = bmp.height;
@@ -90,6 +109,8 @@ export function AddDeviceSheet({ open, onOpenChange }: Props) {
       setLinkInput(qr.data);
     } catch {
       setErr("读取二维码图片失败");
+    } finally {
+      bmp?.close();
     }
   };
 

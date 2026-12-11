@@ -8,3 +8,4 @@
 !/carrel_windows_*.syso
 /web/node_modules/
 /web/dist/
+*.tsbuildinfo

@@ -20,7 +20,7 @@ export interface ParsedPairing {
 
 export function deviceEndpoint(value: string): string {
   const raw = value.trim();
-  if (raw.length > 2048 || !/^https?:\/\/[^/?#@%\\\s]+\/?$/i.test(raw) || raw.replace(/\/$/, "").endsWith(":")) {
+  if (raw.length > 2048 || !/^https?:\/\/[^/?#@%*\s\\]+\/?$/i.test(raw) || raw.replace(/\/$/, "").endsWith(":")) {
     throw new Error("请输入合法的 http:// 或 https:// 设备地址");
   }
   const url = new URL(raw);
@@ -85,13 +85,32 @@ export function loadDevices(): DeviceEntry[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.entries)) return [];
-    return parsed.entries
-      .filter((e: unknown): e is DeviceEntry => {
-        if (!e || typeof e !== "object") return false;
-        const d = e as Record<string, unknown>;
-        return typeof d.endpoint === "string" && typeof d.key === "string" && typeof d.id === "string";
-      })
-      .slice(0, MAX_DEVICES);
+    const seenIds = new Set<string>();
+    const seenEndpoints = new Set<string>();
+    const valid: DeviceEntry[] = [];
+    for (const e of parsed.entries) {
+      if (!e || typeof e !== "object") continue;
+      const d = e as Record<string, unknown>;
+      if (typeof d.endpoint !== "string" || typeof d.key !== "string" || typeof d.id !== "string") continue;
+      try {
+        const endpoint = deviceEndpoint(d.endpoint);
+        const id = deviceIdentity(d.key);
+        if (id !== d.id || seenIds.has(id) || seenEndpoints.has(endpoint)) continue;
+        seenIds.add(id);
+        seenEndpoints.add(endpoint);
+        valid.push({
+          id,
+          endpoint,
+          key: d.key,
+          name: typeof d.name === "string" && d.name ? d.name : new URL(endpoint).host,
+          lastUsed: typeof d.lastUsed === "number" ? d.lastUsed : 0,
+        });
+        if (valid.length >= MAX_DEVICES) break;
+      } catch {
+        // skip malformed entry
+      }
+    }
+    return valid;
   } catch {
     return [];
   }
@@ -122,17 +141,17 @@ export function saveActiveDeviceId(id: string | null) {
   }
 }
 
-export function parseInitialFragment(): {
+export interface ParsedFragment {
   endpoint: string | null;
   key: string | null;
   code: string | null;
   hostId: string | null;
   sessionId: string | null;
-} {
-  const hash = location.hash;
-  if (hash) {
-    history.replaceState(history.state, "", location.pathname + location.search);
-  }
+  answerKey: string | null;
+  answerFP: string | null;
+}
+
+export function parseFragmentString(hash: string): ParsedFragment {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   let endpoint: string | null = null;
   let key: string | null = null;
@@ -155,5 +174,15 @@ export function parseInitialFragment(): {
     code,
     hostId: params.get("h"),
     sessionId: params.get("a"),
+    answerKey: params.get("key"),
+    answerFP: params.get("fp"),
   };
+}
+
+export function parseInitialFragment(): ParsedFragment {
+  const hash = location.hash;
+  if (hash) {
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+  return parseFragmentString(hash);
 }

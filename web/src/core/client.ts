@@ -83,10 +83,15 @@ export function connectNoiseWS(opts: {
   endpoint: string;
   serverKey: string;
   code?: string | null;
+  signal?: AbortSignal;
   onMessage: (msg: Record<string, unknown>) => void;
   onClose: (code: number, reason: string) => void;
 }): Promise<CarrelLink> {
   return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted) {
+      reject(Object.assign(new Error("连接已取消"), { aborted: true }));
+      return;
+    }
     const url = wsURLForEndpoint(opts.endpoint);
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
@@ -103,13 +108,29 @@ export function connectNoiseWS(opts: {
     let reader: Reader | null = null;
     let settled = false;
 
+    const onAbort = () => {
+      if (!settled) {
+        settled = true;
+        reject(Object.assign(new Error("连接已取消"), { aborted: true }));
+      }
+      ws.close();
+    };
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+
     const fail = (err: Error & { code?: string; closeCode?: number }) => {
       if (settled) return;
       settled = true;
+      opts.signal?.removeEventListener("abort", onAbort);
       reject(err);
     };
 
-    ws.onopen = () => ws.send(hs.message);
+    ws.onopen = () => {
+      if (opts.signal?.aborted) {
+        ws.close();
+        return;
+      }
+      ws.send(hs.message);
+    };
 
     ws.onmessage = (ev) => {
       const data = new Uint8Array(ev.data as ArrayBuffer);
@@ -142,6 +163,7 @@ export function connectNoiseWS(opts: {
             },
           };
           settled = true;
+          opts.signal?.removeEventListener("abort", onAbort);
           resolve(link);
         } catch {
           fail(Object.assign(new Error("握手失败，请检查设备密钥或重新配对"), { code: "handshake" }));
@@ -161,9 +183,10 @@ export function connectNoiseWS(opts: {
     };
 
     ws.onclose = (ev) => {
+      opts.signal?.removeEventListener("abort", onAbort);
       if (!settled) {
         fail(Object.assign(new Error("连接已断开"), { closeCode: ev.code }));
-      } else {
+      } else if (!opts.signal?.aborted) {
         opts.onClose(ev.code, ev.reason);
       }
     };

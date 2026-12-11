@@ -43,6 +43,16 @@ export function App() {
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newSessionProjectId, setNewSessionProjectId] = useState<string | undefined>(undefined);
   const [desktopSideTab, setDesktopSideTab] = useState<"sessions" | "projects">("sessions");
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onChange = () => setIsDesktop(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     bootstrap();
@@ -176,140 +186,138 @@ export function App() {
               </motion.button>
             </motion.div>
           </div>
+        ) : isDesktop ? (
+          /* DESKTOP 3-PANE WORKBENCH (>= 768px) */
+          <div className="flex min-h-0 flex-1">
+            {/* Left Rail */}
+            <aside className="flex w-[300px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--canvas)] lg:w-[320px]">
+              <div className="flex items-center gap-1 border-b border-[var(--border)] px-3 py-2">
+                {(["sessions", "projects"] as const).map((tab) => {
+                  const active = desktopSideTab === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setDesktopSideTab(tab)}
+                      className={`relative flex-1 rounded-lg py-1.5 text-[12px] font-medium transition-colors ${
+                        active ? "text-[var(--on-accent)]" : "text-[var(--muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="desktop-side-tab"
+                          transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                          className="liquid-pill-specular absolute inset-0 rounded-lg bg-[var(--accent)]"
+                        />
+                      )}
+                      <span className="relative z-10">
+                        {tab === "sessions" ? "会话" : "项目"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="min-h-0 flex-1">
+                <SessionList
+                  mode={desktopSideTab}
+                  onOpenNewSession={handleOpenNewSession}
+                  onInspectProject={handleInspectProject}
+                />
+              </div>
+            </aside>
+
+            {/* Center Detail */}
+            <main className="min-w-0 flex-1">
+              <SessionDetail onToggleInspector={() => setInspectorOpen(!inspectorOpen)} />
+            </main>
+
+            {/* Right Remote Inspector */}
+            <AnimatePresence initial={false}>
+              {inspectorOpen && (
+                <motion.aside
+                  initial={{ width: 0, opacity: 0 }}
+                  animate={{ width: 380, opacity: 1 }}
+                  exit={{ width: 0, opacity: 0 }}
+                  transition={{ type: "spring", stiffness: 360, damping: 34 }}
+                  className="h-full shrink-0 overflow-hidden border-l border-[var(--border)] bg-[var(--surface)]"
+                >
+                  <div className="h-full w-[380px]">
+                    <RemoteInspector />
+                  </div>
+                </motion.aside>
+              )}
+            </AnimatePresence>
+          </div>
         ) : (
-          <>
-            {/* DESKTOP 3-PANE WORKBENCH (>= 768px) */}
-            <div className="hidden min-h-0 flex-1 md:flex">
-              {/* Left Rail */}
-              <aside className="flex w-[300px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--canvas)] lg:w-[320px]">
-                <div className="flex items-center gap-1 border-b border-[var(--border)] px-3 py-2">
-                  {(["sessions", "projects"] as const).map((tab) => {
-                    const active = desktopSideTab === tab;
-                    return (
-                      <button
-                        key={tab}
-                        type="button"
-                        onClick={() => setDesktopSideTab(tab)}
-                        className={`relative flex-1 rounded-lg py-1.5 text-[12px] font-medium transition-colors ${
-                          active ? "text-[var(--on-accent)]" : "text-[var(--muted)] hover:text-[var(--fg)]"
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="desktop-side-tab"
-                            transition={{ type: "spring", stiffness: 460, damping: 34 }}
-                            className="liquid-pill-specular absolute inset-0 rounded-lg bg-[var(--accent)]"
-                          />
-                        )}
-                        <span className="relative z-10">
-                          {tab === "sessions" ? "会话" : "项目"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+          /* MOBILE SINGLE-PANE (< 768px) */
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {selectedSessionId ? (
+              <SessionDetail
+                onBackMobile={() => selectSession(null)}
+                onToggleInspector={() => setInspectorOpen(true)}
+              />
+            ) : (
+              <>
                 <div className="min-h-0 flex-1">
                   <SessionList
-                    mode={desktopSideTab}
+                    mode={mobileTab}
                     onOpenNewSession={handleOpenNewSession}
                     onInspectProject={handleInspectProject}
                   />
                 </div>
-              </aside>
 
-              {/* Center Detail */}
-              <main className="min-w-0 flex-1">
-                <SessionDetail onToggleInspector={() => setInspectorOpen(!inspectorOpen)} />
-              </main>
+                {/* Floating Liquid Glass Bottom Tabbar */}
+                <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-6">
+                  <div className="liquid-glass pointer-events-auto flex items-center gap-1 rounded-full p-1">
+                    {(
+                      [
+                        { id: "sessions", label: "会话", icon: Terminal },
+                        { id: "projects", label: "项目", icon: FolderGit2 },
+                      ] as const
+                    ).map((t) => {
+                      const Icon = t.icon;
+                      const active = mobileTab === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setMobileTab(t.id)}
+                          className={`relative flex items-center gap-1.5 rounded-full px-5 py-2 text-[13px] font-medium transition-colors ${
+                            active ? "text-[var(--on-accent)]" : "text-[var(--muted)]"
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="mobile-bottom-pill"
+                              transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                              className="liquid-pill-specular absolute inset-0 rounded-full bg-[var(--accent)]"
+                            />
+                          )}
+                          <span className="relative z-10 flex items-center gap-1.5">
+                            <Icon className="h-4 w-4" />
+                            <span>{t.label}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
 
-              {/* Right Remote Inspector */}
-              <AnimatePresence initial={false}>
-                {inspectorOpen && (
-                  <motion.aside
-                    initial={{ width: 0, opacity: 0 }}
-                    animate={{ width: 380, opacity: 1 }}
-                    exit={{ width: 0, opacity: 0 }}
-                    transition={{ type: "spring", stiffness: 360, damping: 34 }}
-                    className="h-full shrink-0 overflow-hidden border-l border-[var(--border)] bg-[var(--surface)]"
-                  >
-                    <div className="h-full w-[380px]">
-                      <RemoteInspector />
-                    </div>
-                  </motion.aside>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* MOBILE SINGLE-PANE (< 768px) */}
-            <div className="relative flex min-h-0 flex-1 flex-col md:hidden">
-              {selectedSessionId ? (
-                <SessionDetail
-                  onBackMobile={() => selectSession(null)}
-                  onToggleInspector={() => setInspectorOpen(true)}
-                />
-              ) : (
-                <>
+            {/* Mobile Vaul Remote Inspector Drawer */}
+            <Drawer.Root open={inspectorOpen} onOpenChange={setInspectorOpen}>
+              <Drawer.Portal>
+                <Drawer.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" />
+                <Drawer.Content className="liquid-sheet fixed inset-x-0 bottom-0 z-50 flex h-[86dvh] flex-col rounded-t-3xl outline-none">
+                  <div className="mx-auto my-2.5 h-1.5 w-11 shrink-0 rounded-full bg-white/20" />
                   <div className="min-h-0 flex-1">
-                    <SessionList
-                      mode={mobileTab}
-                      onOpenNewSession={handleOpenNewSession}
-                      onInspectProject={handleInspectProject}
-                    />
+                    <RemoteInspector />
                   </div>
-
-                  {/* Floating Liquid Glass Bottom Tabbar */}
-                  <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-6">
-                    <div className="liquid-glass pointer-events-auto flex items-center gap-1 rounded-full p-1">
-                      {(
-                        [
-                          { id: "sessions", label: "会话", icon: Terminal },
-                          { id: "projects", label: "项目", icon: FolderGit2 },
-                        ] as const
-                      ).map((t) => {
-                        const Icon = t.icon;
-                        const active = mobileTab === t.id;
-                        return (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => setMobileTab(t.id)}
-                            className={`relative flex items-center gap-1.5 rounded-full px-5 py-2 text-[13px] font-medium transition-colors ${
-                              active ? "text-[var(--on-accent)]" : "text-[var(--muted)]"
-                            }`}
-                          >
-                            {active && (
-                              <motion.span
-                                layoutId="mobile-bottom-pill"
-                                transition={{ type: "spring", stiffness: 460, damping: 34 }}
-                                className="liquid-pill-specular absolute inset-0 rounded-full bg-[var(--accent)]"
-                              />
-                            )}
-                            <span className="relative z-10 flex items-center gap-1.5">
-                              <Icon className="h-4 w-4" />
-                              <span>{t.label}</span>
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* Mobile Vaul Remote Inspector Drawer */}
-              <Drawer.Root open={inspectorOpen} onOpenChange={setInspectorOpen}>
-                <Drawer.Portal>
-                  <Drawer.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm md:hidden" />
-                  <Drawer.Content className="liquid-sheet fixed inset-x-0 bottom-0 z-50 flex h-[86dvh] flex-col rounded-t-3xl outline-none md:hidden">
-                    <div className="mx-auto my-2.5 h-1.5 w-11 shrink-0 rounded-full bg-white/20" />
-                    <div className="min-h-0 flex-1">
-                      <RemoteInspector />
-                    </div>
-                  </Drawer.Content>
-                </Drawer.Portal>
-              </Drawer.Root>
-            </div>
-          </>
+                </Drawer.Content>
+              </Drawer.Portal>
+            </Drawer.Root>
+          </div>
         )}
 
         {/* Shared Bottom Sheets */}

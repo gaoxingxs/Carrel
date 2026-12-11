@@ -23,12 +23,13 @@ export function NewSessionSheet({ open, onOpenChange, defaultProjectId }: Props)
   const [prompt, setPrompt] = useState("");
 
   useEffect(() => {
+    if (!open) return;
     if (defaultProjectId) {
       setProjectId(defaultProjectId);
-    } else if (!projectId && projects.length > 0) {
-      setProjectId(projects[0].id);
+    } else if (projects.length > 0) {
+      setProjectId((prev) => (prev && projects.some((p) => p.id === prev) ? prev : projects[0].id));
     }
-  }, [defaultProjectId, projects, projectId]);
+  }, [open, defaultProjectId, projects]);
 
   const checkouts = useMemo(
     () => directory.filter((e) => e.kind === "checkout" && e.project === projectId),
@@ -45,7 +46,9 @@ export function NewSessionSheet({ open, onOpenChange, defaultProjectId }: Props)
   const launchable = activeCheckout?.launch || [];
 
   useEffect(() => {
-    if (launchable.length > 0 && !launchable.includes(agent)) {
+    if (launchable.length === 0) {
+      if (agent !== "") setAgent("");
+    } else if (!launchable.includes(agent)) {
       setAgent(launchable[0]);
     }
   }, [launchable, agent]);

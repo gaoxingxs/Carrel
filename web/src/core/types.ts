@@ -24,7 +24,7 @@ export interface DirectoryEntry {
   terminalId?: string;
   runId?: string;
   chat?: boolean;
-  terminal?: boolean;
+  terminal?: string | boolean;
   resume?: string;
   branch?: string;
   missing?: boolean;
@@ -100,16 +100,13 @@ export interface FileContent {
 
 export interface GitChange {
   path: string;
-  origPath?: string;
-  staged?: string;
+  original?: string;
+  index?: string;
   worktree?: string;
-  section?: string;
 }
 
 export interface GitStatusData {
   branch?: string;
-  ahead?: number;
-  behind?: number;
   changes?: GitChange[];
 }
 
@@ -118,17 +115,16 @@ export interface GitCommit {
   short: string;
   subject: string;
   author?: string;
-  date?: string;
-  refs?: string[];
+  refs?: string;
+  parents?: string[];
+  time?: number;
 }
 
 export interface GitCommitDetail {
   hash: string;
-  short: string;
-  subject: string;
-  body?: string;
-  author?: string;
-  date?: string;
+  message?: string;
+  email?: string;
+  files?: GitChange[];
   diff?: string;
   truncated?: boolean;
 }
