@@ -172,7 +172,54 @@ const stopped = pans;
 touch('touchstart',100);
 touch('touchmove',200);
 assert.equal(pans,stopped, 'disposed view retained touch listeners');
-console.log('terminal touch history, keyboard clipping, selection and disposal passed');
+
+// Fast vertical flick continues scrolling with momentum after touchend,
+// stops immediately on a new touch without opening the keyboard, and does
+// not fling when the finger paused before liftoff.
+let rafId = 0;
+const rafQueue = new Map();
+globalThis.requestAnimationFrame = (cb) => { const id = ++rafId; rafQueue.set(id, cb); return id; };
+globalThis.cancelAnimationFrame = (id) => { rafQueue.delete(id); };
+buffer.viewportY = 100;
+host.scrollTop = 0;
+touchTerm.options.disableStdin = false;
+const momentumScroll = new TerminalTouchScroll(touchTerm, host, () => pans++);
+function timedTouch(type, y, timeStamp, x=50) {
+  const ev = new Event(type, {cancelable:true});
+  Object.defineProperty(ev, 'timeStamp', { value: timeStamp });
+  ev.touches = [{identifier:0,clientX:x,clientY:y}];
+  host.dispatchEvent(ev);
+}
+timedTouch('touchstart', 100, 1000);
+timedTouch('touchmove', 160, 1016);
+timedTouch('touchmove', 240, 1032);
+const beforeRelease = buffer.viewportY;
+timedTouch('touchend', 240, 1036);
+assert(rafQueue.size === 1, 'flick must schedule momentum animation');
+let frameNow = performance.now();
+for (let i = 0; i < 6; i++) {
+  frameNow += 16;
+  const [[id, cb]] = [...rafQueue.entries()];
+  rafQueue.delete(id);
+  cb(frameNow);
+}
+assert(buffer.viewportY < beforeRelease, 'momentum must keep scrolling after touchend');
+assert(rafQueue.size === 1, 'momentum should still be coasting after 6 frames');
+// Catching a coasting scroll stops momentum and suppresses the click.
+timedTouch('touchstart', 200, 1200);
+assert.equal(rafQueue.size, 0, 'touchstart must cancel momentum');
+const catchClick = new Event('click', {cancelable:true});
+host.dispatchEvent(catchClick);
+assert.equal(catchClick.defaultPrevented, true, 'catching a fling must not open keyboard');
+// Pausing before lifting the finger must not trigger momentum.
+timedTouch('touchstart', 100, 2000);
+timedTouch('touchmove', 180, 2020);
+timedTouch('touchend', 180, 2150);
+assert.equal(rafQueue.size, 0, 'paused touch must not trigger momentum');
+momentumScroll.dispose();
+delete globalThis.requestAnimationFrame;
+delete globalThis.cancelAnimationFrame;
+console.log('terminal touch history, momentum, keyboard clipping, selection and disposal passed');
 
 // Resource failures and queue exhaustion have different remedies. A failed
 // lazy load releases its stylesheet and can retry, while a closed view must

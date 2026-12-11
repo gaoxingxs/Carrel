@@ -217,22 +217,47 @@ export class TerminalViewport {
 // xterm 6's virtual viewport handles wheels, but has no touch scrolling.
 // Keep normal-buffer history local; full-screen programs receive xterm's
 // usual wheel protocol. A drag never becomes a tap that opens the keyboard.
+const MOMENTUM_TAU = 380; // ms exponential decay constant
+const MOMENTUM_MIN_START = 0.08; // px/ms
+const MOMENTUM_MIN_STOP = 0.02; // px/ms
+const MOMENTUM_MAX_VELOCITY = 6; // px/ms
+const MOMENTUM_WINDOW_MS = 100;
+const MOMENTUM_PAUSE_MS = 80;
+
 export class TerminalTouchScroll {
   constructor(term, host, onPan) {
     this.term = term;
     this.host = host;
     this.onPan = onPan;
+    this.momentumFrame = 0;
+    this.momentum = null;
     this.start = (ev) => {
+      const wasCoasting = Boolean(this.momentum && Math.abs(this.momentum.v) >= 0.15);
+      this.stopMomentum();
       this.gesture = null;
-      this.dragged = false;
+      this.dragged = wasCoasting;
       if (ev.touches.length !== 1 || term.hasSelection()) return;
       const t = ev.touches[0];
       const screen = term.element?.querySelector(".xterm-screen") || null;
       const row = screen && term.rows > 0 ? screen.getBoundingClientRect().height / term.rows : 0;
-      this.gesture = { id: t.identifier, x: t.clientX, y: t.clientY, lastY: t.clientY, rest: 0, moving: false, screen, row };
+      const time = this.eventTime(ev);
+      this.gesture = {
+        id: t.identifier,
+        x: t.clientX,
+        y: t.clientY,
+        lastX: t.clientX,
+        lastY: t.clientY,
+        lastTime: time,
+        samples: [{ y: t.clientY, t: time }],
+        rest: 0,
+        moving: false,
+        screen,
+        row,
+      };
     };
     this.move = (ev) => this.moveTouch(ev);
-    this.end = () => { this.gesture = null; };
+    this.end = (ev) => this.endTouch(ev);
+    this.cancel = () => { this.stopMomentum(); this.gesture = null; };
     this.click = (ev) => {
       if (!this.dragged) return;
       ev.preventDefault();
@@ -242,8 +267,20 @@ export class TerminalTouchScroll {
     host.addEventListener("touchstart", this.start, { passive: true });
     host.addEventListener("touchmove", this.move, { passive: false });
     host.addEventListener("touchend", this.end, { passive: true });
-    host.addEventListener("touchcancel", this.end, { passive: true });
+    host.addEventListener("touchcancel", this.cancel, { passive: true });
     host.addEventListener("click", this.click, true);
+  }
+
+  eventTime(ev) {
+    return typeof ev?.timeStamp === "number" && ev.timeStamp > 0 ? ev.timeStamp : performance.now();
+  }
+
+  stopMomentum() {
+    if (this.momentumFrame && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.momentumFrame);
+    }
+    this.momentumFrame = 0;
+    this.momentum = null;
   }
 
   moveTouch(ev) {
@@ -261,57 +298,127 @@ export class TerminalTouchScroll {
     if (!ev.cancelable) { this.gesture = null; return; }
     ev.preventDefault();
     this.dragged = true;
-    let delta = g.lastY - t.clientY;
+    const time = this.eventTime(ev);
+    const delta = g.lastY - t.clientY;
+    g.lastX = t.clientX;
     g.lastY = t.clientY;
+    g.lastTime = time;
+    g.samples.push({ y: t.clientY, t: time });
+    const cutoff = time - MOMENTUM_WINDOW_MS;
+    while (g.samples.length > 2 && g.samples[0].t < cutoff) g.samples.shift();
+    this.applyDelta(delta, g);
+    this.onPan();
+  }
+
+  endTouch(ev) {
+    const g = this.gesture;
+    this.gesture = null;
+    if (!g || !g.moving || this.term.hasSelection() || typeof requestAnimationFrame !== "function") return;
+    const time = this.eventTime(ev);
+    if (time - g.lastTime > MOMENTUM_PAUSE_MS || g.samples.length < 2) return;
+    const first = g.samples[0];
+    const last = g.samples[g.samples.length - 1];
+    const dt = last.t - first.t;
+    if (dt < 4) return;
+    const v = Math.max(-MOMENTUM_MAX_VELOCITY, Math.min(MOMENTUM_MAX_VELOCITY, (first.y - last.y) / dt));
+    if (Math.abs(v) < MOMENTUM_MIN_START) return;
+    this.momentum = {
+      v,
+      rest: g.rest,
+      screen: g.screen,
+      row: g.row,
+      lastX: g.lastX,
+      lastY: g.lastY,
+      lastTime: performance.now(),
+    };
+    this.momentumFrame = requestAnimationFrame((ts) => this.stepMomentum(ts));
+  }
+
+  stepMomentum(frameTime) {
+    this.momentumFrame = 0;
+    const m = this.momentum;
+    if (!m || this.term.hasSelection() || (this.term.element && this.term.element.isConnected === false)) {
+      this.stopMomentum();
+      return;
+    }
+    const now = typeof frameTime === "number" && frameTime > 0 ? frameTime : performance.now();
+    const dt = Math.min(32, Math.max(1, now - m.lastTime));
+    m.lastTime = now;
+    const decay = Math.exp(-dt / MOMENTUM_TAU);
+    const delta = m.v * MOMENTUM_TAU * (1 - decay);
+    m.v *= decay;
+    const canContinue = this.applyDelta(delta, m);
+    this.onPan();
+    if (!canContinue || Math.abs(m.v) < MOMENTUM_MIN_STOP) {
+      this.stopMomentum();
+      return;
+    }
+    this.momentumFrame = requestAnimationFrame((ts) => this.stepMomentum(ts));
+  }
+
+  applyDelta(delta, state) {
     const { term, host } = this;
-    const screen = g.screen && g.screen.isConnected ? g.screen : (g.screen = term.element?.querySelector(".xterm-screen") || null);
-    let row = g.row;
+    const screen = state.screen && state.screen.isConnected !== false ? state.screen : (state.screen = term.element?.querySelector(".xterm-screen") || null);
+    let row = state.row;
     if (!(row > 0) && screen && term.rows > 0) {
       row = screen.getBoundingClientRect().height / term.rows;
-      g.row = row;
+      state.row = row;
     }
-    if (!(row > 0)) return;
+    if (!(row > 0)) return false;
 
+    let movedAny = false;
     // With the keyboard up the host exposes only part of the held grid.
     // Move through that part and the scrollback as one continuous surface.
     if (delta < 0 && host.scrollTop > 0) {
-      const used = Math.min(host.scrollTop, -delta);
-      host.scrollTop -= used;
+      const before = host.scrollTop;
+      const used = Math.min(before, -delta);
+      host.scrollTop = before - used;
+      if (host.scrollTop !== before) movedAny = true;
       delta += used;
     }
     const buffer = term.buffer.active;
     if (buffer.type === "normal") {
-      g.rest += delta;
-      const lines = Math.trunc(g.rest / row);
+      state.rest += delta;
+      const lines = Math.trunc(state.rest / row);
       const target = Math.max(0, Math.min(buffer.baseY, buffer.viewportY + lines));
       const moved = target - buffer.viewportY;
-      if (moved) term.scrollLines(moved);
-      g.rest -= moved * row;
-      if (buffer.viewportY === buffer.baseY && g.rest > 0) {
-        host.scrollTop += g.rest;
-        g.rest = 0;
-      } else if (buffer.viewportY === 0 && g.rest < 0) g.rest = 0;
+      if (moved) {
+        term.scrollLines(moved);
+        movedAny = true;
+      }
+      state.rest -= moved * row;
+      if (buffer.viewportY === buffer.baseY && state.rest > 0) {
+        const before = host.scrollTop;
+        host.scrollTop += state.rest;
+        if (host.scrollTop !== before) movedAny = true;
+        state.rest = 0;
+        if (!movedAny) return false;
+      } else if (buffer.viewportY === 0 && state.rest < 0) {
+        state.rest = 0;
+        if (host.scrollTop === 0 && !movedAny) return false;
+      }
     } else {
       // Read-only viewers must not send navigation keys to a shared CLI.
       if (!term.options.disableStdin) {
-        g.rest += delta;
-        const lines = Math.trunc(g.rest / row);
-        g.rest -= lines * row;
+        state.rest += delta;
+        const lines = Math.trunc(state.rest / row);
+        state.rest -= lines * row;
         for (let i = 0; i < Math.abs(lines); i++) {
           screen.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true,
-            clientX: t.clientX, clientY: t.clientY, deltaY: Math.sign(lines), deltaMode: 1 }));
+            clientX: state.lastX, clientY: state.lastY, deltaY: Math.sign(lines), deltaMode: 1 }));
         }
       }
       if (delta > 0) host.scrollTop += delta;
     }
-    this.onPan();
+    return true;
   }
 
   dispose() {
+    this.stopMomentum();
     this.host.removeEventListener("touchstart", this.start);
     this.host.removeEventListener("touchmove", this.move);
     this.host.removeEventListener("touchend", this.end);
-    this.host.removeEventListener("touchcancel", this.end);
+    this.host.removeEventListener("touchcancel", this.cancel);
     this.host.removeEventListener("click", this.click, true);
     this.gesture = null;
   }

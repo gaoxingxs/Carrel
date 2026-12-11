@@ -168,6 +168,7 @@ function switchDeviceInPlace(target, pairingCode = null) {
   legacyStreams.clear();
   createAgents.clear();
   launching = null;
+  stoppedExpanded = false;
   role = "";
   notice = null;
   deviceError = null;
@@ -597,20 +598,31 @@ function closeAgent() {
   document.body.classList.remove("in-detail");
 }
 
+let skipNextPopTransition = false;
+
 addEventListener("popstate", (ev) => {
+  const skipVT = skipNextPopTransition;
+  skipNextPopTransition = false;
   const st = ev.state || {};
   if (detail && !st.agent) {
     const closingId = detail.id;
     const closingDetail = detail;
+    const apply = () => {
+      closeAgent();
+      project = st.project || null;
+      render();
+      saveView();
+    };
+    if (skipVT) {
+      apply();
+      const targetCard = findAgentCard(closingId);
+      if (targetCard && targetCard.isConnected) targetCard.focus({ preventScroll: true });
+      return;
+    }
     let targetCard = null;
     runViewTransition("agent-close", {
       prepareOld: () => setDetailTransition(closingDetail, true),
-      apply: () => {
-        closeAgent();
-        project = st.project || null;
-        render();
-        saveView();
-      },
+      apply,
       prepareNew: () => {
         setDetailTransition(closingDetail, false);
         targetCard = findAgentCard(closingId);
@@ -658,6 +670,155 @@ addEventListener("popstate", (ev) => {
   saveView();
 });
 
+// Left-edge swipe back to return from an agent or project to the list.
+{
+  const EDGE_WIDTH = 36;
+  const SLOP = 10;
+  const indicator = el("div", "edge-back");
+  indicator.setAttribute("aria-hidden", "true");
+  indicator.append(el("span", "", "‹"));
+  indicator.hidden = true;
+  document.body.append(indicator);
+
+  let swipe = null;
+  let swipeAnim = null;
+
+  const hideIndicator = () => {
+    indicator.hidden = true;
+    indicator.classList.remove("ready");
+    indicator.style.transform = "";
+    indicator.style.opacity = "";
+  };
+
+  const resetTarget = (target) => {
+    if (!target) return;
+    target.classList.remove("swiping-back");
+    target.style.transform = "";
+  };
+
+  const cancelSwipe = () => {
+    if (!swipe) return;
+    const target = swipe.target;
+    swipe = null;
+    hideIndicator();
+    resetTarget(target);
+  };
+
+  document.addEventListener("touchstart", (ev) => {
+    if (swipeAnim) { swipeAnim.cancel(); swipeAnim = null; }
+    swipe = null;
+    if ((!detail && !project) || ev.touches.length !== 1) return;
+    if (document.querySelector("dialog[open]")) return;
+    if (detail?.term?.hasSelection()) return;
+    if (window.getSelection?.()?.toString()) return;
+    const t = ev.touches[0];
+    if (t.clientX > EDGE_WIDTH) return;
+    const now = typeof ev.timeStamp === "number" && ev.timeStamp > 0 ? ev.timeStamp : performance.now();
+    swipe = {
+      id: t.identifier,
+      startX: t.clientX,
+      startY: t.clientY,
+      lastX: t.clientX,
+      lastTime: now,
+      vx: 0,
+      locked: false,
+      target: detail ? detail.element : null,
+      isDetail: !!detail,
+    };
+  }, { passive: true });
+
+  document.addEventListener("touchmove", (ev) => {
+    if (!swipe) return;
+    if (ev.touches.length !== 1 || (swipe.isDetail && detail?.element !== swipe.target)) {
+      cancelSwipe();
+      return;
+    }
+    const t = ev.touches[0];
+    if (t.identifier !== swipe.id) return;
+    const dx = t.clientX - swipe.startX;
+    const dy = t.clientY - swipe.startY;
+    if (!swipe.locked) {
+      if (Math.abs(dy) >= SLOP && Math.abs(dy) >= Math.abs(dx)) {
+        swipe = null;
+        return;
+      }
+      if (dx < SLOP || dx <= Math.abs(dy) * 1.25) return;
+      if (!ev.cancelable) { swipe = null; return; }
+      swipe.locked = true;
+      const top = Math.max(80, Math.min(window.innerHeight - 80, swipe.startY));
+      indicator.style.top = top + "px";
+      indicator.hidden = false;
+      if (swipe.target) swipe.target.classList.add("swiping-back");
+    }
+    if (ev.cancelable) ev.preventDefault();
+    const clampedDx = Math.max(0, dx);
+    const now = typeof ev.timeStamp === "number" && ev.timeStamp > 0 ? ev.timeStamp : performance.now();
+    const dt = now - swipe.lastTime;
+    if (dt >= 4) {
+      swipe.vx = (t.clientX - swipe.lastX) / dt;
+      swipe.lastX = t.clientX;
+      swipe.lastTime = now;
+    }
+    const triggerDx = Math.min(88, window.innerWidth * 0.28);
+    const progress = Math.min(1, clampedDx / triggerDx);
+    indicator.classList.toggle("ready", progress >= 1);
+    indicator.style.opacity = String(Math.min(1, progress * 1.25));
+    indicator.style.transform = `translate3d(${Math.min(clampedDx * 0.45, 42)}px, -50%, 0) scale(${0.82 + 0.18 * progress})`;
+    if (swipe.target) {
+      swipe.target.style.transform = `translate3d(${clampedDx}px, 0, 0)`;
+    }
+  }, { passive: false });
+
+  document.addEventListener("touchend", (ev) => {
+    const g = swipe;
+    swipe = null;
+    if (!g || !g.locked) return;
+    hideIndicator();
+    const t = [...(ev.changedTouches || [])].find(x => x.identifier === g.id);
+    const dx = Math.max(0, (t ? t.clientX : g.lastX) - g.startX);
+    const triggerDx = Math.min(88, window.innerWidth * 0.28);
+    const committed = dx >= triggerDx || (g.vx >= 0.45 && dx >= 32);
+    const target = g.target;
+    if (committed) {
+      if (g.isDetail && target && target.isConnected && !prefersReducedMotion() && typeof target.animate === "function") {
+        swipeAnim = target.animate([
+          { transform: `translate3d(${dx}px, 0, 0)` },
+          { transform: `translate3d(${window.innerWidth}px, 0, 0)` },
+        ], { duration: 170, easing: "cubic-bezier(.32, .72, 0, 1)", fill: "forwards" });
+        swipeAnim.onfinish = () => {
+          swipeAnim = null;
+          resetTarget(target);
+          skipNextPopTransition = true;
+          history.back();
+        };
+        swipeAnim.oncancel = () => {
+          swipeAnim = null;
+          resetTarget(target);
+        };
+      } else {
+        resetTarget(target);
+        if (g.isDetail) skipNextPopTransition = true;
+        history.back();
+      }
+      return;
+    }
+    if (target && target.isConnected && dx > 0 && !prefersReducedMotion() && typeof target.animate === "function") {
+      swipeAnim = target.animate([
+        { transform: `translate3d(${dx}px, 0, 0)` },
+        { transform: "translate3d(0, 0, 0)" },
+      ], { duration: 200, easing: "cubic-bezier(.32, .72, 0, 1)" });
+      swipeAnim.onfinish = swipeAnim.oncancel = () => {
+        swipeAnim = null;
+        resetTarget(target);
+      };
+    } else {
+      resetTarget(target);
+    }
+  }, { passive: true });
+
+  document.addEventListener("touchcancel", cancelSwipe, { passive: true });
+}
+
 // openPending opens the agent an alert named, once the board shows it, and
 // gives the answer its button chose.
 function openPending() {
@@ -677,7 +838,11 @@ function render() {
     detail.update(board && board.agents.find((a) => a.id === detail.id), linkEl.dataset.state);
     return;
   }
-  if (!board) return;
+  if (!board) {
+    if (link) renderLoading(words.loading);
+    else if (opening && !code) renderLoading(words.connecting);
+    return;
+  }
   if (project) renderProject();
   else if (view === "projects") renderProjects();
   else renderBoard();
@@ -747,13 +912,27 @@ function agentCard(a) {
   return card;
 }
 
-function section(title, list, group) {
+let stoppedExpanded = false;
+
+function section(title, list, group, { collapsible = false, expanded = true, onToggle = null } = {}) {
   const s = el("section", "group");
   if (group != null) s.dataset.group = group;
   const h = el("h2");
-  h.append(el("span", "", title), el("span", "count", String(list.length)));
+  if (collapsible) {
+    s.classList.toggle("collapsed", !expanded);
+    const btn = el("button", "group-toggle");
+    btn.type = "button";
+    btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    btn.append(el("span", "", title), el("span", "count", String(list.length)), el("span", "chev", expanded ? "▾" : "▸"));
+    btn.onclick = () => onToggle?.();
+    h.append(btn);
+  } else {
+    h.append(el("span", "", title), el("span", "count", String(list.length)));
+  }
   s.append(h);
-  for (const a of list) s.append(agentCard(a));
+  if (expanded) {
+    for (const a of list) s.append(agentCard(a));
+  }
   return s;
 }
 
@@ -779,8 +958,8 @@ function renderBoard() {
   const bar = renderNotice();
   if (bar) main.append(bar);
   const agents = board.agents.filter((a) => !a.shell);
-  const shells = board.agents.filter((a) => a.shell);
-  if (!agents.length && !shells.length) {
+  const activeShells = board.agents.filter((a) => a.shell && a.lifecycle !== "stopped");
+  if (!agents.length && !activeShells.length) {
     const empty = el("div", "empty", words.none);
     if (board.projects.length && canAnswer()) {
       const b = el("button", "", words.projectsTab);
@@ -794,10 +973,18 @@ function renderBoard() {
     const list = agents.filter((a) => a.group === g && a.lifecycle !== "stopped");
     if (list.length) main.append(section(words.groups[g], list, g));
   }
-  const activeShells = shells.filter(a => a.lifecycle !== "stopped");
   if (activeShells.length) main.append(section(words.terminals, activeShells));
-  const stopped = board.agents.filter(a => a.lifecycle === "stopped");
-  if (stopped.length) main.append(section(words.sessionHistory, stopped));
+  const stopped = agents.filter(a => a.lifecycle === "stopped");
+  if (stopped.length) {
+    main.append(section(words.sessionHistory, stopped, null, {
+      collapsible: true,
+      expanded: stoppedExpanded,
+      onToggle: () => {
+        stoppedExpanded = !stoppedExpanded;
+        renderBoard();
+      },
+    }));
+  }
 }
 
 // renderProjects lists the projects: each with what runs in it.
@@ -1049,6 +1236,63 @@ function renderTabbar() {
 }
 for (const b of tabbarEl.querySelectorAll("button")) b.onclick = () => setView(b.dataset.view);
 
+function renderLoading(text) {
+  closeAgent();
+  tabbarEl.hidden = true;
+  const kind = view === "projects" ? "projects" : "agents";
+  const existing = main.querySelector(".loading-list");
+  if (existing && existing.dataset.view === kind) {
+    const labelEl = existing.querySelector(".loading-label");
+    if (labelEl) labelEl.textContent = text;
+    return;
+  }
+  const wrap = el("div", "loading-list");
+  wrap.dataset.view = kind;
+  wrap.setAttribute("role", "status");
+  wrap.setAttribute("aria-live", "polite");
+  const status = el("div", "loading-status");
+  status.append(el("div", "spinner"), el("span", "loading-label", text));
+  wrap.append(status);
+  const group = el("section", "group" + (kind === "projects" ? " projects" : ""));
+  if (kind === "agents") {
+    const heading = el("div", "skel-heading");
+    heading.append(el("span", "skel-bar skel-title"));
+    group.append(heading);
+    const widths = [[56, 78], [44, 66], [62, 52], [48, 72]];
+    for (const [w1, w2] of widths) {
+      const card = el("div", "card skel-card");
+      card.setAttribute("aria-hidden", "true");
+      const dot = el("span", "skel-dot");
+      const lines = el("div", "skel-lines");
+      const line1 = el("span", "skel-bar skel-name");
+      line1.style.width = w1 + "%";
+      const line2 = el("span", "skel-bar skel-sub");
+      line2.style.width = w2 + "%";
+      lines.append(line1, line2);
+      const time = el("span", "skel-bar skel-time");
+      card.append(dot, lines, time);
+      group.append(card);
+    }
+  } else {
+    const widths = [[48, 72], [58, 64], [42, 76], [52, 60]];
+    for (const [w1, w2] of widths) {
+      const row = el("div", "project skel-project");
+      row.setAttribute("aria-hidden", "true");
+      const lines = el("div", "skel-lines");
+      const line1 = el("span", "skel-bar skel-name");
+      line1.style.width = w1 + "%";
+      const line2 = el("span", "skel-bar skel-sub");
+      line2.style.width = w2 + "%";
+      lines.append(line1, line2);
+      const marks = el("span", "skel-bar skel-marks");
+      row.append(lines, marks);
+      group.append(row);
+    }
+  }
+  wrap.append(group);
+  main.replaceChildren(wrap);
+}
+
 function screen(text, { spinner = false, retry = false, actionLabel = "", onAction = null } = {}) {
   board = null;
   closeAgent();
@@ -1196,7 +1440,10 @@ async function open() {
   }
   opening = true;
   setLink("connecting");
-  if (!board) screen(code ? words.pairing : words.connecting, { spinner: true });
+  if (!board) {
+    if (code) screen(words.pairing, { spinner: true });
+    else renderLoading(words.connecting);
+  }
   const endpointURL = new URL(serverEndpoint || location.origin);
   const url = (endpointURL.protocol === "https:" ? "wss://" : "ws://") + endpointURL.host + "/ws";
   const hello = { v: 1, label: label(), capabilities: ["identity/1", "directory/1", "history/1", "operations/1", "chat-stream/1", "messages/1", "terminal-stream/1", "terminal-size/1", "push-status-v1"] };
